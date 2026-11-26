@@ -17,3 +17,9 @@ def test_application_metadata_and_about_dialog_are_available():
     assert 'addAction("About IPVerity")' in source
     assert "def show_about(self)" in source
     assert "Lookup history and preferences are stored locally" in source
+
+
+def test_window_has_original_brand_icon():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _create_window_icon()" in source
+    assert "self.setWindowIcon(_create_window_icon())" in source

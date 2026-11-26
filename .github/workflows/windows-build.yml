@@ -27,6 +27,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
           python -m pip install "pyinstaller>=6.10,<7"
+      - name: Generate application icon
+        run: python scripts/create_icon.py
       - name: Build Windows application folder
         run: pyinstaller --clean --noconfirm IPVerity.spec
       - name: Verify executable and embedded product metadata

@@ -9,7 +9,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, Signal, QPoint, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
@@ -24,6 +25,25 @@ from ipverity.services.proxy_parser import parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
+
+
+def _create_window_icon() -> QIcon:
+    """Draw the original IPVerity mark without an external asset dependency."""
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#101827"))
+    painter.drawRoundedRect(2, 2, 60, 60, 14, 14)
+    painter.setBrush(QColor("#2878d0"))
+    painter.drawEllipse(10, 10, 44, 44)
+    painter.setBrush(QColor("#101827"))
+    painter.drawEllipse(16, 16, 32, 32)
+    painter.setPen(QPen(QColor("#70c7ff"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.drawPolyline([QPoint(22, 33), QPoint(29, 40), QPoint(43, 24)])
+    painter.end()
+    return QIcon(pixmap)
 
 
 class LookupWorker(QObject):
@@ -81,6 +101,7 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("IPVerity | IP Intelligence & Quality Analysis")
+        self.setWindowIcon(_create_window_icon())
         self.resize(1280, 820)
         self.setMinimumSize(1000, 680)
         self._thread: QThread | None = None

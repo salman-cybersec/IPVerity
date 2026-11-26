@@ -8,6 +8,8 @@ def test_pyinstaller_spec_and_windows_workflow_are_present():
 
     assert 'name="IPVerity"' in spec
     assert "console=False" in spec
+    assert "icon=str(icon_file)" in spec
+    assert "scripts/create_icon.py" in workflow
     assert 'version=str(version_file)' in spec
     assert "CompanyName" in version_info
     assert "CypherX Samii" in version_info
@@ -37,4 +39,7 @@ def test_windows_installer_configuration_is_included():
     assert "PrivilegesRequired=lowest" in installer
     assert "DefaultDirName={localappdata}" in installer
     assert "Tasks: desktopicon" in installer
+    assert "SetupIconFile=" in installer
+    icon_script = Path("scripts/create_icon.py").read_text(encoding="utf-8")
+    assert "ipverity.ico" in icon_script
     assert "unsigned" in readme.lower()
