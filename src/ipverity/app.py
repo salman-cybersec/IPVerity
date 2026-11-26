@@ -306,7 +306,7 @@ class MainWindow(QMainWindow):
         try:
             rows = recent_lookups(10)
             self.history_label.setText(
-                "\\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
+                "\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
                 or "No saved lookups yet."
             )
             proxy_rows = recent_proxy_checks(100)
@@ -353,7 +353,7 @@ class MainWindow(QMainWindow):
             f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
-            details = "\\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
+            details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
 
     def apply_proxy_filters(self) -> None:
