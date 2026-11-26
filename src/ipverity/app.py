@@ -20,7 +20,7 @@ from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
-from ipverity.storage import recent_lookups, save_lookup, save_proxy_checks
+from ipverity.storage import recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
 class LookupWorker(QObject):
@@ -155,6 +155,18 @@ class MainWindow(QMainWindow):
         self.history_label.setObjectName("muted")
         self.history_label.setWordWrap(True)
         layout.addWidget(self.history_label)
+        proxy_title = QLabel("Recent proxy checks")
+        proxy_title.setObjectName("sectionTitle")
+        layout.addWidget(proxy_title)
+        self.proxy_history_table = QTableWidget(0, 7)
+        self.proxy_history_table.setHorizontalHeaderLabels([
+            "Saved at", "Proxy", "Status", "Exit IP", "Country", "ISP / Organization", "Risk",
+        ])
+        self.proxy_history_table.setAlternatingRowColors(True)
+        self.proxy_history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.proxy_history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.proxy_history_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.proxy_history_table, 1)
         self.refresh_history()
         layout.addStretch()
         return history
