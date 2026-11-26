@@ -3,6 +3,8 @@ name: Windows Desktop Build
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -27,6 +29,26 @@ jobs:
           python -m pip install "pyinstaller>=6.10,<7"
       - name: Build Windows application folder
         run: pyinstaller --clean --noconfirm IPVerity.spec
+      - name: Verify executable and embedded product metadata
+        shell: pwsh
+        run: |
+          $exe = Get-Item "dist/IPVerity/IPVerity.exe"
+          if (-not $exe.Exists) {
+            throw "IPVerity.exe was not created."
+          }
+          if ($exe.VersionInfo.ProductName -ne "IPVerity") {
+            throw "Unexpected executable ProductName: $($exe.VersionInfo.ProductName)"
+          }
+          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") {
+            throw "Unexpected executable CompanyName: $($exe.VersionInfo.CompanyName)"
+          }
+          if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") {
+            throw "Unexpected executable FileVersion: $($exe.VersionInfo.FileVersion)"
+          }
+          Write-Host "Verified $($exe.FullName)"
+          Write-Host "Product: $($exe.VersionInfo.ProductName)"
+          Write-Host "Publisher: $($exe.VersionInfo.CompanyName)"
+          Write-Host "Version: $($exe.VersionInfo.FileVersion)"
       - name: Archive portable application
         run: Compress-Archive -Path dist/IPVerity -DestinationPath dist/IPVerity-Windows-x64.zip
       - name: Upload portable application
