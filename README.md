@@ -6,7 +6,7 @@ Launched by **CypherX Samii**
 IPVerity is a Windows-first desktop application for IP intelligence and authorized proxy quality analysis. It is designed to keep scan history and application settings on the user's device.
 
 ## Current development status
-This repository contains the early desktop application foundation: validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, an explainable heuristic risk score, and local SQLite history. Bulk proxy testing, independent reputation feeds, exports, and installer automation remain planned milestones and are not represented as completed features.
+This repository now includes a Windows-first PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. Independent reputation feeds and Windows installer automation remain future milestones.
 
 ## Requirements
 - Windows 10/11 (initial target)
@@ -31,15 +31,15 @@ pytest
 - Lookup history is stored locally in the user's application data directory.
 - Do not commit API keys, credentials, proxy passwords, or personal scan data.
 - Proxy testing will be limited to proxies the operator owns or is authorized to test.
-- Proxy credentials must be masked in the UI, logs, and exported reports.
+- Proxy credentials must be masked in the UI, logs, local history, and exported reports. CSV/PDF report generation uses an explicit field allowlist.
 - Online provider responses may be incomplete or inaccurate; always display source and lookup time.
 
 ## Planned milestones
 1. Desktop foundation, input validation, provider lookup, local history, and explainable heuristic scoring.
 2. IP quality enrichment: independent ASN/RDAP sources, network owner context, geolocation, and reputation feeds.
-3. Authorized bulk proxy checker with bounded concurrency, cancellation, and secret masking.
-4. Searchable history, CSV/PDF reports, settings and data-source management.
-5. Windows installer, signed/reproducible release workflow, and cross-platform packaging evaluation.
+3. Authorized bulk proxy checker with bounded concurrency, cancellation, progress reporting, and secret masking.
+4. Searchable/filterable proxy results, local proxy history, and credential-safe CSV/PDF reports.
+5. Settings and data-source management, followed by Windows installer and signed/reproducible release workflow.
 
 ## Branding
 IPVerity — *IP Intelligence & Quality Analysis*  

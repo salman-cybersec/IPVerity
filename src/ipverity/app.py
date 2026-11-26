@@ -496,3 +496,11 @@ class MainWindow(QMainWindow):
         self.proxy_risk_filter.setValue(100)
 
 
+
+
+def main() -> int:
+    """Launch the IPVerity desktop application."""
+    application = QApplication(sys.argv)
+    window = MainWindow()
+    window.show()
+    return application.exec()
