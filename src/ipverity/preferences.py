@@ -46,6 +46,6 @@ def save_preferences(value: dict[str, Any], path: Path | None = None) -> dict[st
     safe = validate_preferences(value)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".tmp")
-    temporary.write_text(json.dumps(safe, indent=2) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(safe, indent=2) + "\n", encoding="utf-8")
     temporary.replace(target)
     return safe
