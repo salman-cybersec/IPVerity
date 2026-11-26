@@ -6,11 +6,11 @@ Launched by **CypherX Samii**
 IPVerity is a Windows-first desktop application for IP intelligence and authorized proxy quality analysis. It is designed to keep scan history and application settings on the user's device.
 
 ## Current development status
-This repository includes a PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. Windows portable packaging is configured with PyInstaller, including Windows product/version metadata. The first packaged-artifact validation and installer automation remain future milestones.
+This repository includes a PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. Windows portable packaging and an Inno Setup installer pipeline are configured. The first packaged artifacts still require runtime validation on a Windows machine before public release.
 
 ## Requirements
 - Windows 10/11 (initial target)
-- Python 3.11 or newer
+- Python 3.11 or newer to run from source
 - Internet connection for online IP intelligence lookups
 
 ## Run from source
@@ -27,13 +27,17 @@ python -m ipverity
 pytest
 ```
 
-## Windows portable build
-The GitHub Actions workflow **Windows Desktop Build** can be started manually from the Actions tab or by pushing a version tag matching `v*`. It builds an onedir application and uploads `IPVerity-Windows-x64.zip` as a workflow artifact. The artifact is a portable application folder, not an installer. Extract the ZIP and launch `IPVerity/IPVerity.exe` on a compatible Windows machine. The first Windows artifact still requires runtime validation before public release.
+## Windows downloads from GitHub Actions
+The **Windows Desktop Build** workflow runs on pushes to `main`, version tags matching `v*`, or manual dispatch. It produces two workflow artifacts:
+- `IPVerity-Windows-x64.zip` — portable application folder. Extract it and launch `IPVerity/IPVerity.exe`.
+- `IPVerity-Setup-Windows-x64.exe` — per-user installer. It installs under the current user's Local AppData Programs folder, creates a Start Menu shortcut, and offers an optional desktop shortcut.
+
+To retrieve an artifact, open the repository's **Actions** tab, select a successful **Windows Desktop Build** run, and download the artifact from its Artifacts section. The repository is private, so GitHub sign-in and repository access are required. Workflow artifacts expire after 14 days. The installer is currently unsigned; Windows SmartScreen may show an unknown-publisher warning. Runtime validation and code signing are required before public distribution.
 
 ## Privacy and safety
 - Lookup history is stored locally in the user's application data directory.
 - Do not commit API keys, credentials, proxy passwords, or personal scan data.
-- Proxy testing will be limited to proxies the operator owns or is authorized to test.
+- Proxy testing must be limited to proxies the operator owns or is authorized to test.
 - Proxy credentials must be masked in the UI, logs, local history, and exported reports. CSV/PDF report generation uses an explicit field allowlist.
 - Online provider responses may be incomplete or inaccurate; always display source and lookup time.
 
@@ -42,7 +46,7 @@ The GitHub Actions workflow **Windows Desktop Build** can be started manually fr
 2. IP quality enrichment: independent ASN/RDAP sources, network owner context, geolocation, and reputation feeds.
 3. Authorized bulk proxy checker with bounded concurrency, cancellation, progress reporting, and secret masking.
 4. Searchable/filterable proxy results, local proxy history, and credential-safe CSV/PDF reports.
-5. Local preferences and history privacy controls (implemented); Windows portable-build configuration and version metadata (implemented); packaged-artifact validation, installer, and signed/reproducible release workflow remain planned.
+5. Local preferences and history privacy controls; Windows portable build and installer automation (implemented); packaged-artifact runtime validation, signing, and reproducible release workflow remain planned.
 
 ## Branding
 IPVerity — *IP Intelligence & Quality Analysis*  

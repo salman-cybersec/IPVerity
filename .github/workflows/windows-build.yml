@@ -33,28 +33,35 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-Item "dist/IPVerity/IPVerity.exe"
-          if (-not $exe.Exists) {
-            throw "IPVerity.exe was not created."
-          }
-          if ($exe.VersionInfo.ProductName -ne "IPVerity") {
-            throw "Unexpected executable ProductName: $($exe.VersionInfo.ProductName)"
-          }
-          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") {
-            throw "Unexpected executable CompanyName: $($exe.VersionInfo.CompanyName)"
-          }
-          if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") {
-            throw "Unexpected executable FileVersion: $($exe.VersionInfo.FileVersion)"
-          }
+          if (-not $exe.Exists) { throw "IPVerity.exe was not created." }
+          if ($exe.VersionInfo.ProductName -ne "IPVerity") { throw "Unexpected ProductName: $($exe.VersionInfo.ProductName)" }
+          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
+          if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
           Write-Host "Verified $($exe.FullName)"
-          Write-Host "Product: $($exe.VersionInfo.ProductName)"
-          Write-Host "Publisher: $($exe.VersionInfo.CompanyName)"
-          Write-Host "Version: $($exe.VersionInfo.FileVersion)"
       - name: Archive portable application
         run: Compress-Archive -Path dist/IPVerity -DestinationPath dist/IPVerity-Windows-x64.zip
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress --yes
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $compiler = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found at $compiler" }
+          & $compiler "installer/IPVerity.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "dist/IPVerity-Setup-Windows-x64.exe")) { throw "Installer output was not created." }
       - name: Upload portable application
         uses: actions/upload-artifact@v4
         with:
           name: IPVerity-Windows-x64
           path: dist/IPVerity-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPVerity-Setup-Windows-x64
+          path: dist/IPVerity-Setup-Windows-x64.exe
           if-no-files-found: error
           retention-days: 14

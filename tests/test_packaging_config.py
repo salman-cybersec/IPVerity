@@ -25,3 +25,16 @@ def test_version_metadata_matches_project_version():
     assert 'version = "0.1.0"' in project
     assert "FileVersion', '0.1.0.0'" in version_info
     assert "ProductVersion', '0.1.0.0'" in version_info
+
+
+def test_windows_installer_configuration_is_included():
+    workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+    installer = Path("installer/IPVerity.iss").read_text(encoding="utf-8")
+    readme = Path("README.md").read_text(encoding="utf-8")
+
+    assert "choco install innosetup" in workflow
+    assert "IPVerity-Setup-Windows-x64.exe" in workflow
+    assert "PrivilegesRequired=lowest" in installer
+    assert "DefaultDirName={localappdata}" in installer
+    assert "Tasks: desktopicon" in installer
+    assert "unsigned" in readme.lower()
