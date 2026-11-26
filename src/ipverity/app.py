@@ -119,6 +119,10 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
 
+        help_menu = self.menuBar().addMenu("Help")
+        about_action = help_menu.addAction("About IPVerity")
+        about_action.triggered.connect(self.show_about)
+
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #101827; color: #e8eef8; font-family: Segoe UI; font-size: 10pt; }
             QTabWidget::pane { border: 1px solid #29364a; border-radius: 10px; }
@@ -140,6 +144,18 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Local history enabled")
         self.refresh_dashboard()
 
+
+    def show_about(self) -> None:
+        QMessageBox.about(
+            self,
+            "About IPVerity",
+            "<h2>IPVerity</h2>"
+            "<p><b>IP Intelligence &amp; Quality Analysis</b></p>"
+            "<p>Version 0.1.0</p>"
+            "<p>Launched by CypherX Samii</p>"
+            "<p>Check. Analyze. Trust.</p>"
+            "<p>Lookup history and preferences are stored locally on this device.</p>",
+        )
 
     def _build_dashboard_tab(self) -> QWidget:
         tab = QWidget()
@@ -677,6 +693,9 @@ class MainWindow(QMainWindow):
 def main() -> int:
     """Launch the IPVerity desktop application."""
     application = QApplication(sys.argv)
+    application.setApplicationName("IPVerity")
+    application.setOrganizationName("CypherX Samii")
+    application.setApplicationVersion("0.1.0")
     window = MainWindow()
     window.show()
     return application.exec()
