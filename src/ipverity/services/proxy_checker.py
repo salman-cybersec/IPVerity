@@ -1,0 +1,122 @@
+"""Bounded connectivity checks for proxies the operator is authorized to test.
+
+Only a single controlled HTTPS egress endpoint is contacted through each
+configured proxy. Credentials are never included in result records or errors.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import time
+from dataclasses import asdict
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from ipverity.services.proxy_parser import ProxyEndpoint
+
+DEFAULT_TEST_URL = "https://api.ipify.org?format=json"
+MAX_CONCURRENCY = 100
+
+
+def _proxy_url(endpoint: ProxyEndpoint) -> str:
+    auth = ""
+    if endpoint.username is not None:
+        auth = f"{quote(endpoint.username, safe='')}:{quote(endpoint.password or '', safe='')}@"
+    host = f"[{endpoint.host}]" if ":" in endpoint.host else endpoint.host
+    return f"{endpoint.scheme}://{auth}{host}:{endpoint.port}"
+
+
+def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
+    return {
+        "proxy": endpoint.masked,
+        "protocol": endpoint.scheme,
+        "status": "failed",
+        "exit_ip": None,
+        "latency_ms": None,
+        "error_code": None,
+    }
+
+
+async def check_proxy(
+    endpoint: ProxyEndpoint,
+    *,
+    timeout: float = 8.0,
+    test_url: str = DEFAULT_TEST_URL,
+) -> dict[str, Any]:
+    """Check one proxy against the configured HTTPS egress-IP endpoint."""
+    result = _result_base(endpoint)
+    if not 0.5 <= timeout <= 60:
+        result["error_code"] = "invalid_timeout"
+        return result
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(
+            proxy=_proxy_url(endpoint),
+            timeout=httpx.Timeout(timeout),
+            follow_redirects=False,
+            headers={"User-Agent": "IPVerity/0.1.0"},
+        ) as client:
+            response = await client.get(test_url)
+        result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        if response.status_code == 407:
+            result["error_code"] = "authentication_required"
+            return result
+        response.raise_for_status()
+        payload = response.json()
+        raw_ip = payload.get("ip") if isinstance(payload, dict) else None
+        try:
+            exit_ip = ipaddress.ip_address(str(raw_ip))
+        except ValueError:
+            result["error_code"] = "invalid_exit_ip"
+            return result
+        if not exit_ip.is_global:
+            result["error_code"] = "non_global_exit_ip"
+            return result
+        result["status"] = "working"
+        result["exit_ip"] = str(exit_ip)
+        return result
+    except httpx.TimeoutException:
+        result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        result["error_code"] = "timeout"
+    except httpx.ProxyError:
+        result["error_code"] = "proxy_connection_error"
+    except httpx.ConnectError:
+        result["error_code"] = "connection_error"
+    except httpx.HTTPStatusError as exc:
+        result["error_code"] = f"http_{exc.response.status_code}"
+    except (httpx.HTTPError, ValueError, TypeError):
+        result["error_code"] = "request_or_response_error"
+    except Exception:
+        # Do not expose exception text: proxy URLs may contain credentials.
+        result["error_code"] = "unexpected_error"
+    return result
+
+
+async def check_proxy_batch(
+    endpoints: list[ProxyEndpoint],
+    *,
+    concurrency: int = 20,
+    timeout: float = 8.0,
+    test_url: str = DEFAULT_TEST_URL,
+) -> list[dict[str, Any]]:
+    """Check a bounded batch; cancellation propagates to in-flight tasks."""
+    if not 1 <= concurrency <= MAX_CONCURRENCY:
+        raise ValueError(f"Concurrency must be between 1 and {MAX_CONCURRENCY}.")
+    if len(endpoints) > 5000:
+        raise ValueError("A proxy batch cannot exceed 5,000 entries.")
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def bounded(endpoint: ProxyEndpoint) -> dict[str, Any]:
+        async with semaphore:
+            return await check_proxy(endpoint, timeout=timeout, test_url=test_url)
+
+    tasks = [asyncio.create_task(bounded(endpoint)) for endpoint in endpoints]
+    try:
+        return await asyncio.gather(*tasks)
+    except asyncio.CancelledError:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
