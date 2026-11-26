@@ -1,0 +1,51 @@
+"""Validated local application preferences (no secrets)."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+DEFAULT_PREFERENCES = {"lookup_timeout": 10, "proxy_concurrency": 20}
+
+
+def preferences_path() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
+    directory = base / "IPVerity"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / "preferences.json"
+
+
+def validate_preferences(value: dict[str, Any] | None) -> dict[str, int]:
+    source = value if isinstance(value, dict) else {}
+    try:
+        timeout = int(source.get("lookup_timeout", DEFAULT_PREFERENCES["lookup_timeout"]))
+    except (TypeError, ValueError):
+        timeout = DEFAULT_PREFERENCES["lookup_timeout"]
+    try:
+        concurrency = int(source.get("proxy_concurrency", DEFAULT_PREFERENCES["proxy_concurrency"]))
+    except (TypeError, ValueError):
+        concurrency = DEFAULT_PREFERENCES["proxy_concurrency"]
+    return {
+        "lookup_timeout": max(3, min(timeout, 60)),
+        "proxy_concurrency": max(1, min(concurrency, 100)),
+    }
+
+
+def load_preferences(path: Path | None = None) -> dict[str, int]:
+    target = path or preferences_path()
+    try:
+        payload = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return DEFAULT_PREFERENCES.copy()
+    return validate_preferences(payload)
+
+
+def save_preferences(value: dict[str, Any], path: Path | None = None) -> dict[str, int]:
+    target = path or preferences_path()
+    safe = validate_preferences(value)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(json.dumps(safe, indent=2) + "\\n", encoding="utf-8")
+    temporary.replace(target)
+    return safe

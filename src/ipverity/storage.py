@@ -105,6 +105,15 @@ def recent_proxy_checks(limit: int = 100, path: Path | None = None) -> list[dict
     return [{**json.loads(row[0]), "history_checked_at": row[1]} for row in rows]
 
 
+def clear_history(path: Path | None = None) -> None:
+    """Delete saved lookup and proxy history while preserving database schema."""
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        connection.execute("DELETE FROM ip_lookups")
+        connection.execute("DELETE FROM proxy_checks")
+        connection.execute("DELETE FROM sqlite_sequence WHERE name IN ('ip_lookups', 'proxy_checks')")
+
+
 def dashboard_snapshot(path: Path | None = None) -> dict[str, Any]:
     """Return database-backed dashboard metrics and a merged recent activity feed."""
     target = initialize_database(path)

@@ -22,20 +22,22 @@ from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
-from ipverity.storage import dashboard_snapshot, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
+from ipverity.preferences import load_preferences, save_preferences
+from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
 class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str) -> None:
+    def __init__(self, address: str, timeout: int = 10) -> None:
         super().__init__()
         self.address = address
+        self.timeout = timeout
 
     def run(self) -> None:
         try:
-            self.finished.emit(lookup_ip(self.address))
+            self.finished.emit(lookup_ip(self.address, timeout=self.timeout))
         except (ValueError, IPLookupError) as exc:
             self.failed.emit(str(exc))
 
@@ -84,6 +86,7 @@ class MainWindow(QMainWindow):
         self._thread: QThread | None = None
         self._worker: QObject | None = None
         self._proxy_results: list[dict[str, Any]] = []
+        self.preferences = load_preferences()
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -112,7 +115,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._build_lookup_tab(), "IP Lookup")
         tabs.addTab(self._build_history_tab(), "History")
         tabs.addTab(self._build_proxy_tab(), "Bulk Proxy Checker")
-        tabs.addTab(self._placeholder_tab("Provider configuration, privacy controls, and export options will be added in later milestones."), "Settings")
+        tabs.addTab(self._build_settings_tab(), "Settings")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
 
@@ -233,6 +236,77 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.statusBar().showMessage(f"Dashboard data unavailable: {exc}")
 
+    def _build_settings_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        heading = QLabel("Application settings")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        description = QLabel("Preferences are stored locally on this device. No API keys or proxy credentials are saved here.")
+        description.setObjectName("muted")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        form = QFormLayout()
+        self.lookup_timeout_setting = QSpinBox()
+        self.lookup_timeout_setting.setRange(3, 60)
+        self.lookup_timeout_setting.setSuffix(" seconds")
+        self.lookup_timeout_setting.setValue(self.preferences["lookup_timeout"])
+        form.addRow("IP lookup timeout", self.lookup_timeout_setting)
+
+        self.concurrency_setting = QSpinBox()
+        self.concurrency_setting.setRange(1, 100)
+        self.concurrency_setting.setValue(self.preferences["proxy_concurrency"])
+        form.addRow("Default proxy concurrency", self.concurrency_setting)
+        layout.addLayout(form)
+
+        buttons = QHBoxLayout()
+        save = QPushButton("Save preferences")
+        save.clicked.connect(self.save_app_preferences)
+        buttons.addWidget(save)
+        clear = QPushButton("Clear local history")
+        clear.clicked.connect(self.confirm_clear_history)
+        buttons.addWidget(clear)
+        buttons.addStretch()
+        layout.addLayout(buttons)
+        self.settings_status = QLabel("Settings are local to this device.")
+        self.settings_status.setObjectName("muted")
+        layout.addWidget(self.settings_status)
+        layout.addStretch()
+        return tab
+
+    def save_app_preferences(self) -> None:
+        self.preferences = {
+            "lookup_timeout": self.lookup_timeout_setting.value(),
+            "proxy_concurrency": self.concurrency_setting.value(),
+        }
+        try:
+            save_preferences(self.preferences)
+        except OSError as exc:
+            QMessageBox.critical(self, "Settings could not be saved", str(exc))
+            return
+        self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
+        self.settings_status.setText("Preferences saved locally.")
+
+    def confirm_clear_history(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Clear local history",
+            "Permanently delete all saved IP lookup and proxy check history from this device?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            clear_history()
+        except OSError as exc:
+            QMessageBox.critical(self, "History could not be cleared", str(exc))
+            return
+        self.refresh_history()
+        self.refresh_dashboard()
+        self.settings_status.setText("Local lookup and proxy history cleared.")
+
     def _build_lookup_tab(self) -> QWidget:
         overview = QWidget()
         layout = QVBoxLayout(overview)
@@ -317,7 +391,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(QLabel("Concurrency"))
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 100)
-        self.proxy_concurrency.setValue(20)
+        self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         controls.addWidget(self.proxy_concurrency)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
@@ -415,7 +489,7 @@ class MainWindow(QMainWindow):
             return
         self.lookup_button.setEnabled(False)
         self.status.setText("Contacting IP intelligence provider…")
-        self._start_thread(LookupWorker(address), self.show_result, self.show_error)
+        self._start_thread(LookupWorker(address, self.preferences["lookup_timeout"]), self.show_result, self.show_error)
 
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result))
