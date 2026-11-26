@@ -8,7 +8,8 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import time
-from typing import Any
+import threading
+from typing import Any, Callable
 from urllib.parse import quote
 
 import httpx
@@ -97,8 +98,10 @@ async def check_proxy_batch(
     *,
     concurrency: int = 20,
     timeout: float = 8.0,
+    cancel_event: threading.Event | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
-    """Check a bounded batch; cancellation propagates to in-flight tasks."""
+    """Check a bounded batch with cooperative cancellation and progress updates."""
     if not 1 <= concurrency <= MAX_CONCURRENCY:
         raise ValueError(f"Concurrency must be between 1 and {MAX_CONCURRENCY}.")
     if len(endpoints) > 5000:
@@ -110,10 +113,27 @@ async def check_proxy_batch(
             return await check_proxy(endpoint, timeout=timeout)
 
     tasks = [asyncio.create_task(bounded(endpoint)) for endpoint in endpoints]
+    results: dict[asyncio.Task, dict[str, Any]] = {}
+    pending = set(tasks)
+    completed = 0
     try:
-        return await asyncio.gather(*tasks)
+        while pending:
+            if cancel_event is not None and cancel_event.is_set():
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                raise asyncio.CancelledError
+            done, pending = await asyncio.wait(
+                pending, timeout=0.1, return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in done:
+                results[task] = task.result()
+                completed += 1
+                if progress_callback is not None:
+                    progress_callback(completed, len(tasks))
+        return [results[task] for task in tasks]
     except asyncio.CancelledError:
-        for task in tasks:
+        for task in pending:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise

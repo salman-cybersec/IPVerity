@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
-    QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -41,18 +42,34 @@ class LookupWorker(QObject):
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
     failed = Signal(str)
+    progress = Signal(int, int)
+    cancelled = Signal()
 
     def __init__(self, raw_text: str, concurrency: int) -> None:
         super().__init__()
         self.raw_text = raw_text
         self.concurrency = concurrency
+        self.cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
 
     def run(self) -> None:
         try:
             endpoints, parse_errors = parse_proxy_batch(self.raw_text)
-            results = asyncio.run(check_proxy_batch(endpoints, concurrency=self.concurrency))
+            results = asyncio.run(check_proxy_batch(
+                endpoints,
+                concurrency=self.concurrency,
+                cancel_event=self.cancel_event,
+                progress_callback=lambda done, total: self.progress.emit(done, total),
+            ))
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
             enriched = enrich_proxy_results(results)
             self.finished.emit(enriched, parse_errors)
+        except asyncio.CancelledError:
+            self.cancelled.emit()
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -205,6 +222,10 @@ class MainWindow(QMainWindow):
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
         controls.addWidget(self.proxy_start_button)
+        self.proxy_cancel_button = QPushButton("Cancel")
+        self.proxy_cancel_button.setEnabled(False)
+        self.proxy_cancel_button.clicked.connect(self.cancel_proxy_check)
+        controls.addWidget(self.proxy_cancel_button)
         self.proxy_export_button = QPushButton("Export CSV")
         self.proxy_export_button.setEnabled(False)
         self.proxy_export_button.clicked.connect(self.export_proxy_csv)
@@ -214,6 +235,11 @@ class MainWindow(QMainWindow):
         self.proxy_status = QLabel("Ready — only test proxies you are authorized to assess.")
         self.proxy_status.setObjectName("muted")
         layout.addWidget(self.proxy_status)
+        self.proxy_progress = QProgressBar()
+        self.proxy_progress.setRange(0, 100)
+        self.proxy_progress.setValue(0)
+        self.proxy_progress.setFormat("Ready")
+        layout.addWidget(self.proxy_progress)
 
         filter_row = QHBoxLayout()
         self.proxy_search = QLineEdit()
@@ -331,10 +357,34 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText("Paste at least one proxy entry first.")
             return
         self.proxy_start_button.setEnabled(False)
+        self.proxy_cancel_button.setEnabled(True)
         self.proxy_export_button.setEnabled(False)
+        self.proxy_progress.setValue(0)
+        self.proxy_progress.setFormat("Starting…")
         self.proxy_status.setText("Parsing entries and testing authorized proxies…")
         worker = ProxyBatchWorker(raw, self.proxy_concurrency.value())
+        worker.progress.connect(self.update_proxy_progress)
+        worker.cancelled.connect(self.show_proxy_cancelled)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
+
+    def update_proxy_progress(self, completed: int, total: int) -> None:
+        percent = round((completed / total) * 100) if total else 100
+        self.proxy_progress.setValue(percent)
+        self.proxy_progress.setFormat(f"{completed} / {total} checked ({percent}%)")
+        self.proxy_status.setText(f"Checking authorized proxies… {completed} of {total} complete")
+
+    def cancel_proxy_check(self) -> None:
+        worker = self._worker
+        if isinstance(worker, ProxyBatchWorker):
+            worker.cancel()
+            self.proxy_cancel_button.setEnabled(False)
+            self.proxy_status.setText("Cancellation requested — stopping active requests…")
+
+    def show_proxy_cancelled(self) -> None:
+        self.proxy_start_button.setEnabled(True)
+        self.proxy_cancel_button.setEnabled(False)
+        self.proxy_progress.setFormat("Cancelled")
+        self.proxy_status.setText("Proxy check cancelled. Partial results were not saved.")
 
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
         self._proxy_results = results
@@ -347,6 +397,9 @@ class MainWindow(QMainWindow):
         self.apply_proxy_filters()
         self.refresh_history()
         self.proxy_start_button.setEnabled(True)
+        self.proxy_cancel_button.setEnabled(False)
+        self.proxy_progress.setValue(100)
+        self.proxy_progress.setFormat(f"Complete — {len(results)} proxies")
         self.proxy_export_button.setEnabled(bool(results))
         self.proxy_status.setText(
             f"Completed: {len(results)} unique proxies | Working: {working} | "

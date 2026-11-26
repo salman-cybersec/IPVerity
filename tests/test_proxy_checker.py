@@ -93,3 +93,51 @@ def test_batch_rejects_more_than_5000():
     endpoints = [parse_proxy("192.0.2.10:8080")] * 5001
     with pytest.raises(ValueError, match="5,000"):
         asyncio.run(check_proxy_batch(endpoints))
+
+
+def test_batch_reports_progress_in_completion_order():
+    endpoints = [parse_proxy("192.0.2.10:8080"), parse_proxy("192.0.2.11:8080")]
+    progress = []
+    class InstantClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.8.8"})
+    async def run():
+        from ipverity.services.proxy_checker import check_proxy_batch
+        import threading
+        return await check_proxy_batch(
+            endpoints, progress_callback=lambda done, total: progress.append((done, total)),
+            cancel_event=threading.Event(),
+        )
+    import threading
+    monkeypatch = None
+    # Replace the network client without making external requests.
+    from unittest.mock import patch
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", InstantClient):
+        results = asyncio.run(run())
+    assert len(results) == 2
+    assert progress[-1] == (2, 2)
+
+
+def test_batch_cancels_pending_work_when_event_is_set():
+    import threading
+    from unittest.mock import patch
+
+    endpoints = [parse_proxy("192.0.2.10:8080")] * 3
+    event = threading.Event()
+
+    class SlowClient(FakeClient):
+        async def get(self, url):
+            await asyncio.sleep(1)
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    async def run():
+        task = asyncio.create_task(check_proxy_batch(
+            endpoints, concurrency=1, timeout=2, cancel_event=event
+        ))
+        await asyncio.sleep(0.15)
+        event.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", SlowClient):
+        asyncio.run(run())
