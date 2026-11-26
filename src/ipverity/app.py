@@ -10,7 +10,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
+    QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
     QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
@@ -215,6 +215,30 @@ class MainWindow(QMainWindow):
         self.proxy_status.setObjectName("muted")
         layout.addWidget(self.proxy_status)
 
+        filter_row = QHBoxLayout()
+        self.proxy_search = QLineEdit()
+        self.proxy_search.setPlaceholderText("Search proxy, exit IP, country or ISP…")
+        self.proxy_search.textChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_search, 2)
+        self.proxy_status_filter = QComboBox()
+        self.proxy_status_filter.addItems(["All statuses", "Working", "Failed"])
+        self.proxy_status_filter.currentIndexChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_status_filter)
+        self.proxy_protocol_filter = QComboBox()
+        self.proxy_protocol_filter.addItems(["All protocols", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
+        self.proxy_protocol_filter.currentIndexChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_protocol_filter)
+        filter_row.addWidget(QLabel("Max risk"))
+        self.proxy_risk_filter = QSpinBox()
+        self.proxy_risk_filter.setRange(0, 100)
+        self.proxy_risk_filter.setValue(100)
+        self.proxy_risk_filter.valueChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_risk_filter)
+        reset_filters = QPushButton("Reset")
+        reset_filters.clicked.connect(self.reset_proxy_filters)
+        filter_row.addWidget(reset_filters)
+        layout.addLayout(filter_row)
+
         self.proxy_table = QTableWidget(0, 9)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
@@ -282,9 +306,22 @@ class MainWindow(QMainWindow):
         try:
             rows = recent_lookups(10)
             self.history_label.setText(
-                "\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
+                "\\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
                 or "No saved lookups yet."
             )
+            proxy_rows = recent_proxy_checks(100)
+            self.proxy_history_table.setRowCount(len(proxy_rows))
+            for row_index, result in enumerate(proxy_rows):
+                values = [
+                    result.get("history_checked_at"), result.get("proxy"), result.get("status"),
+                    result.get("exit_ip"), result.get("country"),
+                    result.get("isp") or result.get("organization"), result.get("risk_score"),
+                ]
+                for column, value in enumerate(values):
+                    self.proxy_history_table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
         except Exception as exc:
             self.history_label.setText(f"History unavailable: {exc}")
 
@@ -306,22 +343,9 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             saved_count = 0
             QMessageBox.warning(self, "History save failed", f"Proxy results could not be saved locally: {exc}")
-        self.proxy_table.setRowCount(len(results))
-        working = 0
-        for row_index, result in enumerate(results):
-            working += result.get("status") == "working"
-            values = [
-                result.get("proxy"), result.get("protocol"), result.get("status"),
-                result.get("exit_ip"), result.get("country"),
-                result.get("isp") or result.get("organization"),
-                result.get("latency_ms"), result.get("risk_score"),
-                result.get("error_code"),
-            ]
-            for column, value in enumerate(values):
-                self.proxy_table.setItem(
-                    row_index, column,
-                    QTableWidgetItem(str(value) if value is not None else "—"),
-                )
+        working = sum(result.get("status") == "working" for result in results)
+        self.apply_proxy_filters()
+        self.refresh_history()
         self.proxy_start_button.setEnabled(True)
         self.proxy_export_button.setEnabled(bool(results))
         self.proxy_status.setText(
@@ -329,42 +353,55 @@ class MainWindow(QMainWindow):
             f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
-            details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
+            details = "\\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
 
-    def show_proxy_error(self, message: str) -> None:
-        self.proxy_start_button.setEnabled(True)
-        self.proxy_status.setText(f"Proxy check failed: {message}")
-
-    def export_proxy_csv(self) -> None:
-        if not self._proxy_results:
+    def apply_proxy_filters(self) -> None:
+        if not hasattr(self, "proxy_table"):
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export proxy results", "ipverity-proxy-results.csv", "CSV files (*.csv)"
-        )
-        if not path:
-            return
-        columns = [
-            "proxy", "protocol", "status", "exit_ip", "country", "isp",
-            "organization", "latency_ms", "risk_score", "risk_level",
-            "risk_reasons", "error_code",
-        ]
-        try:
-            with Path(path).open("w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
-                writer.writeheader()
-                for result in self._proxy_results:
-                    row = dict(result)
-                    row["risk_reasons"] = "; ".join(row.get("risk_reasons") or [])
-                    writer.writerow(row)
-            self.proxy_status.setText(f"CSV exported: {path}")
-        except OSError as exc:
-            QMessageBox.warning(self, "Export failed", str(exc))
+        query = self.proxy_search.text().strip().casefold()
+        status_filter = self.proxy_status_filter.currentText().casefold()
+        protocol_filter = self.proxy_protocol_filter.currentText().casefold()
+        max_risk = self.proxy_risk_filter.value()
+        filtered = []
+        for result in self._proxy_results:
+            if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
+                continue
+            if protocol_filter != "all protocols" and str(result.get("protocol", "")).casefold() != protocol_filter:
+                continue
+            risk = result.get("risk_score")
+            if risk is not None:
+                try:
+                    if int(risk) > max_risk:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            searchable = " ".join(str(result.get(key, "")) for key in (
+                "proxy", "exit_ip", "country", "region", "city", "isp", "organization", "asn"
+            )).casefold()
+            if query and query not in searchable:
+                continue
+            filtered.append(result)
+
+        self.proxy_table.setRowCount(len(filtered))
+        for row_index, result in enumerate(filtered):
+            values = [
+                result.get("proxy"), result.get("protocol"), result.get("status"),
+                result.get("exit_ip"), result.get("country"),
+                result.get("isp") or result.get("organization"),
+                result.get("latency_ms"), result.get("risk_score"), result.get("error_code"),
+            ]
+            for column, value in enumerate(values):
+                self.proxy_table.setItem(
+                    row_index, column,
+                    QTableWidgetItem(str(value) if value is not None else "—"),
+                )
+        self.proxy_table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
+
+    def reset_proxy_filters(self) -> None:
+        self.proxy_search.clear()
+        self.proxy_status_filter.setCurrentIndex(0)
+        self.proxy_protocol_filter.setCurrentIndex(0)
+        self.proxy_risk_filter.setValue(100)
 
 
-def main() -> int:
-    app = QApplication(sys.argv)
-    app.setApplicationName("IPVerity")
-    window = MainWindow()
-    window.show()
-    return app.exec()
