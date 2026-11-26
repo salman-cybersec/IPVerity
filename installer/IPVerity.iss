@@ -21,8 +21,6 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\\packaging\\ipverity.ico
 UninstallDisplayName={#MyAppName}
-UninstallDisplayVersion={#MyAppVersion}
-UninstallPublisher={#MyAppPublisher}
 CloseApplications=yes
 RestartApplications=no
 
