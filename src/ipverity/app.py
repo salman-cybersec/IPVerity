@@ -22,7 +22,7 @@ from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
-from ipverity.storage import recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
+from ipverity.storage import dashboard_snapshot, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
 class LookupWorker(QObject):
@@ -108,6 +108,7 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(header)
 
         tabs = QTabWidget()
+        tabs.addTab(self._build_dashboard_tab(), "Dashboard")
         tabs.addTab(self._build_lookup_tab(), "IP Lookup")
         tabs.addTab(self._build_history_tab(), "History")
         tabs.addTab(self._build_proxy_tab(), "Bulk Proxy Checker")
@@ -125,6 +126,8 @@ class MainWindow(QMainWindow):
             QPushButton:disabled { background: #43536a; color: #aab5c5; }
             QFrame#panel { background: #172235; border: 1px solid #293b54; border-radius: 10px; }
             QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #ffffff; }
+            QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #70b7ff; }
+            QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #70b7ff; }
             QLabel#sectionTitle { font-size: 17pt; font-weight: 600; color: #ffffff; }
             QLabel#muted { color: #9fb0c8; }
             QLabel#tagline { color: #70b7ff; font-weight: 700; letter-spacing: 2px; }
@@ -132,6 +135,103 @@ class MainWindow(QMainWindow):
             QHeaderView::section { background: #263a57; color: #e8eef8; padding: 8px; border: 0; }
         """)
         self.statusBar().showMessage("Local history enabled")
+        self.refresh_dashboard()
+
+
+    def _build_dashboard_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        heading = QLabel("Security overview")
+        heading.setObjectName("sectionTitle")
+        caption = QLabel("Live summary of locally saved IP lookups and proxy checks.")
+        caption.setObjectName("muted")
+        layout.addWidget(heading)
+        layout.addWidget(caption)
+
+        cards = QHBoxLayout()
+        self.dashboard_values: dict[str, QLabel] = {}
+        for key, label in (
+            ("ip_lookups", "IP LOOKUPS"),
+            ("proxy_checks", "PROXY CHECKS"),
+            ("working", "WORKING PROXIES"),
+            ("failed", "FAILED PROXIES"),
+        ):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            panel_layout.setContentsMargins(16, 14, 16, 14)
+            value = QLabel("0")
+            value.setObjectName("metricValue")
+            name = QLabel(label)
+            name.setObjectName("muted")
+            panel_layout.addWidget(value)
+            panel_layout.addWidget(name)
+            cards.addWidget(panel)
+            self.dashboard_values[key] = value
+        layout.addLayout(cards)
+
+        risk_heading = QLabel("Proxy risk distribution")
+        risk_heading.setObjectName("sectionTitle")
+        layout.addWidget(risk_heading)
+        risk_row = QHBoxLayout()
+        self.dashboard_risk_values: dict[str, QLabel] = {}
+        for key, label in (("low", "Low"), ("medium", "Medium"), ("high", "High"), ("unknown", "Unrated")):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            row = QHBoxLayout(panel)
+            row.setContentsMargins(14, 10, 14, 10)
+            name = QLabel(label)
+            value = QLabel("0")
+            value.setObjectName("metricValueSmall")
+            row.addWidget(name)
+            row.addStretch()
+            row.addWidget(value)
+            risk_row.addWidget(panel)
+            self.dashboard_risk_values[key] = value
+        layout.addLayout(risk_row)
+
+        activity_heading = QLabel("Recent activity")
+        activity_heading.setObjectName("sectionTitle")
+        layout.addWidget(activity_heading)
+        self.dashboard_activity = QTableWidget(0, 5)
+        self.dashboard_activity.setHorizontalHeaderLabels(["Time", "Activity", "Target", "Status", "Details"])
+        self.dashboard_activity.setAlternatingRowColors(True)
+        self.dashboard_activity.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.dashboard_activity.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.dashboard_activity.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.dashboard_activity, 1)
+
+        actions = QHBoxLayout()
+        actions.addStretch()
+        refresh = QPushButton("Refresh dashboard")
+        refresh.clicked.connect(self.refresh_dashboard)
+        actions.addWidget(refresh)
+        layout.addLayout(actions)
+        return tab
+
+    def refresh_dashboard(self) -> None:
+        if not hasattr(self, "dashboard_values"):
+            return
+        try:
+            snapshot = dashboard_snapshot()
+            for key, label in self.dashboard_values.items():
+                label.setText(f"{snapshot[key]:,}")
+            for key, label in self.dashboard_risk_values.items():
+                label.setText(f"{snapshot['risk'].get(key, 0):,}")
+            rows = snapshot["recent_activity"]
+            self.dashboard_activity.setRowCount(len(rows))
+            for row_index, item in enumerate(rows):
+                values = [item.get("time"), item.get("type"), item.get("target"), item.get("status"), item.get("detail")]
+                for column, value in enumerate(values):
+                    self.dashboard_activity.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            if not rows:
+                self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
+            self.statusBar().showMessage("Dashboard refreshed from local history")
+        except Exception as exc:
+            self.statusBar().showMessage(f"Dashboard data unavailable: {exc}")
 
     def _build_lookup_tab(self) -> QWidget:
         overview = QWidget()
@@ -330,6 +430,7 @@ class MainWindow(QMainWindow):
         self.status.setText(f"Lookup complete — source: {result['source']} — {result['checked_at']}")
         self.lookup_button.setEnabled(True)
         self.refresh_history()
+        self.refresh_dashboard()
 
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
@@ -404,6 +505,7 @@ class MainWindow(QMainWindow):
         working = sum(result.get("status") == "working" for result in results)
         self.apply_proxy_filters()
         self.refresh_history()
+        self.refresh_dashboard()
         self.proxy_start_button.setEnabled(True)
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_progress.setValue(100)

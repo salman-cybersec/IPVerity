@@ -103,3 +103,65 @@ def recent_proxy_checks(limit: int = 100, path: Path | None = None) -> list[dict
             (bounded_limit,),
         ).fetchall()
     return [{**json.loads(row[0]), "history_checked_at": row[1]} for row in rows]
+
+
+def dashboard_snapshot(path: Path | None = None) -> dict[str, Any]:
+    """Return database-backed dashboard metrics and a merged recent activity feed."""
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        ip_total = connection.execute("SELECT COUNT(*) FROM ip_lookups").fetchone()[0]
+        proxy_total = connection.execute("SELECT COUNT(*) FROM proxy_checks").fetchone()[0]
+        working = connection.execute(
+            "SELECT COUNT(*) FROM proxy_checks WHERE lower(status) = 'working'"
+        ).fetchone()[0]
+        failed = connection.execute(
+            "SELECT COUNT(*) FROM proxy_checks WHERE lower(status) = 'failed'"
+        ).fetchone()[0]
+        proxy_rows = connection.execute(
+            "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT 1000"
+        ).fetchall()
+        lookup_rows = connection.execute(
+            "SELECT result_json FROM ip_lookups ORDER BY id DESC LIMIT 10"
+        ).fetchall()
+
+    risk = {"low": 0, "medium": 0, "high": 0, "unknown": 0}
+    activity: list[dict[str, Any]] = []
+    for raw_json, checked_at in proxy_rows:
+        try:
+            item = json.loads(raw_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        level = str(item.get("risk_level") or "").casefold()
+        if level not in {"low", "medium", "high"}:
+            try:
+                score = int(item.get("risk_score"))
+            except (TypeError, ValueError):
+                level = "unknown"
+            else:
+                level = "low" if score <= 30 else "medium" if score <= 69 else "high"
+        risk[level] += 1
+        activity.append({
+            "time": checked_at, "type": "Proxy check",
+            "target": item.get("proxy", "Proxy"), "status": item.get("status", "unknown"),
+            "detail": item.get("exit_ip") or item.get("error_code") or "—",
+        })
+
+    for (raw_json,) in lookup_rows:
+        try:
+            item = json.loads(raw_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        activity.append({
+            "time": item.get("checked_at", ""), "type": "IP lookup",
+            "target": item.get("ip", "IP address"), "status": "Completed",
+            "detail": item.get("source", "—"),
+        })
+    activity.sort(key=lambda item: str(item.get("time", "")), reverse=True)
+    return {
+        "ip_lookups": int(ip_total),
+        "proxy_checks": int(proxy_total),
+        "working": int(working),
+        "failed": int(failed),
+        "risk": risk,
+        "recent_activity": activity[:10],
+    }
