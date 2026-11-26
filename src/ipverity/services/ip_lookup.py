@@ -1,0 +1,69 @@
+"""Validated IP intelligence lookup using the ipwho.is HTTPS endpoint."""
+
+from __future__ import annotations
+
+import ipaddress
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+API_BASE = "https://ipwho.is"
+
+
+class IPLookupError(RuntimeError):
+    """Raised when an IP lookup cannot be completed."""
+
+
+def normalize_ip(value: str) -> str:
+    """Return a canonical public IP address or raise ValueError."""
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError as exc:
+        raise ValueError("Enter a valid IPv4 or IPv6 address.") from exc
+
+    if not address.is_global:
+        raise ValueError("For this online lookup, enter a globally routable public IP.")
+    return str(address)
+
+
+def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
+    """Look up a public IP and return normalized, source-attributed data."""
+    ip = normalize_ip(value)
+    try:
+        response = httpx.get(
+            f"{API_BASE}/{ip}",
+            params={"fields": "success,message,ip,type,continent,country,region,city,latitude,longitude,timezone,connection,security"},
+            timeout=timeout,
+            follow_redirects=False,
+            headers={"User-Agent": "IPVerity/0.1.0"},
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise IPLookupError(f"IP intelligence provider request failed: {exc}") from exc
+
+    if not isinstance(payload, dict) or payload.get("success") is not True:
+        reason = payload.get("message", "Provider returned an unsuccessful response.") if isinstance(payload, dict) else "Invalid provider response."
+        raise IPLookupError(str(reason))
+
+    connection = payload.get("connection") or {}
+    security = payload.get("security") or {}
+    timezone_data = payload.get("timezone") or {}
+    return {
+        "ip": payload.get("ip", ip),
+        "version": payload.get("type", "Unknown"),
+        "country": payload.get("country"),
+        "region": payload.get("region"),
+        "city": payload.get("city"),
+        "continent": payload.get("continent"),
+        "timezone": timezone_data.get("id") if isinstance(timezone_data, dict) else timezone_data,
+        "isp": connection.get("isp"),
+        "organization": connection.get("org"),
+        "asn": connection.get("asn"),
+        "is_proxy": security.get("proxy"),
+        "is_vpn": security.get("vpn"),
+        "is_tor": security.get("tor"),
+        "source": "ipwho.is",
+        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
