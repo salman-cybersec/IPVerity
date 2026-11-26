@@ -5,6 +5,7 @@ from PyInstaller.utils.hooks import collect_data_files
 
 project_root = Path(SPECPATH)
 datas = collect_data_files("certifi")
+version_file = project_root / "packaging" / "version_info.txt"
 
 a = Analysis(
     ["src/ipverity/__main__.py"],
@@ -25,6 +26,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="IPVerity",
+    version=str(version_file),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
