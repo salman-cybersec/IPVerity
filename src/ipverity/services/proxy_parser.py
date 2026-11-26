@@ -95,3 +95,39 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
     host, port = _validate_host_port(host_text, port_text)
     username, password = credentials if credentials is not None else (None, None)
     return ProxyEndpoint(default_scheme, host, port, username, password)
+
+
+def parse_proxy_batch(
+    text: str,
+    *,
+    default_scheme: str = "http",
+    max_entries: int = 5000,
+) -> tuple[list[ProxyEndpoint], list[tuple[int, str]]]:
+    """Parse up to 5,000 non-empty lines; return endpoints and line errors."""
+    if not 1 <= max_entries <= 5000:
+        raise ValueError("Batch limit must be between 1 and 5000.")
+    endpoints: list[ProxyEndpoint] = []
+    errors: list[tuple[int, str]] = []
+    seen: set[tuple[str, str, int, str | None, str | None]] = set()
+    entry_count = 0
+
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        candidate = raw_line.strip()
+        if not candidate or candidate.startswith("#"):
+            continue
+        entry_count += 1
+        if entry_count > max_entries:
+            raise ValueError(f"Batch exceeds the {max_entries:,}-entry limit.")
+        try:
+            endpoint = parse_proxy(candidate, default_scheme=default_scheme)
+        except ValueError as exc:
+            errors.append((line_number, str(exc)))
+            continue
+        identity = (
+            endpoint.scheme, endpoint.host, endpoint.port,
+            endpoint.username, endpoint.password,
+        )
+        if identity not in seen:
+            seen.add(identity)
+            endpoints.append(endpoint)
+    return endpoints, errors
