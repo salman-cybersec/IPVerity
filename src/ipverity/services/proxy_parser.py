@@ -76,19 +76,11 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
         if ":" not in auth:
             raise ValueError("Credential format must be USER:PASS@IP:PORT.")
         credentials = tuple(auth.split(":", 1))
-    else:
-        pieces = raw.rsplit(":", 2)
-        if len(pieces) == 3 and pieces[1].isdigit():
-            endpoint = pieces[0]
-            credentials = (pieces[1], pieces[2])
-            # This form is IP:PORT:USER:PASS; restore the port to the endpoint.
+    elif not raw.startswith("[") and raw.count(":") == 3:
+        pieces = raw.split(":")
+        if pieces[1].isdigit():
             endpoint = f"{pieces[0]}:{pieces[1]}"
-            credentials = (pieces[2].split(":", 1)[0], pieces[2].split(":", 1)[-1]) if ":" in pieces[2] else None
-        # The canonical four-field format is parsed explicitly below.
-        four = raw.split(":")
-        if len(four) == 4 and all(four[:4]) and four[1].isdigit():
-            endpoint = f"{four[0]}:{four[1]}"
-            credentials = (four[2], four[3])
+            credentials = (pieces[2], pieces[3])
 
     if endpoint.startswith("["):
         closing = endpoint.find("]")
