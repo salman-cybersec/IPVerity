@@ -297,6 +297,8 @@ class MainWindow(QMainWindow):
         worker.failed.connect(on_failed)
         worker.finished.connect(self._thread.quit)
         worker.failed.connect(self._thread.quit)
+        if hasattr(worker, "cancelled"):
+            worker.cancelled.connect(self._thread.quit)
         self._thread.finished.connect(self._thread.deleteLater)
         self._thread.finished.connect(worker.deleteLater)
         self._thread.start()
