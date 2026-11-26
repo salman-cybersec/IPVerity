@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
+from ipverity.services.risk_score import calculate_risk
 from ipverity.storage import recent_lookups, save_lookup
 
 
@@ -158,6 +159,7 @@ class MainWindow(QMainWindow):
         self._thread.start()
 
     def show_result(self, result: dict[str, Any]) -> None:
+        result.update(calculate_risk(result))
         save_lookup(result)
         while self.result_layout.rowCount():
             self.result_layout.removeRow(0)
