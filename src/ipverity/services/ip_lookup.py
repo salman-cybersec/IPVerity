@@ -50,6 +50,8 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     connection = payload.get("connection") or {}
     security = payload.get("security") or {}
     timezone_data = payload.get("timezone") or {}
+    if not isinstance(connection, dict) or not isinstance(security, dict):
+        raise IPLookupError("Provider returned malformed network or security details.")
     return {
         "ip": payload.get("ip", ip),
         "version": payload.get("type", "Unknown"),
