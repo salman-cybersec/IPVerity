@@ -1,12 +1,22 @@
-"""Local SQLite storage for lookup history."""
+"""Local SQLite storage for IP lookup and proxy check history."""
 
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+_PROXY_HISTORY_FIELDS = (
+    "proxy", "protocol", "status", "exit_ip", "latency_ms", "error_code",
+    "country", "region", "city", "isp", "organization", "asn",
+    "is_proxy", "is_vpn", "is_tor", "intelligence_source",
+    "intelligence_checked_at", "risk_score", "risk_level", "risk_reasons",
+    "intelligence_note",
+)
 
 
 def database_path() -> Path:
@@ -30,6 +40,16 @@ def initialize_database(path: Path | None = None) -> Path:
             )"""
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_ip_lookups_checked_at ON ip_lookups(checked_at DESC)")
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS proxy_checks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                checked_at TEXT NOT NULL,
+                proxy TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT NOT NULL
+            )"""
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_proxy_checks_checked_at ON proxy_checks(checked_at DESC)")
     return target
 
 
@@ -50,3 +70,36 @@ def recent_lookups(limit: int = 20, path: Path | None = None) -> list[dict[str, 
             (max(1, min(int(limit), 500)),),
         ).fetchall()
     return [json.loads(row[0]) for row in rows]
+
+
+def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -> int:
+    """Persist sanitized proxy results; only masked proxy identifiers are stored."""
+    target = initialize_database(path)
+    checked_at = datetime.now(timezone.utc).isoformat()
+    records: list[tuple[str, str, str, str]] = []
+    for result in results:
+        safe = {key: result.get(key) for key in _PROXY_HISTORY_FIELDS if key in result}
+        proxy = safe.get("proxy")
+        status = safe.get("status")
+        if not isinstance(proxy, str) or not proxy or not isinstance(status, str):
+            continue
+        records.append((checked_at, proxy, status, json.dumps(safe, ensure_ascii=False)))
+    if not records:
+        return 0
+    with sqlite3.connect(target) as connection:
+        connection.executemany(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            records,
+        )
+    return len(records)
+
+
+def recent_proxy_checks(limit: int = 100, path: Path | None = None) -> list[dict[str, Any]]:
+    target = initialize_database(path)
+    bounded_limit = max(1, min(int(limit), 1000))
+    with sqlite3.connect(target) as connection:
+        rows = connection.execute(
+            "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT ?",
+            (bounded_limit,),
+        ).fetchall()
+    return [{**json.loads(row[0]), "history_checked_at": row[1]} for row in rows]

@@ -1,6 +1,7 @@
 import json
+import sqlite3
 
-from ipverity.storage import recent_lookups, save_lookup
+from ipverity.storage import recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
 def test_lookup_history_is_persisted_locally(tmp_path):
@@ -12,3 +13,40 @@ def test_lookup_history_is_persisted_locally(tmp_path):
     db = tmp_path / "test.sqlite3"
     save_lookup(result, db)
     assert recent_lookups(path=db) == [result]
+
+
+def test_proxy_history_persists_only_allowlisted_masked_fields(tmp_path):
+    db = tmp_path / "test.sqlite3"
+    results = [{
+        "proxy": "http://user:****@192.0.2.10:8080",
+        "protocol": "http",
+        "status": "working",
+        "exit_ip": "8.8.8.8",
+        "risk_score": 12,
+        "risk_level": "low",
+        "risk_reasons": ["test reason"],
+        "username": "user",
+        "password": "super-secret",
+        "raw_proxy_url": "http://user:super-secret@192.0.2.10:8080",
+    }]
+
+    assert save_proxy_checks(results, db) == 1
+    saved = recent_proxy_checks(path=db)
+    assert len(saved) == 1
+    assert saved[0]["proxy"] == "http://user:****@192.0.2.10:8080"
+    assert saved[0]["exit_ip"] == "8.8.8.8"
+    assert "username" not in saved[0]
+    assert "password" not in saved[0]
+    assert "raw_proxy_url" not in saved[0]
+
+    with sqlite3.connect(db) as connection:
+        raw_database = " ".join(row[0] for row in connection.execute(
+            "SELECT result_json FROM proxy_checks"
+        ))
+    assert "super-secret" not in raw_database
+
+
+def test_proxy_history_skips_invalid_records_and_bounds_limit(tmp_path):
+    db = tmp_path / "test.sqlite3"
+    assert save_proxy_checks([{"status": "working"}, {"proxy": "", "status": "failed"}], db) == 0
+    assert recent_proxy_checks(0, db) == []

@@ -20,7 +20,7 @@ from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
-from ipverity.storage import recent_lookups, save_lookup
+from ipverity.storage import recent_lookups, save_lookup, save_proxy_checks
 
 
 class LookupWorker(QObject):
@@ -289,6 +289,11 @@ class MainWindow(QMainWindow):
 
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
         self._proxy_results = results
+        try:
+            saved_count = save_proxy_checks(results)
+        except Exception as exc:
+            saved_count = 0
+            QMessageBox.warning(self, "History save failed", f"Proxy results could not be saved locally: {exc}")
         self.proxy_table.setRowCount(len(results))
         working = 0
         for row_index, result in enumerate(results):
@@ -309,7 +314,7 @@ class MainWindow(QMainWindow):
         self.proxy_export_button.setEnabled(bool(results))
         self.proxy_status.setText(
             f"Completed: {len(results)} unique proxies | Working: {working} | "
-            f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)}"
+            f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
