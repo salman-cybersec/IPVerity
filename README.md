@@ -6,7 +6,7 @@ Launched by **CypherX Samii**
 IPVerity is a Windows-first desktop application for IP intelligence and authorized proxy quality analysis. It is designed to keep scan history and application settings on the user's device.
 
 ## Current development status
-This repository now includes a Windows-first PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. Independent reputation feeds and Windows installer automation remain future milestones.
+This repository now includes a Windows-first PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. A Windows PyInstaller portable-build workflow is prepared; first packaged-artifact validation and installer automation remain future milestones.
 
 ## Requirements
 - Windows 10/11 (initial target)
@@ -39,7 +39,7 @@ pytest
 2. IP quality enrichment: independent ASN/RDAP sources, network owner context, geolocation, and reputation feeds.
 3. Authorized bulk proxy checker with bounded concurrency, cancellation, progress reporting, and secret masking.
 4. Searchable/filterable proxy results, local proxy history, and credential-safe CSV/PDF reports.
-5. Local preferences and history privacy controls (implemented); provider-source management, Windows installer, and signed/reproducible release workflow remain planned.
+5. Local preferences and history privacy controls (implemented); provider-source management, Windows installer, packaged-artifact validation, and signed/reproducible release workflow remain planned.
 
 ## Branding
 IPVerity — *IP Intelligence & Quality Analysis*  
