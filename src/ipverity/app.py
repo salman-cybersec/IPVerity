@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
+from ipverity.services.reporting import export_csv as write_proxy_csv, export_pdf as write_proxy_pdf
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
@@ -230,6 +231,10 @@ class MainWindow(QMainWindow):
         self.proxy_export_button.setEnabled(False)
         self.proxy_export_button.clicked.connect(self.export_proxy_csv)
         controls.addWidget(self.proxy_export_button)
+        self.proxy_pdf_button = QPushButton("Export PDF")
+        self.proxy_pdf_button.setEnabled(False)
+        self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
+        controls.addWidget(self.proxy_pdf_button)
         layout.addLayout(controls)
 
         self.proxy_status = QLabel("Ready — only test proxies you are authorized to assess.")
@@ -361,6 +366,7 @@ class MainWindow(QMainWindow):
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
         self.proxy_export_button.setEnabled(False)
+        self.proxy_pdf_button.setEnabled(False)
         self.proxy_progress.setValue(0)
         self.proxy_progress.setFormat("Starting…")
         self.proxy_status.setText("Parsing entries and testing authorized proxies…")
@@ -403,6 +409,7 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setValue(100)
         self.proxy_progress.setFormat(f"Complete — {len(results)} proxies")
         self.proxy_export_button.setEnabled(bool(results))
+        self.proxy_pdf_button.setEnabled(bool(results))
         self.proxy_status.setText(
             f"Completed: {len(results)} unique proxies | Working: {working} | "
             f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
@@ -410,6 +417,35 @@ class MainWindow(QMainWindow):
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
+
+
+    def export_proxy_csv(self) -> None:
+        if not self._proxy_results:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export proxy results", "ipverity-proxy-report.csv", "CSV files (*.csv)")
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        try:
+            count = write_proxy_csv(self._proxy_results, path)
+            self.proxy_status.setText(f"CSV report exported: {count} records")
+        except OSError as exc:
+            QMessageBox.critical(self, "CSV export failed", str(exc))
+
+    def export_proxy_pdf(self) -> None:
+        if not self._proxy_results:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export PDF report", "ipverity-proxy-report.pdf", "PDF files (*.pdf)")
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            count = write_proxy_pdf(self._proxy_results, path)
+            self.proxy_status.setText(f"PDF report exported: {count} records")
+        except (OSError, ImportError) as exc:
+            QMessageBox.critical(self, "PDF export failed", str(exc))
 
     def apply_proxy_filters(self) -> None:
         if not hasattr(self, "proxy_table"):
