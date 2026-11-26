@@ -39,7 +39,7 @@ pytest
 2. IP quality enrichment: independent ASN/RDAP sources, network owner context, geolocation, and reputation feeds.
 3. Authorized bulk proxy checker with bounded concurrency, cancellation, progress reporting, and secret masking.
 4. Searchable/filterable proxy results, local proxy history, and credential-safe CSV/PDF reports.
-5. Settings and data-source management, followed by Windows installer and signed/reproducible release workflow.
+5. Local preferences and history privacy controls (implemented); provider-source management, Windows installer, and signed/reproducible release workflow remain planned.
 
 ## Branding
 IPVerity — *IP Intelligence & Quality Analysis*  
