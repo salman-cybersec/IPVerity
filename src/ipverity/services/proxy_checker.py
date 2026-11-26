@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import time
-from dataclasses import asdict
 from typing import Any
 from urllib.parse import quote
 
@@ -43,7 +42,6 @@ async def check_proxy(
     endpoint: ProxyEndpoint,
     *,
     timeout: float = 8.0,
-    test_url: str = DEFAULT_TEST_URL,
 ) -> dict[str, Any]:
     """Check one proxy against the configured HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
@@ -58,7 +56,7 @@ async def check_proxy(
             follow_redirects=False,
             headers={"User-Agent": "IPVerity/0.1.0"},
         ) as client:
-            response = await client.get(test_url)
+            response = await client.get(DEFAULT_TEST_URL)
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         if response.status_code == 407:
             result["error_code"] = "authentication_required"
@@ -99,7 +97,6 @@ async def check_proxy_batch(
     *,
     concurrency: int = 20,
     timeout: float = 8.0,
-    test_url: str = DEFAULT_TEST_URL,
 ) -> list[dict[str, Any]]:
     """Check a bounded batch; cancellation propagates to in-flight tasks."""
     if not 1 <= concurrency <= MAX_CONCURRENCY:
@@ -110,7 +107,7 @@ async def check_proxy_batch(
 
     async def bounded(endpoint: ProxyEndpoint) -> dict[str, Any]:
         async with semaphore:
-            return await check_proxy(endpoint, timeout=timeout, test_url=test_url)
+            return await check_proxy(endpoint, timeout=timeout)
 
     tasks = [asyncio.create_task(bounded(endpoint)) for endpoint in endpoints]
     try:

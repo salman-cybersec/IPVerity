@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from ipverity.services.ip_lookup import IPLookupError, lookup_ip
+from ipverity.services.ip_lookup import lookup_ip
 from ipverity.services.risk_score import calculate_risk
 
 MAX_ENRICHED_EXIT_IPS = 25
@@ -32,7 +32,8 @@ def enrich_proxy_results(
     def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
         try:
             return address, lookup_ip(address, timeout=5.0)
-        except (ValueError, IPLookupError):
+        except Exception:
+            # Provider failures must not expose exception text or proxy credentials.
             return address, None
 
     if unique_ips:
