@@ -77,7 +77,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         raise IPLookupError(f"All IP intelligence providers failed. {reasons}")
 
     primary = results.get("ipwho.is") or results.get("ipapi.co") or {}
-    comparison_fields = ("country", "region", "city", "postal", "isp", "asn", "network", "timezone", "latitude", "longitude", "version")
+    comparison_fields = ("country", "region", "city", "postal", "isp", "asn", "network", "timezone", "latitude", "longitude", "version", "is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy")
     differences: list[str] = []
     for field in comparison_fields:
         values = [
@@ -127,6 +127,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             name: {field: data.get(field) for field in comparison_fields}
             for name, data in results.items()
         },
+        "verification_coverage": "Live lookup completed against: " + ", ".join(results) + ". AbuseIPDB is checked separately when an API key is configured; other services are not represented as checked unless an adapter returns data.",
         "provider_status": " | ".join(source_status),
         "source_differences": " | ".join(differences) if differences else "No differences in shared fields",
         "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
