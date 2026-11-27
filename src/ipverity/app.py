@@ -353,7 +353,7 @@ class MainWindow(QMainWindow):
     def _build_proxy_quality_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        title = QLabel("Daily Proxy Quality")
+        title = QLabel("Daily Proxy Connectivity & Exit-IP Risk")
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         note = QLabel("Daily connection success ratio for tested proxies. Risk bands describe enriched exit-IP signals only, not an overall safety verdict.")
