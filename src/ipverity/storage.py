@@ -155,7 +155,11 @@ def proxy_quality_analytics(
 
     daily: dict[str, dict[str, Any]] = {}
     networks: dict[tuple[str, str, str], dict[str, Any]] = {}
-    totals = {"total": 0, "working": 0, "failed": 0, "unknown": 0, "risk_low": 0, "risk_medium": 0, "risk_high": 0, "risk_unrated": 0}
+    risk_bands = ("clear", "low", "elevated", "high", "unrated")
+    totals = {
+        "total": 0, "working": 0, "failed": 0, "unknown": 0,
+        **{f"risk_{band}": 0 for band in risk_bands},
+    }
     for raw_json, checked_at in rows:
         try:
             item = json.loads(raw_json)
@@ -170,17 +174,33 @@ def proxy_quality_analytics(
         status_key = status if status in {"working", "failed"} else "unknown"
         totals["total"] += 1
         totals[status_key] += 1
-        risk_level = str(item.get("risk_level") or "").casefold()
-        if risk_level not in {"low", "medium", "high"}:
+
+        raw_level = str(item.get("risk_level") or "").strip().casefold()
+        level_aliases = {
+            "no provider risk flags": "clear",
+            "no risk flags": "clear",
+            "elevated": "elevated",
+            "medium": "elevated",
+        }
+        risk_level = level_aliases.get(raw_level, raw_level)
+        if risk_level not in {"clear", "low", "elevated", "high"}:
             try:
                 score = int(item.get("risk_score"))
             except (TypeError, ValueError):
                 risk_level = "unrated"
             else:
-                risk_level = "low" if score <= 30 else "medium" if score <= 69 else "high"
-        risk_key = f"risk_{risk_level}" if risk_level in {"low", "medium", "high"} else "risk_unrated"
+                risk_level = (
+                    "high" if score >= 70 else
+                    "elevated" if score >= 35 else
+                    "low" if score > 0 else
+                    "clear"
+                )
+        risk_key = f"risk_{risk_level}"
         totals[risk_key] += 1
-        bucket = daily.setdefault(day, {"date": day, "total": 0, "working": 0, "failed": 0, "unknown": 0, "risk_low": 0, "risk_medium": 0, "risk_high": 0, "risk_unrated": 0})
+        bucket = daily.setdefault(day, {
+            "date": day, "total": 0, "working": 0, "failed": 0, "unknown": 0,
+            **{f"risk_{band}": 0 for band in risk_bands},
+        })
         bucket[risk_key] += 1
         bucket["total"] += 1
         bucket[status_key] += 1
@@ -192,7 +212,7 @@ def proxy_quality_analytics(
         group = networks.setdefault(key, {
             "country": country, "asn": asn, "network": network,
             "total": 0, "working": 0, "failed": 0, "unknown": 0,
-            "risk_low": 0, "risk_medium": 0, "risk_high": 0, "risk_unrated": 0,
+            **{f"risk_{band}": 0 for band in risk_bands},
         })
         group["total"] += 1
         group[status_key] += 1
