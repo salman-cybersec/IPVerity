@@ -1,0 +1,96 @@
+"""AbuseIPDB reputation lookup adapter (read-only check endpoint)."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+from ipverity.services.ip_lookup import normalize_ip
+
+API_URL = "https://api.abuseipdb.com/api/v2/check"
+DOCS_URL = "https://docs.abuseipdb.com/"
+PROVIDER = "AbuseIPDB"
+
+
+def lookup_abuseipdb(
+    value: str,
+    *,
+    api_key: str | None = None,
+    timeout: float = 10.0,
+    max_age_days: int = 90,
+) -> dict[str, Any]:
+    """Return source-attributed reputation evidence; never submit reports."""
+    ip = normalize_ip(value)
+    if not isinstance(max_age_days, int) or not 1 <= max_age_days <= 365:
+        raise ValueError("max_age_days must be between 1 and 365.")
+
+    key = (api_key or os.getenv("ABUSEIPDB_API_KEY", "")).strip()
+    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    base: dict[str, Any] = {
+        "provider": PROVIDER,
+        "status": "not_configured",
+        "queried_at": checked_at,
+        "source_url": DOCS_URL,
+        "attribution": "AbuseIPDB",
+        "ip": ip,
+        "evidence_count": None,
+        "abuse_confidence_score": None,
+        "last_reported_at": None,
+        "categories": [],
+        "error_code": None,
+    }
+    if not key:
+        return base
+
+    try:
+        response = httpx.get(
+            API_URL,
+            params={"ipAddress": ip, "maxAgeInDays": max_age_days},
+            headers={"Key": key, "Accept": "application/json", "User-Agent": "IPVerity/0.1.0"},
+            timeout=timeout,
+            follow_redirects=False,
+        )
+        if response.status_code == 429:
+            return {**base, "status": "rate_limited", "error_code": "rate_limit"}
+        response.raise_for_status()
+        payload = response.json()
+    except httpx.TimeoutException:
+        return {**base, "status": "unavailable", "error_code": "timeout"}
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        return {
+            **base,
+            "status": "error",
+            "error_code": "authentication" if status in (401, 403) else f"http_{status}",
+        }
+    except httpx.HTTPError:
+        return {**base, "status": "unavailable", "error_code": "network_error"}
+    except ValueError:
+        return {**base, "status": "error", "error_code": "invalid_json"}
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        return {**base, "status": "error", "error_code": "invalid_response"}
+
+    data = payload["data"]
+    returned_ip = data.get("ipAddress")
+    if returned_ip and returned_ip != ip:
+        return {**base, "status": "error", "error_code": "ip_mismatch"}
+
+    score = data.get("abuseConfidenceScore")
+    count = data.get("totalReports")
+    if score is not None and (not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100):
+        return {**base, "status": "error", "error_code": "invalid_score"}
+    if count is not None and (not isinstance(count, int) or isinstance(count, bool) or count < 0):
+        return {**base, "status": "error", "error_code": "invalid_evidence_count")
+
+    return {
+        **base,
+        "status": "available",
+        "evidence_count": count,
+        "abuse_confidence_score": score,
+        "last_reported_at": data.get("lastReportedAt"),
+        "categories": [],
+    }
