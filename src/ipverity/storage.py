@@ -63,13 +63,25 @@ def save_lookup(result: dict[str, Any], path: Path | None = None) -> None:
 
 
 def recent_lookups(limit: int = 20, path: Path | None = None) -> list[dict[str, Any]]:
+    """Return valid lookup records, skipping malformed rows in a damaged history DB."""
+    bounded_limit = max(0, min(int(limit), 500))
+    if bounded_limit == 0:
+        return []
     target = initialize_database(path)
     with sqlite3.connect(target) as connection:
         rows = connection.execute(
             "SELECT result_json FROM ip_lookups ORDER BY id DESC LIMIT ?",
-            (max(1, min(int(limit), 500)),),
+            (bounded_limit,),
         ).fetchall()
-    return [json.loads(row[0]) for row in rows]
+    results: list[dict[str, Any]] = []
+    for (raw_json,) in rows:
+        try:
+            item = json.loads(raw_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(item, dict):
+            results.append(item)
+    return results
 
 
 def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -> int:
