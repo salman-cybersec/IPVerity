@@ -76,6 +76,18 @@ def test_daily_proxy_analytics_includes_percentages_and_custom_trend_chart():
     assert 'f"{item[\'risk_elevated_percent\']:.1f}%"' in source
 
 
+def test_network_analytics_offers_independent_country_asn_and_isp_rankings():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    network_tab = source.split("def _build_network_analysis_tab", 1)[1].split("def _build_reports_tab", 1)[0]
+    assert 'addItem("Country ranking", "country")' in network_tab
+    assert 'addItem("ASN ranking", "asn")' in network_tab
+    assert 'addItem("Network / ISP ranking", "provider")' in network_tab
+    refresh = source.split("def refresh_proxy_analytics", 1)[1].split("def export_proxy_quality_analytics", 1)[0]
+    assert 'network["countries"]' in refresh
+    assert 'network["asns"]' in refresh
+    assert 'network["providers"]' in refresh
+
+
 def test_network_analytics_compares_working_failed_ratios_and_sample_size():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     network_tab = source.split("def _build_network_analysis_tab", 1)[1].split("def _build_reports_tab", 1)[0]
