@@ -87,3 +87,41 @@ def test_lookup_history_zero_or_negative_limit_returns_empty(tmp_path):
 
     assert recent_lookups(0, db) == []
     assert recent_lookups(-5, db) == []
+
+
+def test_dashboard_snapshot_skips_non_object_and_malformed_history_rows(tmp_path):
+    import json
+    import sqlite3
+
+    from ipverity.storage import dashboard_snapshot, initialize_database, save_lookup, save_proxy_checks
+
+    database = tmp_path / "dashboard-damaged.sqlite3"
+    initialize_database(database)
+    save_lookup(
+        {"ip": "8.8.8.8", "checked_at": "2026-11-27T10:00:00+00:00", "source": "test"},
+        database,
+    )
+    save_proxy_checks(
+        [{"proxy": "http://127.0.0.1:8080", "status": "working", "risk_score": 10}],
+        database,
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)",
+            ("0.0.0.0", "2026-11-27T11:00:00+00:00", "damaged", json.dumps(["not", "an", "object"])),
+        )
+        connection.execute(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            ("2026-11-27T11:00:00+00:00", "masked", "failed", json.dumps(["bad", "shape"])),
+        )
+        connection.execute(
+            "INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)",
+            ("0.0.0.1", "2026-11-27T12:00:00+00:00", "damaged", "{broken"),
+        )
+    snapshot = dashboard_snapshot(database)
+    assert snapshot["ip_lookups"] == 2
+    assert snapshot["proxy_checks"] == 2
+    assert snapshot["working"] == 1
+    assert snapshot["failed"] == 1
+    assert len(snapshot["recent_activity"]) == 2
+    assert {item["type"] for item in snapshot["recent_activity"]} == {"IP lookup", "Proxy check"}
