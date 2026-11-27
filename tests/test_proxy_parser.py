@@ -47,3 +47,26 @@ def test_reject_invalid_proxy_entries(raw):
 def test_credentials_must_be_a_pair():
     with pytest.raises(ValueError):
         parse_proxy("http://alice@192.0.2.10:8080")
+
+
+from ipverity.services.proxy_parser import filter_proxy_endpoints
+
+
+def test_precheck_filters_protocol_and_proxy_server_ip_family():
+    endpoints = [
+        parse_proxy("http://192.0.2.10:8080"),
+        parse_proxy("https://192.0.2.11:443"),
+        parse_proxy("socks5://[2001:4860:4860::1]:1080"),
+    ]
+    assert [item.scheme for item in filter_proxy_endpoints(endpoints, protocol="SOCKS5")] == ["socks5"]
+    assert [item.host for item in filter_proxy_endpoints(endpoints, ip_version="IPv4")] == [
+        "192.0.2.10", "192.0.2.11"
+    ]
+    assert [item.host for item in filter_proxy_endpoints(endpoints, ip_version="IPv6")] == [
+        "2001:4860:4860::1"
+    ]
+
+
+def test_precheck_any_filters_preserve_all_entries():
+    endpoints = [parse_proxy("192.0.2.10:8080"), parse_proxy("socks5://[2001:4860::1]:1080")]
+    assert filter_proxy_endpoints(endpoints) == endpoints
