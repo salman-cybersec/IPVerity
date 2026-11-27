@@ -881,45 +881,6 @@ class MainWindow(QMainWindow):
         empty.setObjectName("muted")
         self.result_layout.addWidget(empty)
         layout.addWidget(self.result_panel)
-        comparison_title = QLabel("Provider comparison")
-        comparison_title.setObjectName("sectionTitle")
-        layout.addWidget(comparison_title)
-        self.provider_table = QTableWidget(0, 4)
-        self.provider_table.setHorizontalHeaderLabels(["Field", "ipwho.is", "ipapi.co", "Comparison"])
-        self.provider_table.setAlternatingRowColors(True)
-        self.provider_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.provider_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.provider_table.horizontalHeader().setStretchLastSection(True)
-        self.provider_table.setMinimumHeight(260)
-        layout.addWidget(self.provider_table)
-        reputation_title = QLabel("AbuseIPDB reputation evidence")
-        reputation_title.setObjectName("sectionTitle")
-        layout.addWidget(reputation_title)
-        self.reputation_table = QTableWidget(1, 5)
-        self.reputation_table.setHorizontalHeaderLabels([
-            "Provider status", "Abuse confidence", "Reports", "Last reported", "Source",
-        ])
-        self.reputation_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.reputation_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.reputation_table.setMinimumHeight(90)
-        layout.addWidget(self.reputation_table)
-        self.reputation_note = QLabel(
-            "AbuseIPDB confidence is third-party reported-abuse evidence, not a verdict that an IP is safe or malicious."
-        )
-        self.reputation_note.setObjectName("muted")
-        self.reputation_note.setWordWrap(True)
-        layout.addWidget(self.reputation_note)
-        self.abuse_reports_title = QLabel("Abuse report evidence")
-        self.abuse_reports_title.setObjectName("sectionTitle")
-        layout.addWidget(self.abuse_reports_title)
-        self.abuse_reports_table = QTableWidget(0, 5)
-        self.abuse_reports_table.setHorizontalHeaderLabels(["Reported at", "Categories", "Reporter ID", "Reporter country", "Comment"])
-        self.abuse_reports_table.setAlternatingRowColors(True)
-        self.abuse_reports_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.abuse_reports_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.abuse_reports_table.horizontalHeader().setStretchLastSection(True)
-        self.abuse_reports_table.setMinimumHeight(160)
-        layout.addWidget(self.abuse_reports_table)
         layout.addStretch()
         return overview
 
@@ -1269,66 +1230,13 @@ class MainWindow(QMainWindow):
             "Important limitation": result.get("risk_disclaimer"),
         })
 
-        provider_data = result.get("provider_results", {})
-        fields = sorted({field for data in provider_data.values() if isinstance(data, dict) for field in data})
-        self.provider_table.setRowCount(len(fields))
-        for row_index, field in enumerate(fields):
-            left = provider_data.get("ipwho.is", {}).get(field)
-            right = provider_data.get("ipapi.co", {}).get(field)
-            left_text = str(left) if left not in (None, "") else "Not available"
-            right_text = str(right) if right not in (None, "") else "Not available"
-            if left in (None, "") or right in (None, ""):
-                comparison = "Single source"
-            elif " ".join(str(left).casefold().split()) == " ".join(str(right).casefold().split()):
-                comparison = "Match"
-            else:
-                comparison = "Difference"
-            for column, value in enumerate((field.replace("_", " ").upper(), left_text, right_text, comparison)):
-                self.provider_table.setItem(row_index, column, QTableWidgetItem(value))
-        self.provider_table.resizeRowsToContents()
-        self.provider_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        provider_height = self.provider_table.horizontalHeader().height() + sum(self.provider_table.rowHeight(i) for i in range(self.provider_table.rowCount())) + 8
-        self.provider_table.setFixedHeight(max(260, provider_height))
 
-        reputation = result.get("reputation", {})
-        reputation_values = [
-            reputation.get("status", "not_configured").replace("_", " ").title(),
-            (f"{reputation['abuse_confidence_score']}%" if reputation.get("abuse_confidence_score") is not None else "Not available"),
-            (str(reputation["evidence_count"]) if reputation.get("evidence_count") is not None else "Not available"),
-            reputation.get("last_reported_at") or "Not available",
-            reputation.get("attribution", "AbuseIPDB"),
-        ]
-        for column, value in enumerate(reputation_values):
-            self.reputation_table.setItem(0, column, QTableWidgetItem(str(value)))
-        categories = reputation.get("categories") or []
-        reports = reputation.get("reports") or []
-        self.reputation_note.setText(
-            "AbuseIPDB evidence is based on community-submitted reports. A report count or score is not proof of current malicious activity. "
-            f"Categories: {', '.join(map(str, categories)) if categories else 'Not supplied'}. "
-            f"Detailed report records returned: {len(reports)}. Reporter real-world names are not provided by this endpoint."
-        )
-        self.abuse_reports_table.setRowCount(len(reports))
-        for row_index, report in enumerate(reports):
-            values = [
-                report.get("reported_at"),
-                ", ".join(map(str, report.get("categories") or [])),
-                report.get("reporter_id"),
-                report.get("reporter_country_name") or report.get("reporter_country_code"),
-                report.get("comment"),
-            ]
-            for column, value in enumerate(values):
-                self.abuse_reports_table.setItem(row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"))
-        self.abuse_reports_table.resizeRowsToContents()
-        self.abuse_reports_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        reports_height = self.abuse_reports_table.horizontalHeader().height() + sum(self.abuse_reports_table.rowHeight(i) for i in range(self.abuse_reports_table.rowCount())) + 8
-        self.abuse_reports_table.setFixedHeight(max(160, reports_height))
-        self.status.setText(f"Lookup complete — {result.get('source', 'source unavailable')} — {result.get('checked_at', '')}")
-        if hasattr(self, "report_status"):
-            self.report_status.setText(f"Latest report ready for {result.get('ip', 'selected IP')} — {result.get('checked_at', '')}")
-        self.lookup_button.setEnabled(True)
-        self.refresh_history()
-        self.refresh_proxy_analytics()
-
+        self._add_result_section("SOURCE VERIFICATION SUMMARY", {
+            "Source findings": " | ".join(result.get("source_findings") or []),
+            "Verification coverage": result.get("verification_coverage"),
+            "Source disagreements": result.get("source_differences"),
+            "Unavailable sources": result.get("provider_errors"),
+        })
 
     def export_ip_lookup_csv_report(self) -> None:
         if not self._last_lookup_result:
