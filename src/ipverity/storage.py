@@ -192,6 +192,7 @@ def proxy_quality_analytics(
         group = networks.setdefault(key, {
             "country": country, "asn": asn, "network": network,
             "total": 0, "working": 0, "failed": 0, "unknown": 0,
+            "risk_low": 0, "risk_medium": 0, "risk_high": 0, "risk_unrated": 0,
         })
         group["total"] += 1
         group[status_key] += 1
