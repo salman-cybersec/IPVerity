@@ -894,9 +894,11 @@ class MainWindow(QMainWindow):
             + (f"Provider status: {reputation.get('status')}." if reputation.get("status") != "available" else "")
         )
         self.status.setText(f"Lookup complete — source: {result['source']} — {result['checked_at']}")
+        if hasattr(self, "report_status"):
+            self.report_status.setText(f"Latest report ready for {result.get('ip', 'selected IP')} — {result.get('checked_at', '')}")
         self.lookup_button.setEnabled(True)
         self.refresh_history()
-        self.refresh_dashboard()
+        self.refresh_proxy_analytics()
 
 
     def export_ip_lookup_csv_report(self) -> None:
