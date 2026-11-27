@@ -71,9 +71,17 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
         ("2026-11-26", 2, 50.0),
         ("2026-11-27", 1, 100.0),
     ]
+    assert [(row["risk_low"], row["risk_medium"], row["risk_high"], row["risk_unrated"]) for row in report["daily"]] == [
+        (1, 0, 1, 0),
+        (0, 1, 0, 0),
+    ]
     assert [(row["country"], row["asn"], row["network"], row["total"]) for row in report["networks"]] == [
         ("US", "AS15169", "Google", 2),
         ("PK", "AS17557", "PTCL", 1),
+    ]
+    assert [(row["risk_low"], row["risk_medium"], row["risk_high"]) for row in report["networks"]] == [
+        (1, 0, 1),
+        (0, 1, 0),
     ]
 
 
