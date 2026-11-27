@@ -739,8 +739,7 @@ class MainWindow(QMainWindow):
         try:
             rows = recent_lookups(10)
             self.history_label.setText(
-                "
-".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
+                "\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
                 or "No saved lookups yet."
             )
             proxy_rows = recent_proxy_checks(100)
