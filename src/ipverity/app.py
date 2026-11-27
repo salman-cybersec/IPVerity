@@ -311,6 +311,8 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu("Help")
         about_action = help_menu.addAction("About IPVerity")
         about_action.triggered.connect(self.show_about)
+        support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
+        support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #0b1220; color: #e8f2ff; font-family: Segoe UI; font-size: 10pt; }
@@ -1050,6 +1052,7 @@ class MainWindow(QMainWindow):
         self.proxy_ip_version_filter.currentIndexChanged.connect(self.apply_proxy_filters)
         filter_row.addWidget(self.proxy_ip_version_filter)
         self.proxy_country_filter = QComboBox()
+        self.proxy_country_filter.setEditable(True)
         self.proxy_country_filter.addItem("Any country")
         self.proxy_country_filter.currentIndexChanged.connect(self.apply_proxy_filters)
         filter_row.addWidget(self.proxy_country_filter)
