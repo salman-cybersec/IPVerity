@@ -41,12 +41,18 @@ To retrieve a build artifact, open the repository's **Actions** tab, select a su
 - Proxy credentials must be masked in the UI, logs, local history, and exported reports. CSV/PDF report generation uses an explicit field allowlist.
 - Online provider responses may be incomplete or inaccurate; always display source and lookup time.
 
-## Planned milestones
-1. Desktop foundation, input validation, provider lookup, local history, and explainable heuristic scoring.
-2. IP quality enrichment: independent ASN/RDAP sources, network owner context, geolocation, and reputation feeds.
-3. Authorized bulk proxy checker with bounded concurrency, cancellation, progress reporting, and secret masking.
-4. Searchable/filterable proxy results, local proxy history, and credential-safe CSV/PDF reports.
-5. Local preferences and history privacy controls; Windows portable build and installer automation (implemented); packaged-artifact runtime validation, signing, and reproducible release workflow remain planned.
+## Development roadmap
+### Implemented
+- Desktop foundation, public IP validation, local history, and explainable proxy heuristic scoring.
+- Multi-provider IP intelligence comparison (ipwho.is and ipapi.co) with field-level match/difference status and partial-provider handling.
+- Authorized bulk proxy checking with bounded concurrency, cancellation, progress reporting, and credential masking.
+- Searchable/filterable proxy results, local proxy history, and credential-safe CSV/PDF reports.
+- Local preferences and history privacy controls, plus automated Windows portable ZIP and installer packaging.
+
+### In progress / planned
+1. Evidence-led IP reputation intelligence. The design specification is in [docs/ip-reputation-intelligence-design.md](docs/ip-reputation-intelligence-design.md). Provider selection is gated on reviewing current API terms, attribution, authentication, and rate limits.
+2. Automated test and Windows packaging verification for the latest provider-comparison UI.
+3. Packaged-artifact runtime validation on Windows, code signing, and reproducible public releases.
 
 ## Branding
 IPVerity — *IP Intelligence & Quality Analysis*  
