@@ -129,8 +129,10 @@ def test_ip_lookup_renders_full_intelligence_and_abuse_report_evidence():
     assert '"GEOLOCATION"' in source
     assert '"ISP, COMPANY & ASN"' in source
     assert '"PRIVACY & ANONYMIZATION DETECTION"' in source
-    assert "self.abuse_reports_table = QTableWidget(0, 5)" in source
-    assert "reporter_id" in source
+    assert "self.abuse_reports_table = QTableWidget(0, 5)" not in source
+    assert "reporter_id" not in source
+    assert "provider_status" not in source
+    assert "source_differences" not in source
     assert "self.result_layout.takeAt(0)" in source
 
 
