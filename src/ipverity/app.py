@@ -22,7 +22,7 @@ from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.reporting import (
     export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,
     export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv,
-    export_proxy_quality_analytics_csv,
+    export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
 )
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
@@ -426,6 +426,9 @@ class MainWindow(QMainWindow):
         export_button = QPushButton("Export analytics CSV")
         export_button.clicked.connect(self.export_proxy_quality_analytics)
         controls.addWidget(export_button)
+        pdf_button = QPushButton("Export analytics PDF")
+        pdf_button.clicked.connect(self.export_proxy_quality_analytics_pdf)
+        controls.addWidget(pdf_button)
         layout.addLayout(controls)
         self.quality_summary = QLabel("No proxy checks recorded yet.")
         self.quality_summary.setObjectName("sectionTitle")
@@ -563,6 +566,24 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Proxy quality analytics exported: {count} rows")
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Analytics export failed", str(exc))
+
+    def export_proxy_quality_analytics_pdf(self) -> None:
+        """Export a branded PDF snapshot of the selected proxy analytics period."""
+        try:
+            period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
+            report = proxy_quality_analytics(period=period)
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export proxy quality analytics PDF", "ipverity-proxy-quality-analytics.pdf",
+                "PDF files (*.pdf)",
+            )
+            if not path:
+                return
+            if not path.casefold().endswith(".pdf"):
+                path += ".pdf"
+            count = export_proxy_quality_analytics_pdf(report, path, period=period)
+            self.statusBar().showMessage(f"Proxy quality PDF exported: {count} analytics records")
+        except (OSError, ImportError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "Analytics PDF export failed", str(exc))
 
     def _build_settings_tab(self) -> QWidget:
         tab = QWidget()
