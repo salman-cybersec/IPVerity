@@ -21,7 +21,7 @@ from ipverity.services.ip_lookup import IPLookupError, lookup_ip
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.reporting import (
     export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,
-    export_ip_lookup_csv, export_ip_lookup_pdf,
+    export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv,
 )
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
@@ -495,6 +495,18 @@ class MainWindow(QMainWindow):
         self.history_label.setObjectName("muted")
         self.history_label.setWordWrap(True)
         layout.addWidget(self.history_label)
+        history_controls = QHBoxLayout()
+        self.lookup_history_search = QLineEdit()
+        self.lookup_history_search.setPlaceholderText("Search IP, ISP, organization, source, or reputation…")
+        self.lookup_history_search.textChanged.connect(self.refresh_history)
+        history_controls.addWidget(self.lookup_history_search, 1)
+        export_history = QPushButton("Export history CSV")
+        export_history.clicked.connect(self.export_lookup_history_csv)
+        history_controls.addWidget(export_history)
+        refresh_history_button = QPushButton("Refresh")
+        refresh_history_button.clicked.connect(self.refresh_history)
+        history_controls.addWidget(refresh_history_button)
+        layout.addLayout(history_controls)
         self.lookup_history_table = QTableWidget(0, 6)
         self.lookup_history_table.setHorizontalHeaderLabels([
             "Checked at", "IP address", "Source", "ISP / Organization", "Risk", "Reputation",
@@ -748,7 +760,17 @@ class MainWindow(QMainWindow):
 
     def refresh_history(self) -> None:
         try:
-            rows = recent_lookups(100)
+            rows = recent_lookups(500)
+            query = self.lookup_history_search.text().strip().casefold() if hasattr(self, "lookup_history_search") else ""
+            if query:
+                rows = [
+                    result for result in rows
+                    if query in " ".join(str(value) for value in (
+                        result.get("ip"), result.get("source"), result.get("isp"),
+                        result.get("organization"), result.get("country"), result.get("city"),
+                        result.get("risk_level"), (result.get("reputation") or {}).get("status"),
+                    )).casefold()
+                ]
             self.lookup_history_table.setSortingEnabled(False)
             self.lookup_history_table.setRowCount(len(rows))
             self.history_label.setText(
@@ -795,6 +817,25 @@ class MainWindow(QMainWindow):
                     )
         except Exception as exc:
             self.history_label.setText(f"History unavailable: {exc}")
+
+
+    def export_lookup_history_csv(self) -> None:
+        try:
+            rows = recent_lookups(500)
+            if not rows:
+                QMessageBox.information(self, "No lookup history", "There are no saved IP lookups to export.")
+                return
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export lookup history", "ipverity-lookup-history.csv", "CSV files (*.csv)"
+            )
+            if not path:
+                return
+            if not path.casefold().endswith(".csv"):
+                path += ".csv"
+            count = export_ip_lookup_history_csv(rows, path)
+            self.history_label.setText(f"Exported {count} credential-safe lookup records.")
+        except (OSError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "History export failed", str(exc))
 
     def start_proxy_check(self) -> None:
         raw = self.proxy_input.toPlainText()
