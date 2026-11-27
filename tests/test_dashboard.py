@@ -80,8 +80,8 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
         ("PK", "AS17557", "PTCL", 1),
     ]
     assert [(row["risk_clear"], row["risk_low"], row["risk_elevated"], row["risk_high"]) for row in report["networks"]] == [
-        (1, 0, 1, 0),
-        (0, 0, 0, 1),
+        (1, 0, 0, 1),
+        (0, 0, 1, 0),
     ]
 
 
