@@ -64,9 +64,26 @@ class LookupWorker(QObject):
     def run(self) -> None:
         try:
             result = lookup_ip_multi_source(self.address, timeout=self.timeout)
-            result["reputation"] = lookup_abuseipdb(
-                self.address, api_key=self.api_key, timeout=self.timeout,
-            )
+            try:
+                result["reputation"] = lookup_abuseipdb(
+                    self.address, api_key=self.api_key, timeout=self.timeout,
+                )
+            except Exception:
+                # Reputation is an optional enrichment; never discard a successful
+                # primary IP lookup because an optional provider adapter failed.
+                result["reputation"] = {
+                    "provider": "AbuseIPDB",
+                    "status": "unavailable",
+                    "queried_at": None,
+                    "source_url": "https://docs.abuseipdb.com/",
+                    "attribution": "AbuseIPDB",
+                    "ip": self.address,
+                    "evidence_count": None,
+                    "abuse_confidence_score": None,
+                    "last_reported_at": None,
+                    "categories": [],
+                    "error_code": "lookup_failed",
+                }
             self.finished.emit(result)
         except (ValueError, IPLookupError) as exc:
             self.failed.emit(str(exc))
