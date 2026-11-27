@@ -246,6 +246,19 @@ class MainWindow(QMainWindow):
         caption.setObjectName("muted")
         layout.addWidget(heading)
         layout.addWidget(caption)
+        period_row = QHBoxLayout()
+        period_label = QLabel("Activity range")
+        period_label.setObjectName("muted")
+        self.dashboard_period = QComboBox()
+        self.dashboard_period.addItem("Last 7 days", "7d")
+        self.dashboard_period.addItem("Last 30 days", "30d")
+        self.dashboard_period.addItem("All time", "all")
+        self.dashboard_period.setCurrentIndex(2)
+        self.dashboard_period.currentIndexChanged.connect(self.refresh_dashboard)
+        period_row.addWidget(period_label)
+        period_row.addWidget(self.dashboard_period)
+        period_row.addStretch()
+        layout.addLayout(period_row)
 
         cards = QHBoxLayout()
         self.dashboard_values: dict[str, QLabel] = {}
@@ -312,7 +325,8 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "dashboard_values"):
             return
         try:
-            snapshot = dashboard_snapshot()
+            period = self.dashboard_period.currentData() if hasattr(self, "dashboard_period") else "all"
+            snapshot = dashboard_snapshot(period=period)
             for key, label in self.dashboard_values.items():
                 label.setText(f"{snapshot[key]:,}")
             for key, label in self.dashboard_risk_values.items():
@@ -328,7 +342,8 @@ class MainWindow(QMainWindow):
                     )
             if not rows:
                 self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
-            self.statusBar().showMessage("Dashboard refreshed from local history")
+            range_label = {"7d": "last 7 days", "30d": "last 30 days", "all": "all time"}.get(period, "selected range")
+            self.statusBar().showMessage(f"Dashboard refreshed — {range_label}")
         except Exception as exc:
             self.statusBar().showMessage(f"Dashboard data unavailable: {exc}")
 
