@@ -218,13 +218,21 @@ def proxy_quality_analytics(
         group[status_key] += 1
         group[risk_key] += 1
 
+    percentage_fields = ("working", "failed", "unknown", *(f"risk_{band}" for band in risk_bands))
+    def add_percentages(record: dict[str, Any]) -> None:
+        denominator = record["total"]
+        for field in percentage_fields:
+            record[f"{field}_percent"] = (
+                round(record[field] * 100 / denominator, 1) if denominator else 0.0
+            )
+
     for bucket in daily.values():
-        bucket["working_percent"] = round(bucket["working"] * 100 / bucket["total"], 1) if bucket["total"] else 0.0
+        add_percentages(bucket)
     network_rows = list(networks.values())
     for group in network_rows:
-        group["working_percent"] = round(group["working"] * 100 / group["total"], 1) if group["total"] else 0.0
+        add_percentages(group)
     network_rows.sort(key=lambda item: (-item["total"], item["country"], item["asn"]))
-    totals["working_percent"] = round(totals["working"] * 100 / totals["total"], 1) if totals["total"] else 0.0
+    add_percentages(totals)
     return {
         "period": period,
         "totals": totals,
