@@ -84,7 +84,7 @@ def lookup_abuseipdb(
     if score is not None and (not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100):
         return {**base, "status": "error", "error_code": "invalid_score"}
     if count is not None and (not isinstance(count, int) or isinstance(count, bool) or count < 0):
-        return {**base, "status": "error", "error_code": "invalid_evidence_count")
+        return {**base, "status": "error", "error_code": "invalid_evidence_count"}
 
     return {
         **base,
