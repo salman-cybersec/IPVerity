@@ -131,3 +131,23 @@ def parse_proxy_batch(
             seen.add(identity)
             endpoints.append(endpoint)
     return endpoints, errors
+
+
+def filter_proxy_endpoints(
+    endpoints: list[ProxyEndpoint],
+    *,
+    protocol: str = "Any protocol",
+    ip_version: str = "Any IP version",
+) -> list[ProxyEndpoint]:
+    """Apply optional protocol and proxy-server IP-family filters before checks."""
+    selected = endpoints
+    normalized_protocol = protocol.strip().casefold()
+    if normalized_protocol not in ("", "any", "any protocol"):
+        selected = [item for item in selected if item.scheme.casefold() == normalized_protocol]
+    normalized_version = ip_version.strip().casefold()
+    if normalized_version in ("ipv4", "ipv6"):
+        expected_colons = normalized_version == "ipv6"
+        selected = [item for item in selected if (":" in item.host) == expected_colons]
+    elif normalized_version not in ("", "any", "any ip version"):
+        raise ValueError("IP version filter must be Any, IPv4, or IPv6.")
+    return selected
