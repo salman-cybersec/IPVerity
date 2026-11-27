@@ -1221,6 +1221,9 @@ class MainWindow(QMainWindow):
             for column, value in enumerate((field.replace("_", " ").upper(), left_text, right_text, comparison)):
                 self.provider_table.setItem(row_index, column, QTableWidgetItem(value))
         self.provider_table.resizeRowsToContents()
+        self.provider_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        provider_height = self.provider_table.horizontalHeader().height() + sum(self.provider_table.rowHeight(i) for i in range(self.provider_table.rowCount())) + 8
+        self.provider_table.setFixedHeight(max(260, provider_height))
 
         reputation = result.get("reputation", {})
         reputation_values = [
@@ -1251,6 +1254,9 @@ class MainWindow(QMainWindow):
             for column, value in enumerate(values):
                 self.abuse_reports_table.setItem(row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"))
         self.abuse_reports_table.resizeRowsToContents()
+        self.abuse_reports_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        reports_height = self.abuse_reports_table.horizontalHeader().height() + sum(self.abuse_reports_table.rowHeight(i) for i in range(self.abuse_reports_table.rowCount())) + 8
+        self.abuse_reports_table.setFixedHeight(max(160, reports_height))
         self.status.setText(f"Lookup complete — {result.get('source', 'source unavailable')} — {result.get('checked_at', '')}")
         if hasattr(self, "report_status"):
             self.report_status.setText(f"Latest report ready for {result.get('ip', 'selected IP')} — {result.get('checked_at', '')}")
