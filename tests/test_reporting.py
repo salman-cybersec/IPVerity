@@ -118,3 +118,22 @@ def test_ip_lookup_history_csv_exports_allowlisted_fields_without_secrets(tmp_pa
     assert "AbuseIPDB" in content and "12" in content
     assert "never-export-this" not in content
     assert "private" not in content
+
+
+def test_proxy_quality_analytics_csv_exports_summary_daily_and_network_rows(tmp_path):
+    from ipverity.services.reporting import export_proxy_quality_analytics_csv
+
+    report = {
+        "totals": {"total": 2, "working": 1, "working_percent": 50.0, "api_key": "never-export"},
+        "daily": [{"date": "2026-11-27", "total": 2, "working": 1, "failed": 1,
+                   "working_percent": 50.0, "failed_percent": 50.0}],
+        "networks": [{"country": "PK", "asn": "AS17557", "network": "PTCL",
+                      "total": 2, "working": 1, "working_percent": 50.0,
+                      "raw_payload": "private"}],
+    }
+    destination = tmp_path / "analytics.csv"
+    assert export_proxy_quality_analytics_csv(report, destination) == 3
+    content = destination.read_text(encoding="utf-8-sig")
+    assert "summary" in content and "daily" in content and "network" in content
+    assert "2026-11-27" in content and "AS17557" in content and "50.0" in content
+    assert "never-export" not in content and "private" not in content and "raw_payload" not in content
