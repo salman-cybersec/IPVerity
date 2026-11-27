@@ -8,6 +8,43 @@ from typing import Any
 HOSTING_TERMS = ("hosting", "cloud", "datacenter", "data center", "vps", "server", "colocation", "colo")
 
 
+
+def _source_findings(result: dict[str, Any], reputation: dict[str, Any]) -> list[str]:
+    """Build source-attributed findings for the consolidated IPVerity report."""
+    findings: list[str] = []
+    providers = result.get("provider_results")
+    if isinstance(providers, dict):
+        for name, data in providers.items():
+            if not isinstance(data, dict):
+                continue
+            indicators = []
+            for field, label in (
+                ("is_proxy", "proxy"), ("is_vpn", "VPN"), ("is_tor", "Tor"),
+                ("is_hosting", "hosting"), ("is_relay", "relay"),
+                ("is_residential_proxy", "residential proxy"),
+            ):
+                if data.get(field) is True:
+                    indicators.append(label + " detected")
+                elif data.get(field) is False:
+                    indicators.append(label + " not detected")
+            detail = ", ".join(indicators) if indicators else "no proxy/anonymity flags supplied"
+            network = data.get("isp") or data.get("asn") or data.get("network")
+            if network:
+                detail += f"; network: {network}"
+            findings.append(f"{name}: {detail}.")
+    if reputation:
+        status = reputation.get("status", "not_checked")
+        if status == "available":
+            findings.append(
+                f"AbuseIPDB: {reputation.get('evidence_count') if reputation.get('evidence_count') is not None else 'unknown'} "
+                f"community reports; confidence {reputation.get('abuse_confidence_score') if reputation.get('abuse_confidence_score') is not None else 'not supplied'}/100; "
+                f"last report {reputation.get('last_reported_at') or 'date unavailable'}. Community reports are unverified indicators, not proof."
+            )
+        else:
+            findings.append(f"AbuseIPDB: {str(status).replace('_', ' ')}; no live reputation result was available.")
+    return findings
+
+
 def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = None) -> dict[str, Any]:
     """Calculate an explainable 0-100 risk score and preserve uncertainty."""
     score = 0
@@ -76,7 +113,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
             if len(values) > 1:
                 notes.append(
                     f"Conflicting provider evidence for {field.replace('_', ' ')}: "
-                    f"{', '.join(sorted(values))}. Review each provider's separate result."
+                    f"{', '.join(sorted(values))}. Review the consolidated source findings before making a decision."
                 )
 
     score = min(score, 100)
@@ -84,7 +121,10 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     if not reasons:
         reasons.append("No configured risk indicators were reported by the lookup provider.")
 
+    source_findings = _source_findings(result, reputation)
+
     return {
+        "source_findings": source_findings,
         "risk_score": score,
         "risk_level": level,
         "risk_reasons": reasons,
