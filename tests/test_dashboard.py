@@ -42,9 +42,9 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
     database = tmp_path / "proxy-quality.sqlite3"
     initialize_database(database)
     records = [
-        ("2026-11-26T08:00:00+00:00", "working", "US", "AS15169", "Google", "low"),
-        ("2026-11-26T09:00:00+00:00", "failed", "US", "AS15169", "Google", "high"),
-        ("2026-11-27T08:00:00+00:00", "working", "PK", "AS17557", "PTCL", "medium"),
+        ("2026-11-26T08:00:00+00:00", "working", "US", "AS15169", "Google", "No provider risk flags"),
+        ("2026-11-26T09:00:00+00:00", "failed", "US", "AS15169", "Google", "High"),
+        ("2026-11-27T08:00:00+00:00", "working", "PK", "AS17557", "PTCL", "Elevated"),
     ]
     with sqlite3.connect(database) as connection:
         connection.executemany(
@@ -64,24 +64,24 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
     )
     assert report["totals"] == {
         "total": 3, "working": 2, "failed": 1, "unknown": 0,
-        "risk_low": 1, "risk_medium": 1, "risk_high": 1, "risk_unrated": 0,
+        "risk_clear": 1, "risk_low": 0, "risk_elevated": 1, "risk_high": 1, "risk_unrated": 0,
         "working_percent": 66.7,
     }
     assert [(row["date"], row["total"], row["working_percent"]) for row in report["daily"]] == [
         ("2026-11-26", 2, 50.0),
         ("2026-11-27", 1, 100.0),
     ]
-    assert [(row["risk_low"], row["risk_medium"], row["risk_high"], row["risk_unrated"]) for row in report["daily"]] == [
-        (1, 0, 1, 0),
-        (0, 1, 0, 0),
+    assert [(row["risk_clear"], row["risk_low"], row["risk_elevated"], row["risk_high"], row["risk_unrated"]) for row in report["daily"]] == [
+        (1, 0, 0, 1, 0),
+        (0, 0, 1, 0, 0),
     ]
     assert [(row["country"], row["asn"], row["network"], row["total"]) for row in report["networks"]] == [
         ("US", "AS15169", "Google", 2),
         ("PK", "AS17557", "PTCL", 1),
     ]
-    assert [(row["risk_low"], row["risk_medium"], row["risk_high"]) for row in report["networks"]] == [
-        (1, 0, 1),
-        (0, 1, 0),
+    assert [(row["risk_clear"], row["risk_low"], row["risk_elevated"], row["risk_high"]) for row in report["networks"]] == [
+        (1, 0, 1, 0),
+        (0, 0, 0, 1),
     ]
 
 
