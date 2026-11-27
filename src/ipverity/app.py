@@ -372,6 +372,17 @@ class MainWindow(QMainWindow):
         self.result_layout.setContentsMargins(20, 18, 20, 18)
         self.result_layout.addRow(QLabel("Result"), QLabel("No lookup performed yet."))
         layout.addWidget(self.result_panel)
+        comparison_title = QLabel("Provider comparison")
+        comparison_title.setObjectName("sectionTitle")
+        layout.addWidget(comparison_title)
+        self.provider_table = QTableWidget(0, 4)
+        self.provider_table.setHorizontalHeaderLabels(["Field", "ipwho.is", "ipapi.co", "Comparison"])
+        self.provider_table.setAlternatingRowColors(True)
+        self.provider_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.provider_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.provider_table.horizontalHeader().setStretchLastSection(True)
+        self.provider_table.setMaximumHeight(230)
+        layout.addWidget(self.provider_table)
         layout.addStretch()
         return overview
 
@@ -535,10 +546,28 @@ class MainWindow(QMainWindow):
         while self.result_layout.rowCount():
             self.result_layout.removeRow(0)
         for key, value in result.items():
+            if key == "provider_results":
+                continue
             self.result_layout.addRow(
                 key.replace("_", " ").title(),
                 QLabel(str(value if value is not None else "Not available")),
             )
+        provider_data = result.get("provider_results", {})
+        fields = ("country", "region", "city", "isp", "asn")
+        self.provider_table.setRowCount(len(fields))
+        for row_index, field in enumerate(fields):
+            left = provider_data.get("ipwho.is", {}).get(field)
+            right = provider_data.get("ipapi.co", {}).get(field)
+            left_text = str(left) if left not in (None, "") else "Not available"
+            right_text = str(right) if right not in (None, "") else "Not available"
+            if left in (None, "") or right in (None, ""):
+                comparison = "Single source"
+            elif " ".join(str(left).casefold().split()) == " ".join(str(right).casefold().split()):
+                comparison = "Match"
+            else:
+                comparison = "Difference"
+            for column, value in enumerate((field.upper(), left_text, right_text, comparison)):
+                self.provider_table.setItem(row_index, column, QTableWidgetItem(value))
         self.status.setText(f"Lookup complete — source: {result['source']} — {result['checked_at']}")
         self.lookup_button.setEnabled(True)
         self.refresh_history()
