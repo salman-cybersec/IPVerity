@@ -31,13 +31,13 @@ def enrich_proxy_results(
 
     def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
         try:
-            return address, lookup_ip(address, timeout=5.0)
+            return address, lookup_ip(address, timeout=3.0)
         except Exception:
             # Provider failures must not expose exception text or proxy credentials.
             return address, None
 
     if unique_ips:
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        with ThreadPoolExecutor(max_workers=12) as pool:
             futures = [pool.submit(fetch, address) for address in unique_ips]
             for future in as_completed(futures):
                 address, data = future.result()
