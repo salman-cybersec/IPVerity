@@ -2,51 +2,85 @@
 
 This score is a triage aid, not proof of malicious activity or identity.
 """
-
 from __future__ import annotations
-
 from typing import Any
 
-
-HOSTING_TERMS = (
-    "hosting", "cloud", "datacenter", "data center", "vps",
-    "server", "colocation", "colo",
-)
+HOSTING_TERMS = ("hosting", "cloud", "datacenter", "data center", "vps", "server", "colocation", "colo")
 
 
-def calculate_risk(result: dict[str, Any]) -> dict[str, Any]:
-    """Return a transparent 0-100 risk score and the signals behind it."""
+def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Calculate an explainable 0-100 risk score and preserve uncertainty."""
     score = 0
     reasons: list[str] = []
-
-    signals = (
+    notes: list[str] = []
+    for field, points, explanation in (
         ("is_tor", 40, "Provider identifies the address as a Tor exit."),
         ("is_proxy", 30, "Provider identifies proxy infrastructure."),
         ("is_vpn", 20, "Provider identifies VPN infrastructure."),
-    )
-    for field, points, explanation in signals:
+    ):
         if result.get(field) is True:
             score += points
             reasons.append(explanation)
 
-    organization = " ".join(
-        str(result.get(key) or "")
-        for key in ("isp", "organization")
-    ).casefold()
+    organization = " ".join(str(result.get(key) or "") for key in ("isp", "organization")).casefold()
     if any(term in organization for term in HOSTING_TERMS):
         score += 15
         reasons.append("Network organization name contains a hosting/datacenter indicator.")
 
-    score = min(score, 100)
-    if score >= 70:
-        level = "High"
-    elif score >= 35:
-        level = "Elevated"
-    elif score > 0:
-        level = "Low"
-    else:
-        level = "No provider risk flags"
+    # Community abuse reports contribute only when the API returns a valid
+    # confidence score AND a positive report count. Missing data is not a clean bill.
+    reputation = reputation if isinstance(reputation, dict) else {}
+    if reputation.get("status") == "available":
+        abuse_score = reputation.get("abuse_confidence_score")
+        report_count = reputation.get("evidence_count")
+        if isinstance(abuse_score, int) and not isinstance(abuse_score, bool) and 0 <= abuse_score <= 100:
+            if isinstance(report_count, int) and report_count > 0:
+                points = round(abuse_score * 0.35)
+                score += points
+                reasons.append(
+                    f"AbuseIPDB confidence {abuse_score}/100 contributed {points} points "
+                    f"from {report_count} community reports."
+                )
+                notes.append(
+                    f"AbuseIPDB: {report_count} community reports; confidence {abuse_score}/100; "
+                    f"last report {reputation.get('last_reported_at') or 'date unavailable'}."
+                )
+                notes.append(
+                    "Report accuracy is not independently guaranteed. Reports can be mistaken, "
+                    "outdated, duplicated, or disputed; corroborate before blocking."
+                )
+            elif report_count == 0:
+                notes.append(
+                    "AbuseIPDB returned zero reports in its selected lookback window; "
+                    "this does not prove the IP is safe."
+                )
+            elif abuse_score > 0:
+                notes.append(
+                    f"AbuseIPDB confidence {abuse_score}/100 was returned without a report count; "
+                    "no reputation points were added."
+                )
+    elif reputation.get("status") in {"unavailable", "error", "rate_limited"}:
+        notes.append(
+            f"AbuseIPDB evidence is {reputation.get('status')}; unavailable evidence is not treated as clean."
+        )
 
+    # Flag disagreements explicitly; don't silently choose one provider.
+    provider_results = result.get("provider_results")
+    if isinstance(provider_results, dict):
+        for field in ("is_proxy", "is_vpn", "is_tor", "is_hosting"):
+            values = {
+                str(data[field]).casefold()
+                for data in provider_results.values()
+                if isinstance(data, dict) and data.get(field) is not None
+            }
+            if len(values) > 1:
+                notes.append(
+                    f"Conflicting provider evidence for {field.replace('_', ' ')}: "
+                    f"{', '.join(sorted(values))}. Review each provider's separate result."
+                )
+
+    score = min(score, 100)
+    level = "High" if score >= 70 else "Elevated" if score >= 35 else "Low" if score > 0 else "No provider risk flags"
     if not reasons:
         reasons.append("No configured risk indicators were reported by the lookup provider.")
 
@@ -54,6 +88,14 @@ def calculate_risk(result: dict[str, Any]) -> dict[str, Any]:
         "risk_score": score,
         "risk_level": level,
         "risk_reasons": reasons,
-        "risk_method": "IPVerity heuristic v1",
-        "risk_disclaimer": "Heuristic triage only; not proof of abuse, user identity, or intent.",
+        "risk_evidence_notes": notes,
+        "risk_summary": (
+            "Elevated risk indicators require review." if score >= 35
+            else "No strong configured risk indicators were found; this is not a safety guarantee."
+        ),
+        "risk_method": "IPVerity explainable heuristic v2 (0-100 risk scale)",
+        "risk_disclaimer": (
+            "Internal triage estimate; not an official IPQualityScore score. "
+            "Community reports are not proof of current malicious activity."
+        ),
     }
