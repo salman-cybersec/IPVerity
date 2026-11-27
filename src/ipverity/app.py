@@ -377,8 +377,8 @@ class MainWindow(QMainWindow):
         self.quality_summary = QLabel("No proxy checks recorded yet.")
         self.quality_summary.setObjectName("sectionTitle")
         layout.addWidget(self.quality_summary)
-        self.quality_daily_table = QTableWidget(0, 10)
-        self.quality_daily_table.setHorizontalHeaderLabels(["Date", "Total Checks", "Working", "Failed", "Unknown", "Low Risk", "Medium Risk", "High Risk", "Unrated Risk", "Working Ratio"])
+        self.quality_daily_table = QTableWidget(0, 11)
+        self.quality_daily_table.setHorizontalHeaderLabels(["Date", "Total Checks", "Working", "Failed", "Unknown", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio"])
         self.quality_daily_table.setAlternatingRowColors(True)
         self.quality_daily_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.quality_daily_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -412,8 +412,8 @@ class MainWindow(QMainWindow):
         self.network_summary = QLabel("No network intelligence records available.")
         self.network_summary.setObjectName("muted")
         layout.addWidget(self.network_summary)
-        self.network_table = QTableWidget(0, 11)
-        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "Low Risk", "Medium Risk", "High Risk", "Unrated Risk", "Working Ratio"])
+        self.network_table = QTableWidget(0, 12)
+        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio"])
         self.network_table.setAlternatingRowColors(True)
         self.network_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.network_table.setSortingEnabled(True)
@@ -456,12 +456,12 @@ class MainWindow(QMainWindow):
             quality = proxy_quality_analytics(period=q_period)
             totals = quality["totals"]
             self.quality_summary.setText(
-                f"{totals['total']:,} valid saved checks | {totals['working']:,} working ({totals['working_percent']:.1f}%) | Low risk: {totals['risk_low']:,} | Medium: {totals['risk_medium']:,} | High: {totals['risk_high']:,} | Unrated: {totals['risk_unrated']:,}"
+                f"{totals['total']:,} valid saved checks | {totals['working']:,} working ({totals['working_percent']:.1f}%) | No flags: {totals['risk_clear']:,} | Low: {totals['risk_low']:,} | Elevated: {totals['risk_elevated']:,} | High: {totals['risk_high']:,} | Unrated: {totals['risk_unrated']:,}"
             )
             daily = quality["daily"]
             self.quality_daily_table.setRowCount(len(daily))
             for row_index, item in enumerate(daily):
-                values = [item["date"], item["total"], item["working"], item["failed"], item["unknown"], item["risk_low"], item["risk_medium"], item["risk_high"], item["risk_unrated"], f"{item['working_percent']:.1f}%"]
+                values = [item["date"], item["total"], item["working"], item["failed"], item["unknown"], item["risk_clear"], item["risk_low"], item["risk_elevated"], item["risk_high"], item["risk_unrated"], f"{item['working_percent']:.1f}%"]
                 for column, value in enumerate(values):
                     self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
             network = proxy_quality_analytics(period=n_period)
@@ -470,7 +470,7 @@ class MainWindow(QMainWindow):
             self.network_table.setSortingEnabled(False)
             self.network_table.setRowCount(len(rows))
             for row_index, item in enumerate(rows):
-                values = [item["country"], item["asn"], item["network"], item["total"], item["working"], item["failed"], item["risk_low"], item["risk_medium"], item["risk_high"], item["risk_unrated"], f"{item['working_percent']:.1f}%"]
+                values = [item["country"], item["asn"], item["network"], item["total"], item["working"], item["failed"], item["risk_clear"], item["risk_low"], item["risk_elevated"], item["risk_high"], item["risk_unrated"], f"{item['working_percent']:.1f}%"]
                 for column, value in enumerate(values):
                     self.network_table.setItem(row_index, column, QTableWidgetItem(str(value)))
             self.network_table.setSortingEnabled(True)
