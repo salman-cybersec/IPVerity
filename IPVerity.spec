@@ -2,7 +2,7 @@
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_entry_point
 project_root=Path(SPECPATH)
-datas=collect_data_files("certifi")
+datas=collect_data_files("certifi")+[(str(project_root/"packaging"/"ipverity.png"),"packaging")]
 keyring_datas, keyring_hiddenimports = collect_entry_point("keyring.backends")
 datas += keyring_datas
 icon_file=project_root/"packaging"/"ipverity.ico"
