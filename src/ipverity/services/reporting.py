@@ -272,3 +272,28 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
     ))
     document.build(story)
     return 1
+
+
+def export_ip_lookup_history_csv(results: list[dict[str, Any]], path: str | Path) -> int:
+    """Export multiple lookup records using the same credential-safe allowlist."""
+    fields = list(IP_LOOKUP_REPORT_FIELDS) + [
+        (f"reputation_{key}", label) for key, label in REPUTATION_REPORT_FIELDS
+    ]
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with destination.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[key for key, _ in fields])
+        writer.writerow({key: label for key, label in fields})
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            safe = _safe_ip_lookup_report(result)
+            row = {key: safe.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS}
+            row.update({
+                f"reputation_{key}": safe["reputation"].get(key)
+                for key, _ in REPUTATION_REPORT_FIELDS
+            })
+            writer.writerow(row)
+            count += 1
+    return count
