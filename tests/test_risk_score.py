@@ -44,7 +44,7 @@ def test_abuseipdb_reports_contribute_to_score_with_unverified_report_note():
             "status": "available",
             "abuse_confidence_score": 80,
             "evidence_count": 4,
-            "last_reported_at": "2026-11-20T10:00:00+00:00",
+            "last_reported_at": "2026-11-27T00:00:00+00:00",
         },
     )
     assert result["risk_score"] == 36
