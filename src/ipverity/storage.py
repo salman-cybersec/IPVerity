@@ -146,7 +146,7 @@ def dashboard_snapshot(
             where_sql = ""
             params: tuple[str, ...] = ()
         else:
-            where_sql = " WHERE checked_at >= ?"
+            where_sql = " WHERE julianday(checked_at) >= julianday(?)"
             params = (cutoff,)
         ip_total = connection.execute(
             f"SELECT COUNT(*) FROM ip_lookups{where_sql}", params
