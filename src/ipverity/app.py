@@ -573,7 +573,7 @@ class MainWindow(QMainWindow):
                     str(best.get({"country": "country", "asn": "asn", "provider": "network"}[compare_kind]))
                 )
                 summary += (
-                    f" Best observed {group_label.rstrip('s')} (5+ checks): {best_label} "
+                    f" Best observed group (5+ checks): {group_label.rstrip('s')} {best_label} "
                     f"at {best['working_percent']:.1f}% working across {best['total']} checks."
                 )
             self.network_summary.setText(summary)
