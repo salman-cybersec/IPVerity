@@ -38,80 +38,30 @@ from ipverity.storage import clear_history, dashboard_snapshot, proxy_quality_an
 
 
 def _create_fallback_window_icon() -> QIcon:
-    """Draw the IPVerity globe, location pin and shield-check brand mark."""
+    """Create the IPVerity white tile with a clean red map-location pin."""
     pixmap = QPixmap(128, 128)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor("#ffffff"))
-    painter.drawRoundedRect(2, 2, 124, 124, 28, 28)
+    painter.drawRoundedRect(2, 2, 124, 124, 24, 24)
 
-    globe = QPixmap(92, 92)
-    globe.fill(Qt.GlobalColor.transparent)
-    gp = QPainter(globe)
-    gp.setRenderHint(QPainter.RenderHint.Antialiasing)
-    gradient = QLinearGradient(8, 8, 84, 84)
-    gradient.setColorAt(0.0, QColor("#20d8f2"))
-    gradient.setColorAt(0.55, QColor("#0878ed"))
-    gradient.setColorAt(1.0, QColor("#092d9e"))
-    gp.setBrush(QBrush(gradient))
-    gp.setPen(QPen(QColor("#d8f6ff"), 1.5))
-    gp.drawEllipse(4, 4, 84, 84)
-    gp.setPen(Qt.PenStyle.NoPen)
-    gp.setBrush(QColor("#eaf8ff"))
-    for x, y, w, h in ((18, 24, 23, 14), (44, 17, 18, 13), (48, 43, 24, 18), (23, 55, 16, 19)):
-        gp.drawEllipse(x, y, w, h)
-    gp.end()
-    painter.drawPixmap(12, 23, globe)
-
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor("#00c9ed"), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    painter.drawArc(7, 34, 114, 63, 15 * 16, 205 * 16)
-
-    pin_gradient = QLinearGradient(58, 10, 80, 48)
-    pin_gradient.setColorAt(0, QColor("#00d9ef"))
-    pin_gradient.setColorAt(1, QColor("#0754df"))
     pin = QPainterPath()
-    pin.moveTo(78, 8)
-    pin.cubicTo(94, 8, 102, 20, 102, 33)
-    pin.cubicTo(102, 47, 78, 68, 78, 68)
-    pin.cubicTo(78, 68, 54, 47, 54, 33)
-    pin.cubicTo(54, 20, 62, 8, 78, 8)
-    painter.setPen(QPen(QColor("#ffffff"), 2))
-    painter.setBrush(QBrush(pin_gradient))
+    pin.moveTo(64, 17)
+    pin.cubicTo(39, 17, 24, 35, 24, 57)
+    pin.cubicTo(24, 82, 64, 112, 64, 112)
+    pin.cubicTo(64, 112, 104, 82, 104, 57)
+    pin.cubicTo(104, 35, 89, 17, 64, 17)
+    painter.setBrush(QColor("#dc2626"))
     painter.drawPath(pin)
     painter.setBrush(QColor("#ffffff"))
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.drawEllipse(69, 24, 18, 18)
-
-    shield = QPainterPath()
-    shield.moveTo(76, 61)
-    shield.lineTo(116, 73)
-    shield.lineTo(112, 101)
-    shield.cubicTo(108, 113, 94, 120, 76, 126)
-    shield.cubicTo(58, 120, 44, 113, 40, 101)
-    shield.lineTo(36, 73)
-    shield.closeSubpath()
-    shield_gradient = QLinearGradient(40, 70, 112, 120)
-    shield_gradient.setColorAt(0, QColor("#087fe8"))
-    shield_gradient.setColorAt(1, QColor("#071d68"))
-    painter.setPen(QPen(QColor("#ffffff"), 4))
-    painter.setBrush(QBrush(shield_gradient))
-    painter.drawPath(shield)
-    painter.setPen(QPen(QColor("#ffffff"), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    painter.drawLine(57, 91, 71, 104)
-    painter.drawLine(71, 104, 96, 79)
+    painter.drawEllipse(49, 42, 30, 30)
     painter.end()
     return QIcon(pixmap)
 
-
 def _create_window_icon() -> QIcon:
-    """Load the supplied IPVerity brand icon in source and frozen builds."""
-    bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    icon_path = bundle_root / "packaging" / "ipverity.png"
-    if icon_path.is_file():
-        return QIcon(str(icon_path))
+    """Always use the clean red location-pin mark in source and frozen builds."""
     return _create_fallback_window_icon()
 
 
@@ -333,7 +283,17 @@ class MainWindow(QMainWindow):
         brand.addWidget(title)
         brand.addWidget(subtitle)
         header.addLayout(brand)
+        brand_icon = QLabel()
+        brand_icon.setPixmap(_create_window_icon().pixmap(42, 42))
+        brand_icon.setFixedSize(46, 46)
+        header.insertWidget(0, brand_icon)
         header.addStretch()
+        header.addWidget(QLabel("Theme"))
+        self.theme_selector = QComboBox()
+        self.theme_selector.addItems(["Light", "Dark"])
+        self.theme_selector.setCurrentText("Light")
+        self.theme_selector.currentTextChanged.connect(self.apply_theme)
+        header.addWidget(self.theme_selector)
         tagline = QLabel("CHECK. ANALYZE. TRUST.")
         tagline.setObjectName("tagline")
         header.addWidget(tagline)
@@ -357,29 +317,7 @@ class MainWindow(QMainWindow):
         support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
         support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
 
-        self.setStyleSheet("""
-            QMainWindow, QWidget { background: #0b1220; color: #e8f2ff; font-family: Segoe UI; font-size: 10pt; }
-            QMenuBar, QMenu { background: #111d31; color: #e8f2ff; }
-            QTabWidget::pane { border: 1px solid #263c5b; border-radius: 10px; background: #0f1a2b; }
-            QTabBar::tab { background: #14243a; color: #a9bfd8; padding: 12px 18px; margin-right: 4px; }
-            QTabBar::tab:selected { color: #ffffff; background: #1c3556; border-bottom: 3px solid #00c7f4; }
-            QLineEdit, QTextEdit, QSpinBox, QComboBox, QDateEdit { background: #111f34; border: 1px solid #345477; border-radius: 7px; padding: 9px; color: #f4f8ff; }
-            QComboBox QAbstractItemView { background: #13243b; color: #f4f8ff; selection-background-color: #087ee8; }
-            QPushButton { background: #086fe5; border: 1px solid #159eea; border-radius: 7px; padding: 10px 16px; color: white; font-weight: 600; }
-            QPushButton:hover { background: #078bdc; }
-            QPushButton:disabled { background: #35465c; color: #aab5c5; border-color: #35465c; }
-            QFrame#panel, QGroupBox { background: #111f34; border: 1px solid #294665; border-radius: 10px; }
-            QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #ffffff; }
-            QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #21c9f3; }
-            QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #21c9f3; }
-            QLabel#sectionTitle { font-size: 17pt; font-weight: 600; color: #ffffff; }
-            QLabel#muted { color: #a9bfd8; }
-            QLabel#tagline { color: #21c9f3; font-weight: 700; letter-spacing: 2px; }
-            QTableWidget { background: #101e32; alternate-background-color: #152943; gridline-color: #294665; border: 1px solid #294665; }
-            QHeaderView::section { background: #1b385b; color: #e8f2ff; padding: 9px; border: 0; }
-            QScrollBar:vertical { background: #0d192a; width: 13px; margin: 2px; }
-            QScrollBar::handle:vertical { background: #315d87; min-height: 30px; border-radius: 5px; }
-        """)
+        self.apply_theme("Light")
         self.statusBar().showMessage("Local history enabled")
         self.refresh_proxy_analytics()
 
@@ -395,6 +333,59 @@ class MainWindow(QMainWindow):
             "<p>Check. Analyze. Trust.</p>"
             "<p>Lookup history and preferences are stored locally on this device.</p>",
         )
+
+    def apply_theme(self, mode: str) -> None:
+        """Apply a complete light or dark application palette."""
+        if mode == "Dark":
+            stylesheet = """
+                QMainWindow, QWidget { background: #0b1220; color: #e8f2ff; font-family: Segoe UI; font-size: 10pt; }
+                QMenuBar, QMenu { background: #111d31; color: #e8f2ff; }
+                QTabWidget::pane { border: 1px solid #263c5b; border-radius: 10px; background: #0f1a2b; }
+                QTabBar::tab { background: #14243a; color: #a9bfd8; padding: 12px 18px; margin-right: 4px; }
+                QTabBar::tab:selected { color: #ffffff; background: #1c3556; border-bottom: 3px solid #00c7f4; }
+                QLineEdit, QTextEdit, QSpinBox, QComboBox, QDateEdit { background: #111f34; border: 1px solid #345477; border-radius: 7px; padding: 9px; color: #f4f8ff; }
+                QComboBox QAbstractItemView { background: #13243b; color: #f4f8ff; selection-background-color: #087ee8; }
+                QPushButton { background: #086fe5; border: 1px solid #159eea; border-radius: 7px; padding: 10px 16px; color: white; font-weight: 600; }
+                QPushButton:hover { background: #078bdc; }
+                QPushButton:disabled { background: #35465c; color: #aab5c5; border-color: #35465c; }
+                QFrame#panel, QGroupBox { background: #111f34; border: 1px solid #294665; border-radius: 10px; }
+                QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #ffffff; }
+                QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #21c9f3; }
+                QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #21c9f3; }
+                QLabel#sectionTitle { font-size: 17pt; font-weight: 600; color: #ffffff; }
+                QLabel#muted { color: #a9bfd8; }
+                QLabel#tagline { color: #21c9f3; font-weight: 700; letter-spacing: 2px; }
+                QTableWidget { background: #101e32; alternate-background-color: #152943; gridline-color: #294665; border: 1px solid #294665; }
+                QHeaderView::section { background: #1b385b; color: #e8f2ff; padding: 9px; border: 0; }
+                QScrollBar:vertical { background: #0d192a; width: 13px; margin: 2px; }
+                QScrollBar::handle:vertical { background: #315d87; min-height: 30px; border-radius: 5px; }
+            """
+        else:
+            stylesheet = """
+                QMainWindow, QWidget { background: #ffffff; color: #172033; font-family: Segoe UI; font-size: 10pt; }
+                QMenuBar, QMenu { background: #f8fafc; color: #172033; }
+                QTabWidget::pane { border: 1px solid #d9e1ec; border-radius: 10px; background: #ffffff; }
+                QTabBar::tab { background: #eef2f7; color: #334155; padding: 12px 18px; margin-right: 4px; }
+                QTabBar::tab:selected { color: #111827; background: #ffffff; border-bottom: 3px solid #dc2626; }
+                QLineEdit, QTextEdit, QSpinBox, QComboBox, QDateEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 7px; padding: 9px; color: #111827; }
+                QComboBox QAbstractItemView { background: #ffffff; color: #111827; selection-background-color: #fee2e2; }
+                QPushButton { background: #dc2626; border: 1px solid #b91c1c; border-radius: 7px; padding: 10px 16px; color: white; font-weight: 600; }
+                QPushButton:hover { background: #b91c1c; }
+                QPushButton:disabled { background: #e5e7eb; color: #6b7280; border-color: #d1d5db; }
+                QFrame#panel, QGroupBox { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 10px; }
+                QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #111827; }
+                QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #dc2626; }
+                QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #dc2626; }
+                QLabel#sectionTitle { font-size: 17pt; font-weight: 600; color: #111827; }
+                QLabel#muted { color: #64748b; }
+                QLabel#tagline { color: #dc2626; font-weight: 700; letter-spacing: 2px; }
+                QTableWidget { background: #ffffff; alternate-background-color: #f8fafc; gridline-color: #e2e8f0; border: 1px solid #d9e1ec; color: #172033; }
+                QHeaderView::section { background: #f1f5f9; color: #111827; padding: 9px; border: 0; font-weight: 600; }
+                QScrollBar:vertical { background: #f1f5f9; width: 13px; margin: 2px; }
+                QScrollBar::handle:vertical { background: #cbd5e1; min-height: 30px; border-radius: 5px; }
+            """
+        self.setStyleSheet(stylesheet)
+        self._active_theme = mode
 
     def _build_dashboard_tab(self) -> QWidget:
         tab = QWidget()
