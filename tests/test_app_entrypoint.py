@@ -74,3 +74,10 @@ def test_daily_proxy_analytics_includes_percentages_and_custom_trend_chart():
     assert "self.quality_trend.set_rows(daily)" in source
     assert '"Working %", "Failed %", "Unknown %"' in source
     assert 'f"{item[\'risk_elevated_percent\']:.1f}%"' in source
+
+
+def test_daily_proxy_analytics_exposes_csv_export_action():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'QPushButton("Export analytics CSV")' in source
+    assert "def export_proxy_quality_analytics(self)" in source
+    assert "export_proxy_quality_analytics_csv(report, path)" in source
