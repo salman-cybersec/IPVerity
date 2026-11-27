@@ -336,3 +336,144 @@ def export_proxy_quality_analytics_csv(report: dict[str, Any], path: str | Path)
         writer.writeheader()
         writer.writerows(rows)
     return len(rows)
+
+
+def export_proxy_quality_analytics_pdf(
+    report: dict[str, Any], path: str | Path, *, period: str = "30d",
+) -> int:
+    """Create a branded, credential-safe PDF with daily performance and network tables."""
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER
+    from reportlab.lib.pagesizes import landscape, A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
+    from reportlab.graphics.shapes import Drawing, String, Line, Rect
+    from xml.sax.saxutils import escape
+
+    if not isinstance(report, dict):
+        raise TypeError("Analytics report must be a dictionary")
+    totals = report.get("totals") if isinstance(report.get("totals"), dict) else {}
+    daily = [row for row in report.get("daily", []) if isinstance(row, dict)]
+    networks = [row for row in report.get("networks", []) if isinstance(row, dict)]
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    document = SimpleDocTemplate(
+        str(destination), pagesize=landscape(A4),
+        rightMargin=12 * mm, leftMargin=12 * mm,
+        topMargin=12 * mm, bottomMargin=12 * mm,
+        title="IPVerity Proxy Quality Analytics", author="CypherX Samii",
+    )
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="AnalyticsSubtitle", parent=styles["Normal"], alignment=TA_CENTER,
+                              textColor=colors.HexColor("#53657d"), fontSize=9, spaceAfter=7))
+    styles.add(ParagraphStyle(name="AnalyticsSmall", parent=styles["Normal"], fontSize=7, leading=9))
+    story = [
+        Paragraph("IPVerity", styles["Title"]),
+        Paragraph("IP INTELLIGENCE &amp; QUALITY ANALYSIS", styles["AnalyticsSubtitle"]),
+        Paragraph("Proxy Quality &amp; Exit-IP Analytics", styles["Heading2"]),
+        Paragraph(f"Period: {escape(str(period))}  |  Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", styles["Normal"]),
+        Spacer(1, 4 * mm),
+    ]
+    summary_fields = [
+        ("Total checks", "total"), ("Working", "working"), ("Working ratio", "working_percent"),
+        ("Failed", "failed"), ("Failed ratio", "failed_percent"), ("Unknown", "unknown"),
+    ]
+    summary_data = [[label for label, _ in summary_fields], [
+        f"{totals.get(key, 0)}%" if key.endswith("_percent") else str(totals.get(key, 0))
+        for _, key in summary_fields
+    ]]
+    summary_table = Table(summary_data, colWidths=[39 * mm] * len(summary_fields))
+    summary_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203653")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#edf3fa")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#c5d1df")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#c5d1df")),
+        ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.extend([summary_table, Spacer(1, 5 * mm)])
+
+    if daily:
+        story.append(Paragraph("Daily connectivity trend", styles["Heading2"]))
+        chart = Drawing(245 * mm, 58 * mm)
+        left, bottom, width, height = 18, 12, 220 * mm, 39 * mm
+        chart.add(Line(left, bottom, left, bottom + height, strokeColor=colors.HexColor("#8091a5")))
+        chart.add(Line(left, bottom, left + width, bottom, strokeColor=colors.HexColor("#8091a5")))
+        chart.add(String(0, bottom + height + 2, "Working ratio (%)", fontSize=7, fillColor=colors.HexColor("#53657d")))
+        points = daily[-30:]
+        step = float(width) / max(1, len(points))
+        previous = None
+        for index, item in enumerate(points):
+            try:
+                value = max(0.0, min(100.0, float(item.get("working_percent", 0))))
+            except (TypeError, ValueError):
+                value = 0.0
+            x = left + (index + 0.5) * step
+            y = bottom + (value / 100.0) * height
+            chart.add(Line(x, bottom, x, y, strokeColor=colors.HexColor("#c8d7e8"), strokeWidth=4))
+            chart.add(Rect(x - 1.5, y - 1.5, 3, 3, fillColor=colors.HexColor("#2878d0"), strokeColor=colors.HexColor("#2878d0")))
+            if previous is not None:
+                chart.add(Line(previous[0], previous[1], x, y, strokeColor=colors.HexColor("#2878d0"), strokeWidth=1.5))
+            label = str(item.get("date", ""))[-5:]
+            if len(points) <= 14 or index % 2 == 0:
+                chart.add(String(x - 8, 1, label, fontSize=6, fillColor=colors.HexColor("#53657d")))
+            previous = (x, y)
+        story.extend([chart, Spacer(1, 3 * mm)])
+
+    def add_table(title: str, headers: list[str], rows: list[list[str]], widths: list[float]) -> None:
+        story.append(Paragraph(escape(title), styles["Heading2"]))
+        data = [[Paragraph(f"<b>{escape(header)}</b>", styles["AnalyticsSmall"]) for header in headers]]
+        data.extend([[Paragraph(escape(value), styles["AnalyticsSmall"]) for value in row] for row in rows])
+        table = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203653")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")]),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(table)
+        story.append(Spacer(1, 4 * mm))
+
+    daily_rows = [[
+        str(row.get("date", "—")), str(row.get("total", 0)), str(row.get("working", 0)),
+        str(row.get("failed", 0)), str(row.get("unknown", 0)),
+        f"{float(row.get('working_percent', 0) or 0):.1f}%",
+        f"{float(row.get('failed_percent', 0) or 0):.1f}%",
+        f"{float(row.get('unknown_percent', 0) or 0):.1f}%",
+        f"{float(row.get('risk_clear_percent', 0) or 0):.1f}%",
+        f"{float(row.get('risk_low_percent', 0) or 0):.1f}%",
+        f"{float(row.get('risk_elevated_percent', 0) or 0):.1f}%",
+        f"{float(row.get('risk_high_percent', 0) or 0):.1f}%",
+    ] for row in daily]
+    if daily_rows:
+        add_table("Daily connectivity &amp; exit-IP risk breakdown",
+                  ["Date", "Total", "Working", "Failed", "Unknown", "Work %", "Fail %", "Unknown %", "Clear %", "Low %", "Elevated %", "High %"],
+                  daily_rows, [22 * mm, 13 * mm, 15 * mm, 13 * mm, 15 * mm, 15 * mm, 15 * mm, 17 * mm, 15 * mm, 13 * mm, 18 * mm, 15 * mm])
+    network_rows = [[
+        str(row.get("country") or "Unknown"), str(row.get("asn") or "Unknown"),
+        str(row.get("network") or "Unknown"), str(row.get("total", 0)),
+        str(row.get("working", 0)), f"{float(row.get('working_percent', 0) or 0):.1f}%",
+        str(row.get("risk_high", 0)),
+    ] for row in networks[:100]]
+    if network_rows:
+        add_table("Exit IP country, ASN &amp; network summary",
+                  ["Country", "ASN", "Network / ISP", "Total", "Working", "Working %", "High risk"],
+                  network_rows, [24 * mm, 28 * mm, 70 * mm, 18 * mm, 20 * mm, 24 * mm, 22 * mm])
+    if not daily_rows and not network_rows:
+        story.append(Paragraph("No proxy analytics are available for this period.", styles["Normal"]))
+    story.append(Spacer(1, 2 * mm))
+    story.append(Paragraph(
+        "Connectivity ratios measure successful connection checks. Risk bands describe available enriched exit-IP signals only; "
+        "they are heuristic indicators, not a verified threat verdict or a guarantee that a proxy is safe. "
+        "Country, ASN and network values refer to enriched exit IPs, not necessarily the proxy source location.",
+        styles["AnalyticsSmall"],
+    ))
+    document.build(story)
+    return len(daily) + len(networks)
