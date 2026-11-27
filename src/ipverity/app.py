@@ -821,7 +821,7 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.critical(self, "Settings could not be saved", str(exc))
             return
-        self.proxy_concurrency.setValue(max(50, self.preferences["proxy_concurrency"]))
+        self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         self.settings_status.setText("Preferences saved locally.")
 
     def save_provider_key(self) -> None:
