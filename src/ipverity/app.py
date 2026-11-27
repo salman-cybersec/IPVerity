@@ -807,23 +807,29 @@ class MainWindow(QMainWindow):
         self.lookup_history_end_date.setEnabled(enabled)
         self.refresh_history()
 
+    def _filtered_lookup_history(self) -> tuple[list[dict[str, Any]], bool]:
+        rows = recent_lookups(500)
+        query = self.lookup_history_search.text() if hasattr(self, "lookup_history_search") else ""
+        start_date = end_date = None
+        invalid_date_range = False
+        if hasattr(self, "lookup_history_date_filter") and self.lookup_history_date_filter.isChecked():
+            start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
+            end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
+            invalid_date_range = start_date > end_date
+        return filter_lookup_history(rows, query, start_date, end_date), invalid_date_range
+
     def refresh_history(self) -> None:
         try:
-            rows = recent_lookups(500)
-            query = self.lookup_history_search.text() if hasattr(self, "lookup_history_search") else ""
-            start_date = end_date = None
-            if hasattr(self, "lookup_history_date_filter") and self.lookup_history_date_filter.isChecked():
-                start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
-                end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
-                if start_date > end_date:
-                    self.history_label.setText("Invalid date range: start date must be on or before end date.")
-            rows = filter_lookup_history(rows, query, start_date, end_date)
+            rows, invalid_date_range = self._filtered_lookup_history()
             self.lookup_history_table.setSortingEnabled(False)
             self.lookup_history_table.setRowCount(len(rows))
-            self.history_label.setText(
-                "Lookup history is stored locally on this device."
-                if rows else "No saved lookups yet."
-            )
+            if invalid_date_range:
+                self.history_label.setText("Invalid date range: start date must be on or before end date.")
+            else:
+                self.history_label.setText(
+                    f"Showing {len(rows)} matching lookup records."
+                    if rows else "No matching lookup records."
+                )
             for row_index, result in enumerate(rows):
                 reputation = result.get("reputation") or {}
                 reputation_status = str(reputation.get("status") or "not checked").replace("_", " ").title()
@@ -868,9 +874,12 @@ class MainWindow(QMainWindow):
 
     def export_lookup_history_csv(self) -> None:
         try:
-            rows = recent_lookups(500)
+            rows, invalid_date_range = self._filtered_lookup_history()
+            if invalid_date_range:
+                QMessageBox.warning(self, "Invalid date range", "Choose a start date on or before the end date.")
+                return
             if not rows:
-                QMessageBox.information(self, "No lookup history", "There are no saved IP lookups to export.")
+                QMessageBox.information(self, "No lookup history", "There are no matching IP lookups to export.")
                 return
             path, _ = QFileDialog.getSaveFileName(
                 self, "Export lookup history", "ipverity-lookup-history.csv", "CSV files (*.csv)"
