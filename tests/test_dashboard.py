@@ -91,6 +91,15 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
         ("US", "AS15169", "Google", 2),
         ("PK", "AS17557", "PTCL", 1),
     ]
+    assert [(row["country"], row["total"], row["working_percent"]) for row in report["countries"]] == [
+        ("PK", 1, 100.0), ("US", 2, 50.0),
+    ]
+    assert [(row["asn"], row["total"], row["working_percent"]) for row in report["asns"]] == [
+        ("AS17557", 1, 100.0), ("AS15169", 2, 50.0),
+    ]
+    assert [(row["network"], row["total"], row["working_percent"]) for row in report["providers"]] == [
+        ("PTCL", 1, 100.0), ("Google", 2, 50.0),
+    ]
     assert [(row["risk_clear"], row["risk_low"], row["risk_elevated"], row["risk_high"]) for row in report["networks"]] == [
         (1, 0, 0, 1),
         (0, 0, 1, 0),
