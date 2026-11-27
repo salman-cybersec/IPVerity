@@ -155,6 +155,55 @@ class ProxyBatchWorker(QObject):
             self.failed.emit(str(exc))
 
 
+class ProxyQualityTrendWidget(QWidget):
+    """Lightweight daily working-ratio chart with no QtCharts dependency."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.rows: list[dict[str, Any]] = []
+        self.setMinimumHeight(190)
+        self.setObjectName("proxyQualityTrend")
+
+    def set_rows(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = list(rows[-30:])
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bounds = self.rect().adjusted(52, 30, -18, -34)
+        painter.setPen(QColor("#8793a5"))
+        painter.drawText(12, 20, "Daily working ratio")
+        if not self.rows:
+            painter.drawText(bounds, Qt.AlignmentFlag.AlignCenter, "No saved proxy checks for this period")
+            return
+
+        left, top, width, height = bounds.x(), bounds.y(), bounds.width(), bounds.height()
+        for percent in (0, 25, 50, 75, 100):
+            y = top + height - int(height * percent / 100)
+            painter.setPen(QPen(QColor("#d9e0e8"), 1, Qt.PenStyle.DotLine))
+            painter.drawLine(left, y, left + width, y)
+            painter.setPen(QColor("#8793a5"))
+            painter.drawText(8, y + 4, f"{percent}%")
+
+        count = len(self.rows)
+        slot = width / max(count, 1)
+        bar_width = max(4, min(24, int(slot * 0.58)))
+        for index, row in enumerate(self.rows):
+            ratio = max(0.0, min(100.0, float(row.get("working_percent", 0.0))))
+            bar_height = int(height * ratio / 100)
+            x = int(left + index * slot + (slot - bar_width) / 2)
+            y = top + height - bar_height
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#2878d0"))
+            painter.drawRoundedRect(x, y, bar_width, max(2, bar_height), 3, 3)
+            if count <= 14 or index in {0, count - 1} or index % max(1, count // 7) == 0:
+                painter.setPen(QColor("#657286"))
+                painter.drawText(int(left + index * slot - 14), top + height + 20, str(row.get("date", ""))[-5:])
+        painter.setPen(QColor("#657286"))
+        painter.drawText(left, self.height() - 5, "Working connections as a percentage of all checks recorded that day")
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -377,11 +426,18 @@ class MainWindow(QMainWindow):
         self.quality_summary = QLabel("No proxy checks recorded yet.")
         self.quality_summary.setObjectName("sectionTitle")
         layout.addWidget(self.quality_summary)
-        self.quality_daily_table = QTableWidget(0, 11)
-        self.quality_daily_table.setHorizontalHeaderLabels(["Date", "Total Checks", "Working", "Failed", "Unknown", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio"])
+        self.quality_trend = ProxyQualityTrendWidget()
+        layout.addWidget(self.quality_trend)
+        self.quality_daily_table = QTableWidget(0, 13)
+        self.quality_daily_table.setHorizontalHeaderLabels([
+            "Date", "Total", "Working", "Failed", "Unknown",
+            "Working %", "Failed %", "Unknown %",
+            "Clear Risk %", "Low Risk %", "Elevated %", "High Risk %", "Unrated %",
+        ])
         self.quality_daily_table.setAlternatingRowColors(True)
         self.quality_daily_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.quality_daily_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.quality_daily_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.quality_daily_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.quality_daily_table, 1)
         return tab
 
@@ -459,9 +515,16 @@ class MainWindow(QMainWindow):
                 f"{totals['total']:,} valid saved checks | {totals['working']:,} working ({totals['working_percent']:.1f}%) | No flags: {totals['risk_clear']:,} | Low: {totals['risk_low']:,} | Elevated: {totals['risk_elevated']:,} | High: {totals['risk_high']:,} | Unrated: {totals['risk_unrated']:,}"
             )
             daily = quality["daily"]
+            self.quality_trend.set_rows(daily)
             self.quality_daily_table.setRowCount(len(daily))
             for row_index, item in enumerate(daily):
-                values = [item["date"], item["total"], item["working"], item["failed"], item["unknown"], item["risk_clear"], item["risk_low"], item["risk_elevated"], item["risk_high"], item["risk_unrated"], f"{item['working_percent']:.1f}%"]
+                values = [
+                    item["date"], item["total"], item["working"], item["failed"], item["unknown"],
+                    f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
+                    f"{item['unknown_percent']:.1f}%", f"{item['risk_clear_percent']:.1f}%",
+                    f"{item['risk_low_percent']:.1f}%", f"{item['risk_elevated_percent']:.1f}%",
+                    f"{item['risk_high_percent']:.1f}%", f"{item['risk_unrated_percent']:.1f}%",
+                ]
                 for column, value in enumerate(values):
                     self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
             network = proxy_quality_analytics(period=n_period)
