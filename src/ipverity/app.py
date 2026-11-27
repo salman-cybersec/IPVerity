@@ -528,12 +528,9 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         self.proxy_input = QTextEdit()
         self.proxy_input.setPlaceholderText(
-            "192.0.2.10:8080
-"
-            "alice:password@192.0.2.11:1080
-"
-            "socks5://192.0.2.12:1080
-"
+            "192.0.2.10:8080\n"
+            "alice:password@192.0.2.11:1080\n"
+            "socks5://192.0.2.12:1080\n"
             "# Lines beginning with # are ignored"
         )
         self.proxy_input.setMinimumHeight(130)
