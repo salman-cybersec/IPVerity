@@ -65,7 +65,9 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
     assert report["totals"] == {
         "total": 3, "working": 2, "failed": 1, "unknown": 0,
         "risk_clear": 1, "risk_low": 0, "risk_elevated": 1, "risk_high": 1, "risk_unrated": 0,
-        "working_percent": 66.7,
+        "working_percent": 66.7, "failed_percent": 33.3, "unknown_percent": 0.0,
+        "risk_clear_percent": 33.3, "risk_low_percent": 0.0,
+        "risk_elevated_percent": 33.3, "risk_high_percent": 33.3, "risk_unrated_percent": 0.0,
     }
     assert [(row["date"], row["total"], row["working_percent"]) for row in report["daily"]] == [
         ("2026-11-26", 2, 50.0),
