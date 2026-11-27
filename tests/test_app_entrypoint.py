@@ -82,7 +82,7 @@ def test_network_analytics_compares_working_failed_ratios_and_sample_size():
     assert 'QTableWidget(0, 14)' in network_tab
     assert '"Working Ratio", "Failed Ratio", "Sample Note"' in network_tab
     refresh = source.split("def refresh_proxy_analytics", 1)[1].split("def export_proxy_quality_analytics", 1)[0]
-    assert 'item["failed_percent"]' in refresh
+    assert "item['failed_percent']" in refresh
     assert 'Small sample (<5)' in refresh
     assert "Best observed group (5+ checks)" in refresh
 
