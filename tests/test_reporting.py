@@ -87,3 +87,34 @@ def test_ip_lookup_pdf_includes_reputation_evidence_without_secrets(tmp_path):
     assert content.startswith(b"%PDF-")
     assert b"secret-api-key" not in content
     assert b"must-not-export" not in content
+
+
+
+def test_ip_lookup_history_csv_exports_allowlisted_fields_without_secrets(tmp_path):
+    from ipverity.services.reporting import export_ip_lookup_history_csv
+
+    destination = tmp_path / "history.csv"
+    results = [
+        {
+            "ip": "8.8.8.8",
+            "checked_at": "2026-01-01T00:00:00+00:00",
+            "source": "test-provider",
+            "api_key": "never-export-this",
+            "raw_payload": {"token": "private"},
+            "reputation": {
+                "provider": "AbuseIPDB",
+                "status": "ok",
+                "abuse_confidence_score": 12,
+                "api_key": "never-export-this-either",
+                "raw_payload": {"secret": "private"},
+            },
+        },
+        {"ip": "1.1.1.1", "source": "second-provider", "checked_at": "2026-01-02T00:00:00+00:00"},
+    ]
+
+    assert export_ip_lookup_history_csv(results, destination) == 2
+    content = destination.read_text(encoding="utf-8-sig")
+    assert "8.8.8.8" in content and "1.1.1.1" in content
+    assert "AbuseIPDB" in content and "12" in content
+    assert "never-export-this" not in content
+    assert "private" not in content
