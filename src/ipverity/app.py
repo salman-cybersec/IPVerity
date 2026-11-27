@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
-    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -219,6 +219,13 @@ class MainWindow(QMainWindow):
         self.preferences = load_preferences()
         self._build_ui()
 
+    def _scroll_page(self, page: QWidget) -> QScrollArea:
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidget(page)
+        return area
+
     def _build_ui(self) -> None:
         root = QWidget()
         root_layout = QVBoxLayout(root)
@@ -241,13 +248,13 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(header)
 
         tabs = QTabWidget()
-        tabs.addTab(self._build_lookup_tab(), "Home")
-        tabs.addTab(self._build_history_tab(), "Previous Lookups")
-        tabs.addTab(self._build_proxy_quality_tab(), "Daily Proxy Connectivity & Exit-IP Risk")
-        tabs.addTab(self._build_network_analysis_tab(), "Country / ASN / Network")
-        tabs.addTab(self._build_proxy_tab(), "Bulk Proxy Checker")
-        tabs.addTab(self._build_reports_tab(), "Reports")
-        tabs.addTab(self._build_settings_tab(), "Settings")
+        tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
+        tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
+        tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")
+        tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")
+        tabs.addTab(self._scroll_page(self._build_proxy_tab()), "Bulk Proxy Checker")
+        tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
+        tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         self.main_tabs = tabs
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
@@ -257,22 +264,27 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about)
 
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #101827; color: #e8eef8; font-family: Segoe UI; font-size: 10pt; }
-            QTabWidget::pane { border: 1px solid #29364a; border-radius: 10px; }
-            QTabBar::tab { background: #172235; color: #9fb0c8; padding: 12px 18px; margin-right: 4px; }
-            QTabBar::tab:selected { color: #ffffff; background: #263a57; border-bottom: 2px solid #55a6ff; }
-            QLineEdit, QTextEdit, QSpinBox { background: #172235; border: 1px solid #34445c; border-radius: 7px; padding: 9px; color: #ffffff; }
-            QPushButton { background: #2878d0; border: 0; border-radius: 7px; padding: 11px 18px; color: white; font-weight: 600; }
-            QPushButton:disabled { background: #43536a; color: #aab5c5; }
-            QFrame#panel { background: #172235; border: 1px solid #293b54; border-radius: 10px; }
+            QMainWindow, QWidget { background: #0b1220; color: #e8f2ff; font-family: Segoe UI; font-size: 10pt; }
+            QMenuBar, QMenu { background: #111d31; color: #e8f2ff; }
+            QTabWidget::pane { border: 1px solid #263c5b; border-radius: 10px; background: #0f1a2b; }
+            QTabBar::tab { background: #14243a; color: #a9bfd8; padding: 12px 18px; margin-right: 4px; }
+            QTabBar::tab:selected { color: #ffffff; background: #1c3556; border-bottom: 3px solid #00c7f4; }
+            QLineEdit, QTextEdit, QSpinBox, QComboBox, QDateEdit { background: #111f34; border: 1px solid #345477; border-radius: 7px; padding: 9px; color: #f4f8ff; }
+            QComboBox QAbstractItemView { background: #13243b; color: #f4f8ff; selection-background-color: #087ee8; }
+            QPushButton { background: #086fe5; border: 1px solid #159eea; border-radius: 7px; padding: 10px 16px; color: white; font-weight: 600; }
+            QPushButton:hover { background: #078bdc; }
+            QPushButton:disabled { background: #35465c; color: #aab5c5; border-color: #35465c; }
+            QFrame#panel, QGroupBox { background: #111f34; border: 1px solid #294665; border-radius: 10px; }
             QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #ffffff; }
-            QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #70b7ff; }
-            QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #70b7ff; }
+            QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #21c9f3; }
+            QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #21c9f3; }
             QLabel#sectionTitle { font-size: 17pt; font-weight: 600; color: #ffffff; }
-            QLabel#muted { color: #9fb0c8; }
-            QLabel#tagline { color: #70b7ff; font-weight: 700; letter-spacing: 2px; }
-            QTableWidget { background: #172235; alternate-background-color: #1c2a40; gridline-color: #34445c; border: 1px solid #293b54; }
-            QHeaderView::section { background: #263a57; color: #e8eef8; padding: 8px; border: 0; }
+            QLabel#muted { color: #a9bfd8; }
+            QLabel#tagline { color: #21c9f3; font-weight: 700; letter-spacing: 2px; }
+            QTableWidget { background: #101e32; alternate-background-color: #152943; gridline-color: #294665; border: 1px solid #294665; }
+            QHeaderView::section { background: #1b385b; color: #e8f2ff; padding: 9px; border: 0; }
+            QScrollBar:vertical { background: #0d192a; width: 13px; margin: 2px; }
+            QScrollBar::handle:vertical { background: #315d87; min-height: 30px; border-radius: 5px; }
         """)
         self.statusBar().showMessage("Local history enabled")
         self.refresh_proxy_analytics()
@@ -703,7 +715,7 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.critical(self, "Settings could not be saved", str(exc))
             return
-        self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
+        self.proxy_concurrency.setValue(max(50, self.preferences["proxy_concurrency"]))
         self.settings_status.setText("Preferences saved locally.")
 
     def save_provider_key(self) -> None:
@@ -779,7 +791,7 @@ class MainWindow(QMainWindow):
         self.provider_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.provider_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.provider_table.horizontalHeader().setStretchLastSection(True)
-        self.provider_table.setMaximumHeight(230)
+        self.provider_table.setMinimumHeight(260)
         layout.addWidget(self.provider_table)
         reputation_title = QLabel("AbuseIPDB reputation evidence")
         reputation_title.setObjectName("sectionTitle")
@@ -790,7 +802,7 @@ class MainWindow(QMainWindow):
         ])
         self.reputation_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.reputation_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.reputation_table.setMaximumHeight(100)
+        self.reputation_table.setMinimumHeight(90)
         layout.addWidget(self.reputation_table)
         self.reputation_note = QLabel(
             "AbuseIPDB confidence is third-party reported-abuse evidence, not a verdict that an IP is safe or malicious."
@@ -932,7 +944,7 @@ class MainWindow(QMainWindow):
         self.proxy_status_filter.currentIndexChanged.connect(self.apply_proxy_filters)
         filter_row.addWidget(self.proxy_status_filter)
         self.proxy_protocol_filter = QComboBox()
-        self.proxy_protocol_filter.addItems(["All protocols", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
+        self.proxy_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
         self.proxy_protocol_filter.currentIndexChanged.connect(self.apply_proxy_filters)
         filter_row.addWidget(self.proxy_protocol_filter)
         filter_row.addWidget(QLabel("Max risk"))
