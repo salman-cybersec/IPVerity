@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 100}
+DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 100, "theme": "Light"}
 
 
 def preferences_path() -> Path:
@@ -16,7 +16,7 @@ def preferences_path() -> Path:
     return directory / "preferences.json"
 
 
-def validate_preferences(value: dict[str, Any] | None) -> dict[str, int]:
+def validate_preferences(value: dict[str, Any] | None) -> dict[str, Any]:
     source = value if isinstance(value, dict) else {}
     try:
         timeout = int(source.get("lookup_timeout", DEFAULT_PREFERENCES["lookup_timeout"]))
@@ -26,9 +26,13 @@ def validate_preferences(value: dict[str, Any] | None) -> dict[str, int]:
         concurrency = int(source.get("proxy_concurrency", DEFAULT_PREFERENCES["proxy_concurrency"]))
     except (TypeError, ValueError):
         concurrency = DEFAULT_PREFERENCES["proxy_concurrency"]
+    theme = source.get("theme", DEFAULT_PREFERENCES["theme"])
+    if theme not in {"Light", "Dark"}:
+        theme = DEFAULT_PREFERENCES["theme"]
     return {
         "lookup_timeout": max(3, min(timeout, 60)),
         "proxy_concurrency": max(1, min(concurrency, 100)),
+        "theme": theme,
     }
 
 
@@ -41,7 +45,7 @@ def load_preferences(path: Path | None = None) -> dict[str, int]:
     return validate_preferences(payload)
 
 
-def save_preferences(value: dict[str, Any], path: Path | None = None) -> dict[str, int]:
+def save_preferences(value: dict[str, Any], path: Path | None = None) -> dict[str, Any]:
     target = path or preferences_path()
     safe = validate_preferences(value)
     target.parent.mkdir(parents=True, exist_ok=True)
