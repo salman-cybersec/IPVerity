@@ -32,7 +32,7 @@ The **Windows Desktop Build** workflow runs on pushes to `main`, version tags ma
 - `IPVerity-Windows-x64.zip` — portable application folder. Extract it and launch `IPVerity/IPVerity.exe`.
 - `IPVerity-Setup-Windows-x64.exe` — per-user installer. It installs under the current user's Local AppData Programs folder, creates a Start Menu shortcut, and offers an optional desktop shortcut.
 
-To retrieve an artifact, open the repository's **Actions** tab, select a successful **Windows Desktop Build** run, and download the artifact from its Artifacts section. The repository is private, so GitHub sign-in and repository access are required. Workflow artifacts expire after 14 days. The installer is currently unsigned; Windows SmartScreen may show an unknown-publisher warning. Runtime validation and code signing are required before public distribution.
+To retrieve a build artifact, open the repository's **Actions** tab, select a successful **Windows Desktop Build** run, and download the artifact from its Artifacts section. The repository is private, so GitHub sign-in and repository access are required. Workflow artifacts expire after 14 days. Creating and pushing a version tag such as `v0.1.0` also publishes a GitHub Release containing both Windows packages and generated release notes. The installer is currently unsigned; Windows SmartScreen may show an unknown-publisher warning. Runtime validation and code signing are required before public distribution.
 
 ## Privacy and safety
 - Lookup history is stored locally in the user's application data directory.
