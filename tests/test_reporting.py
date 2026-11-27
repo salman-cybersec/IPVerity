@@ -137,3 +137,25 @@ def test_proxy_quality_analytics_csv_exports_summary_daily_and_network_rows(tmp_
     assert "summary" in content and "daily" in content and "network" in content
     assert "2026-11-27" in content and "AS17557" in content and "50.0" in content
     assert "never-export" not in content and "private" not in content and "raw_payload" not in content
+
+
+def test_proxy_quality_analytics_pdf_includes_trend_and_omits_sensitive_fields(tmp_path):
+    from ipverity.services.reporting import export_proxy_quality_analytics_pdf
+
+    report = {
+        "totals": {"total": 2, "working": 1, "failed": 1, "working_percent": 50.0,
+                   "failed_percent": 50.0, "api_key": "secret-token"},
+        "daily": [{"date": "2026-11-27", "total": 2, "working": 1, "failed": 1,
+                   "working_percent": 50.0, "failed_percent": 50.0,
+                   "risk_clear_percent": 50.0, "risk_high_percent": 50.0,
+                   "raw_payload": "do-not-export"}],
+        "networks": [{"country": "PK", "asn": "AS17557", "network": "PTCL",
+                      "total": 2, "working": 1, "working_percent": 50.0,
+                      "risk_high": 1, "api_key": "secret-token"}],
+    }
+    destination = tmp_path / "analytics.pdf"
+    assert export_proxy_quality_analytics_pdf(report, destination, period="30d") == 2
+    content = destination.read_bytes()
+    assert content.startswith(b"%PDF-")
+    assert b"IPVerity" in content and b"2026-11-27" in content and b"AS17557" in content
+    assert b"secret-token" not in content and b"do-not-export" not in content
