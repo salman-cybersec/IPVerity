@@ -155,14 +155,22 @@ def test_proxy_quality_analytics_pdf_includes_trend_and_omits_sensitive_fields(t
                    "raw_payload": "do-not-export"}],
         "networks": [{"country": "PK", "asn": "AS17557", "network": "PTCL",
                       "total": 2, "working": 1, "working_percent": 50.0,
-                      "risk_high": 1, "api_key": "secret-token"}],
+                      "risk_high": 1, "api_key": "secret-token",
+                      "failed": 1, "failed_percent": 20.0, "working_percent": 80.0},
+                     {"country": "US", "asn": "AS15169", "network": "Google",
+                      "total": 2, "working": 1, "failed": 1,
+                      "working_percent": 50.0, "failed_percent": 50.0,
+                      "risk_high": 0}],
     }
     destination = tmp_path / "analytics.pdf"
-    assert export_proxy_quality_analytics_pdf(report, destination, period="30d") == 2
+    assert export_proxy_quality_analytics_pdf(report, destination, period="30d") == 3
     content = destination.read_bytes()
     assert content.startswith(b"%PDF-")
     assert b"IPVerity" in content and b"2026-11-27" in content and b"AS17557" in content
     assert b"Data dates:" in content and b"Exit-IP risk distribution" in content
     assert b"Clear" in content and b"High" in content and b"Unrated %" in content
     assert b"50.0%" in content
+    assert b"Best observed group (5+ checks)" in content
+    assert b"Small sample (<5)" in content
+    assert b"Failed %" in content
     assert b"secret-token" not in content and b"do-not-export" not in content
