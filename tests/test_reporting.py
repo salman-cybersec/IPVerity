@@ -144,7 +144,8 @@ def test_proxy_quality_analytics_pdf_includes_trend_and_omits_sensitive_fields(t
 
     report = {
         "totals": {"total": 2, "working": 1, "failed": 1, "working_percent": 50.0,
-                   "failed_percent": 50.0, "api_key": "secret-token"},
+                   "failed_percent": 50.0, "risk_clear": 1, "risk_low": 0, "risk_elevated": 0,
+                   "risk_high": 1, "risk_unrated": 0, "api_key": "secret-token"},
         "daily": [{"date": "2026-11-27", "total": 2, "working": 1, "failed": 1,
                    "working_percent": 50.0, "failed_percent": 50.0,
                    "risk_clear_percent": 50.0, "risk_high_percent": 50.0,
@@ -158,4 +159,6 @@ def test_proxy_quality_analytics_pdf_includes_trend_and_omits_sensitive_fields(t
     content = destination.read_bytes()
     assert content.startswith(b"%PDF-")
     assert b"IPVerity" in content and b"2026-11-27" in content and b"AS17557" in content
+    assert b"Data dates:" in content and b"Exit-IP risk distribution" in content
+    assert b"Clear" in content and b"High" in content
     assert b"secret-token" not in content and b"do-not-export" not in content
