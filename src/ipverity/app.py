@@ -474,9 +474,10 @@ class MainWindow(QMainWindow):
         layout.addLayout(controls)
         self.network_summary = QLabel("No network intelligence records available.")
         self.network_summary.setObjectName("muted")
+        self.network_summary.setWordWrap(True)
         layout.addWidget(self.network_summary)
-        self.network_table = QTableWidget(0, 12)
-        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio"])
+        self.network_table = QTableWidget(0, 15)
+        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio", "Failed Ratio", "Sample Size", "Sample Note"])
         self.network_table.setAlternatingRowColors(True)
         self.network_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.network_table.setSortingEnabled(True)
@@ -537,11 +538,29 @@ class MainWindow(QMainWindow):
                     self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
             network = proxy_quality_analytics(period=n_period)
             rows = network["networks"]
-            self.network_summary.setText(f"{network['totals']['total']:,} valid saved checks grouped into {len(rows):,} country / ASN / network combinations.")
+            qualified = [item for item in rows if item["total"] >= 5]
+            best = max(qualified, key=lambda item: (item["working_percent"], item["total"]), default=None)
+            summary = (
+                f"{network['totals']['total']:,} valid saved checks across {len(rows):,} country / ASN / network combinations. "
+                "Groups with fewer than 5 checks are marked as a small sample."
+            )
+            if best:
+                summary += (
+                    f" Best observed group (5+ checks): {best['network']} / {best['asn']} / {best['country']} "
+                    f"at {best['working_percent']:.1f}% working across {best['total']} checks."
+                )
+            self.network_summary.setText(summary)
             self.network_table.setSortingEnabled(False)
             self.network_table.setRowCount(len(rows))
             for row_index, item in enumerate(rows):
-                values = [item["country"], item["asn"], item["network"], item["total"], item["working"], item["failed"], item["risk_clear"], item["risk_low"], item["risk_elevated"], item["risk_high"], item["risk_unrated"], f"{item['working_percent']:.1f}%"]
+                sample_note = "Small sample (<5)" if item["total"] < 5 else "5+ checks"
+                values = [
+                    item["country"], item["asn"], item["network"], item["total"],
+                    item["working"], item["failed"], item["risk_clear"], item["risk_low"],
+                    item["risk_elevated"], item["risk_high"], item["risk_unrated"],
+                    f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
+                    item["total"], sample_note,
+                ]
                 for column, value in enumerate(values):
                     self.network_table.setItem(row_index, column, QTableWidgetItem(str(value)))
             self.network_table.setSortingEnabled(True)
