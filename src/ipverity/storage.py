@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -126,23 +126,49 @@ def clear_history(path: Path | None = None) -> None:
         connection.execute("DELETE FROM sqlite_sequence WHERE name IN ('ip_lookups', 'proxy_checks')")
 
 
-def dashboard_snapshot(path: Path | None = None) -> dict[str, Any]:
-    """Return database-backed dashboard metrics and a merged recent activity feed."""
+def dashboard_snapshot(
+    path: Path | None = None,
+    period: str = "all",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Return dashboard metrics for the last 7 days, 30 days, or all time."""
+    if period not in {"7d", "30d", "all"}:
+        raise ValueError("period must be one of: 7d, 30d, all")
+    cutoff = None
+    if period != "all":
+        reference_time = now or datetime.now(timezone.utc)
+        if reference_time.tzinfo is None:
+            reference_time = reference_time.replace(tzinfo=timezone.utc)
+        cutoff = (reference_time - timedelta(days=7 if period == "7d" else 30)).astimezone(timezone.utc).isoformat()
     target = initialize_database(path)
     with sqlite3.connect(target) as connection:
-        ip_total = connection.execute("SELECT COUNT(*) FROM ip_lookups").fetchone()[0]
-        proxy_total = connection.execute("SELECT COUNT(*) FROM proxy_checks").fetchone()[0]
+        if cutoff is None:
+            where_sql = ""
+            params: tuple[str, ...] = ()
+        else:
+            where_sql = " WHERE checked_at >= ?"
+            params = (cutoff,)
+        ip_total = connection.execute(
+            f"SELECT COUNT(*) FROM ip_lookups{where_sql}", params
+        ).fetchone()[0]
+        proxy_total = connection.execute(
+            f"SELECT COUNT(*) FROM proxy_checks{where_sql}", params
+        ).fetchone()[0]
         working = connection.execute(
-            "SELECT COUNT(*) FROM proxy_checks WHERE lower(status) = 'working'"
+            f"SELECT COUNT(*) FROM proxy_checks{where_sql}{' AND' if where_sql else ' WHERE'} lower(status) = 'working'",
+            params,
         ).fetchone()[0]
         failed = connection.execute(
-            "SELECT COUNT(*) FROM proxy_checks WHERE lower(status) = 'failed'"
+            f"SELECT COUNT(*) FROM proxy_checks{where_sql}{' AND' if where_sql else ' WHERE'} lower(status) = 'failed'",
+            params,
         ).fetchone()[0]
         proxy_rows = connection.execute(
-            "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT 1000"
+            f"SELECT result_json, checked_at FROM proxy_checks{where_sql} ORDER BY id DESC LIMIT 1000",
+            params,
         ).fetchall()
         lookup_rows = connection.execute(
-            "SELECT result_json FROM ip_lookups ORDER BY id DESC LIMIT 10"
+            f"SELECT result_json FROM ip_lookups{where_sql} ORDER BY id DESC LIMIT 10",
+            params,
         ).fetchall()
 
     risk = {"low": 0, "medium": 0, "high": 0, "unknown": 0}
@@ -183,6 +209,7 @@ def dashboard_snapshot(path: Path | None = None) -> dict[str, Any]:
         })
     activity.sort(key=lambda item: str(item.get("time", "")), reverse=True)
     return {
+        "period": period,
         "ip_lookups": int(ip_total),
         "proxy_checks": int(proxy_total),
         "working": int(working),
