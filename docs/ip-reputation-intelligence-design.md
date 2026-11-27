@@ -10,7 +10,7 @@ Add an evidence-led reputation view to IPVerity without presenting an unverified
 - Reject private, loopback, link-local, multicast, reserved, and otherwise non-global addresses before any network request.
 - Do not scan, probe, exploit, or send traffic to the target IP. Reputation checks are read-only lookups against documented intelligence services.
 - Never submit proxy credentials, user identity, local history, or unrelated scan data to a reputation provider.
-- Do not hardcode API keys. Optional authenticated providers must read secrets from environment variables or a future local credential store and must clearly report when not configured.
+- Do not hardcode API keys. AbuseIPDB credentials are read from the operating system credential manager; `ABUSEIPDB_API_KEY` is supported as an environment-variable fallback. Never place secrets in preferences JSON.
 - Respect provider terms, attribution requirements, rate limits, and caching rules. Do not scrape dashboards or bypass access controls.
 
 ## Provider adapter contract
@@ -54,4 +54,4 @@ Adapters must validate response shape, enforce short timeouts, handle non-2xx re
 4. Add a source-attributed reputation panel with explicit unknown/unavailable states.
 5. Update privacy documentation and dependency/security checks as needed.
 
-This document is a design specification, not a claim that any reputation provider is currently integrated.
+This document records the design and current implementation boundaries. The read-only AbuseIPDB adapter is integrated into IP Lookup, with a separate evidence panel and secure Settings controls. The API key is stored through Python keyring's active OS backend; packaged Windows backend discovery is included in the PyInstaller spec. Windows runtime validation is still required.
