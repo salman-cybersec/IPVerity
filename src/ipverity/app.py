@@ -54,6 +54,34 @@ def _create_window_icon() -> QIcon:
     return QIcon(pixmap)
 
 
+def filter_lookup_history(
+    rows: list[dict[str, Any]],
+    query: str = "",
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> list[dict[str, Any]]:
+    """Filter saved lookup records by searchable fields and inclusive ISO dates."""
+    filtered = rows
+    normalized_query = query.strip().casefold()
+    if normalized_query:
+        filtered = [
+            result for result in filtered
+            if normalized_query in " ".join(str(value) for value in (
+                result.get("ip"), result.get("source"), result.get("isp"),
+                result.get("organization"), result.get("country"), result.get("city"),
+                result.get("risk_level"), (result.get("reputation") or {}).get("status"),
+            )).casefold()
+        ]
+    if start_date is not None and end_date is not None:
+        if start_date > end_date:
+            return []
+        filtered = [
+            result for result in filtered
+            if start_date <= str(result.get("checked_at") or "")[:10] <= end_date
+        ]
+    return filtered
+
+
 class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
@@ -782,27 +810,14 @@ class MainWindow(QMainWindow):
     def refresh_history(self) -> None:
         try:
             rows = recent_lookups(500)
-            query = self.lookup_history_search.text().strip().casefold() if hasattr(self, "lookup_history_search") else ""
-            if query:
-                rows = [
-                    result for result in rows
-                    if query in " ".join(str(value) for value in (
-                        result.get("ip"), result.get("source"), result.get("isp"),
-                        result.get("organization"), result.get("country"), result.get("city"),
-                        result.get("risk_level"), (result.get("reputation") or {}).get("status"),
-                    )).casefold()
-                ]
+            query = self.lookup_history_search.text() if hasattr(self, "lookup_history_search") else ""
+            start_date = end_date = None
             if hasattr(self, "lookup_history_date_filter") and self.lookup_history_date_filter.isChecked():
                 start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
                 end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
                 if start_date > end_date:
                     self.history_label.setText("Invalid date range: start date must be on or before end date.")
-                    rows = []
-                else:
-                    rows = [
-                        result for result in rows
-                        if start_date <= str(result.get("checked_at") or "")[:10] <= end_date
-                    ]
+            rows = filter_lookup_history(rows, query, start_date, end_date)
             self.lookup_history_table.setSortingEnabled(False)
             self.lookup_history_table.setRowCount(len(rows))
             self.history_label.setText(
