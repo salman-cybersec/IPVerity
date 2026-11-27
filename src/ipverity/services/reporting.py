@@ -155,3 +155,120 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
     ))
     document.build(story)
     return len(rows)
+
+
+IP_LOOKUP_REPORT_FIELDS = (
+    ("ip", "IP address"),
+    ("country", "Country"),
+    ("region", "Region"),
+    ("city", "City"),
+    ("isp", "ISP"),
+    ("organization", "Organization"),
+    ("asn", "ASN"),
+    ("is_tor", "Tor"),
+    ("is_proxy", "Proxy"),
+    ("is_vpn", "VPN"),
+    ("risk_score", "IPVerity heuristic risk score"),
+    ("risk_level", "IPVerity heuristic risk level"),
+    ("source", "IP intelligence source"),
+    ("checked_at", "Lookup time"),
+)
+REPUTATION_REPORT_FIELDS = (
+    ("provider", "Reputation provider"),
+    ("status", "Reputation status"),
+    ("abuse_confidence_score", "Abuse confidence score"),
+    ("evidence_count", "Abuse reports"),
+    ("last_reported_at", "Last reported"),
+    ("queried_at", "Reputation lookup time"),
+    ("attribution", "Provider attribution"),
+    ("source_url", "Provider source"),
+)
+
+
+def _safe_ip_lookup_report(result: dict[str, Any]) -> dict[str, Any]:
+    """Return an explicit allowlist; nested provider payloads and secrets are excluded."""
+    if not isinstance(result, dict):
+        raise TypeError("IP lookup report data must be a dictionary")
+    safe = {key: result.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS}
+    reputation = result.get("reputation")
+    reputation = reputation if isinstance(reputation, dict) else {}
+    safe["reputation"] = {key: reputation.get(key) for key, _ in REPUTATION_REPORT_FIELDS}
+    return safe
+
+
+def export_ip_lookup_csv(result: dict[str, Any], path: str | Path) -> int:
+    """Export one IP lookup with allowlisted AbuseIPDB evidence and no credentials."""
+    safe = _safe_ip_lookup_report(result)
+    fields = list(IP_LOOKUP_REPORT_FIELDS) + [
+        (f"reputation_{key}", label) for key, label in REPUTATION_REPORT_FIELDS
+    ]
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[key for key, _ in fields])
+        writer.writerow({key: label for key, label in fields})
+        row = {key: safe.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS}
+        row.update({f"reputation_{key}": safe["reputation"].get(key) for key, _ in REPUTATION_REPORT_FIELDS})
+        writer.writerow(row)
+    return 1
+
+
+def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
+    """Create a branded single-IP report with attributed reputation evidence."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from xml.sax.saxutils import escape
+
+    safe = _safe_ip_lookup_report(result)
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    document = SimpleDocTemplate(
+        str(destination), pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
+        topMargin=16 * mm, bottomMargin=16 * mm,
+        title="IPVerity IP Intelligence Report", author="CypherX Samii",
+    )
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="IPVerityCell", parent=styles["BodyText"], fontSize=8, leading=10))
+    story = [
+        Paragraph("IPVerity", styles["Title"]),
+        Paragraph("IP INTELLIGENCE &amp; QUALITY ANALYSIS", styles["Normal"]),
+        Paragraph("IP Intelligence Report", styles["Heading2"]),
+        Paragraph(f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", styles["Normal"]),
+        Spacer(1, 6 * mm),
+    ]
+
+    def add_section(title: str, entries: tuple[tuple[str, str], ...], values: dict[str, Any]) -> None:
+        story.append(Paragraph(escape(title), styles["Heading3"]))
+        data = [[Paragraph("<b>Field</b>", styles["IPVerityCell"]), Paragraph("<b>Value</b>", styles["IPVerityCell"])]]
+        for key, label in entries:
+            value = values.get(key)
+            rendered = "Not available" if value is None or value == "" else str(value)
+            data.append([Paragraph(escape(label), styles["IPVerityCell"]),
+                         Paragraph(escape(rendered), styles["IPVerityCell"])])
+        table = Table(data, colWidths=[58 * mm, 112 * mm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203653")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")]),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.extend([table, Spacer(1, 5 * mm)])
+
+    add_section("IP intelligence", IP_LOOKUP_REPORT_FIELDS, safe)
+    add_section("Third-party reputation evidence", REPUTATION_REPORT_FIELDS, safe["reputation"])
+    story.append(Paragraph(
+        "AbuseIPDB data represents third-party reports and is not a definitive verdict. "
+        "A low score, no reports, or unavailable reputation data does not establish that an IP is safe. "
+        "The IPVerity heuristic risk score is a separate indicator and is not calculated from the reputation score.",
+        styles["BodyText"],
+    ))
+    document.build(story)
+    return 1
