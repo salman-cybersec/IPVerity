@@ -465,8 +465,16 @@ class MainWindow(QMainWindow):
         self.network_period.addItem("All saved history", "all")
         self.network_period.setCurrentIndex(1)
         self.network_period.currentIndexChanged.connect(self.refresh_proxy_analytics)
+        self.network_compare = QComboBox()
+        self.network_compare.addItem("Combined country / ASN / ISP", "combined")
+        self.network_compare.addItem("Country ranking", "country")
+        self.network_compare.addItem("ASN ranking", "asn")
+        self.network_compare.addItem("Network / ISP ranking", "provider")
+        self.network_compare.currentIndexChanged.connect(self.refresh_proxy_analytics)
         controls.addWidget(QLabel("Period"))
         controls.addWidget(self.network_period)
+        controls.addWidget(QLabel("Compare by"))
+        controls.addWidget(self.network_compare)
         controls.addStretch()
         refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh_proxy_analytics)
@@ -537,16 +545,35 @@ class MainWindow(QMainWindow):
                 for column, value in enumerate(values):
                     self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
             network = proxy_quality_analytics(period=n_period)
-            rows = network["networks"]
+            compare_kind = self.network_compare.currentData() if hasattr(self, "network_compare") else "combined"
+            row_sources = {
+                "combined": network["networks"],
+                "country": network["countries"],
+                "asn": network["asns"],
+                "provider": network["providers"],
+            }
+            rows = row_sources.get(compare_kind, network["networks"])
             qualified = [item for item in rows if item["total"] >= 5]
             best = max(qualified, key=lambda item: (item["working_percent"], item["total"]), default=None)
+            group_label = {
+                "combined": "country / ASN / network combinations",
+                "country": "countries",
+                "asn": "ASNs",
+                "provider": "networks / ISPs",
+            }.get(compare_kind, "groups")
             summary = (
-                f"{network['totals']['total']:,} valid saved checks across {len(rows):,} country / ASN / network combinations. "
+                f"{network['totals']['total']:,} valid saved checks across {len(rows):,} {group_label}. "
+                "Independent rankings are ordered by working ratio, then sample size. "
                 "Groups with fewer than 5 checks are marked as a small sample."
             )
             if best:
+                best_label = (
+                    f"{best['network']} / {best['asn']} / {best['country']}"
+                    if compare_kind == "combined" else
+                    str(best.get({"country": "country", "asn": "asn", "provider": "network"}[compare_kind]))
+                )
                 summary += (
-                    f" Best observed group (5+ checks): {best['network']} / {best['asn']} / {best['country']} "
+                    f" Best observed {group_label.rstrip('s')} (5+ checks): {best_label} "
                     f"at {best['working_percent']:.1f}% working across {best['total']} checks."
                 )
             self.network_summary.setText(summary)
@@ -555,7 +582,7 @@ class MainWindow(QMainWindow):
             for row_index, item in enumerate(rows):
                 sample_note = "Small sample (<5)" if item["total"] < 5 else "5+ checks"
                 values = [
-                    item["country"], item["asn"], item["network"], item["total"],
+                    item.get("country", "—"), item.get("asn", "—"), item.get("network", "—"), item["total"],
                     item["working"], item["failed"], item["risk_clear"], item["risk_low"],
                     item["risk_elevated"], item["risk_high"], item["risk_unrated"],
                     f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
