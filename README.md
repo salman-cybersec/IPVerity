@@ -6,7 +6,7 @@ Launched by **CypherX Samii**
 IPVerity is a Windows-first desktop application for IP intelligence and authorized proxy quality analysis. It is designed to keep scan history and application settings on the user's device.
 
 ## Current development status
-This repository includes a PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. AbuseIPDB read-only reputation evidence is now included in IP Lookup. API keys can be stored with the operating system credential manager; the ABUSEIPDB_API_KEY environment variable remains available as a fallback. Windows portable packaging and an Inno Setup installer pipeline are configured. The first packaged artifacts still require runtime validation on a Windows machine before public release.
+This repository includes a PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. AbuseIPDB read-only reputation evidence is now included in IP Lookup and credential-safe single-IP CSV/PDF reports. API keys can be stored with the operating system credential manager; the ABUSEIPDB_API_KEY environment variable remains available as a fallback. Windows portable packaging and an Inno Setup installer pipeline are configured. The first packaged artifacts still require runtime validation on a Windows machine before public release.
 
 ## Requirements
 - Windows 10/11 (initial target)
@@ -50,7 +50,7 @@ To retrieve a build artifact, open the repository's **Actions** tab, select a su
 - Local preferences and history privacy controls, plus automated Windows portable ZIP and installer packaging.
 
 ### In progress / planned
-1. Validate AbuseIPDB integration on Windows, including OS credential-manager behavior and packaged-app runtime. The read-only service, secure Settings entry, and IP Lookup evidence panel are implemented; see [docs/ip-reputation-intelligence-design.md](docs/ip-reputation-intelligence-design.md).
+1. Validate AbuseIPDB integration on Windows, including OS credential-manager behavior and packaged-app runtime. The read-only service, secure Settings entry, IP Lookup evidence panel, and attributed CSV/PDF report exports are implemented; see [docs/ip-reputation-intelligence-design.md](docs/ip-reputation-intelligence-design.md).
 2. Automated test and Windows packaging verification for the latest provider-comparison UI.
 3. Packaged-artifact runtime validation on Windows, code signing, and reproducible public releases.
 
