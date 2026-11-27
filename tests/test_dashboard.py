@@ -71,6 +71,16 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
         ("2026-11-26", 2, 50.0),
         ("2026-11-27", 1, 100.0),
     ]
+    assert [(row["working_percent"], row["failed_percent"], row["unknown_percent"]) for row in report["daily"]] == [
+        (50.0, 50.0, 0.0),
+        (100.0, 0.0, 0.0),
+    ]
+    assert [(row["risk_clear_percent"], row["risk_high_percent"], row["risk_elevated_percent"]) for row in report["daily"]] == [
+        (50.0, 50.0, 0.0),
+        (0.0, 0.0, 100.0),
+    ]
+    assert report["totals"]["failed_percent"] == 33.3
+    assert report["networks"][0]["risk_high_percent"] == 50.0
     assert [(row["risk_clear"], row["risk_low"], row["risk_elevated"], row["risk_high"], row["risk_unrated"]) for row in report["daily"]] == [
         (1, 0, 0, 1, 0),
         (0, 0, 1, 0, 0),
