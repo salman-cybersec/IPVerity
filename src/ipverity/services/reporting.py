@@ -297,3 +297,42 @@ def export_ip_lookup_history_csv(results: list[dict[str, Any]], path: str | Path
             writer.writerow(row)
             count += 1
     return count
+
+
+PROXY_ANALYTICS_FIELDS = (
+    "record_type", "date", "country", "asn", "network", "total",
+    "working", "failed", "unknown", "working_percent", "failed_percent",
+    "unknown_percent", "risk_clear", "risk_clear_percent", "risk_low",
+    "risk_low_percent", "risk_elevated", "risk_elevated_percent", "risk_high",
+    "risk_high_percent", "risk_unrated", "risk_unrated_percent",
+)
+
+
+def export_proxy_quality_analytics_csv(report: dict[str, Any], path: str | Path) -> int:
+    """Export summary, daily, and exit-network analytics using a strict field allowlist."""
+    if not isinstance(report, dict):
+        raise TypeError("Analytics report must be a dictionary")
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, Any]] = []
+
+    def append_row(record_type: str, item: dict[str, Any]) -> None:
+        if not isinstance(item, dict):
+            return
+        row = {field: item.get(field) for field in PROXY_ANALYTICS_FIELDS}
+        row["record_type"] = record_type
+        rows.append(row)
+
+    totals = report.get("totals")
+    if isinstance(totals, dict):
+        append_row("summary", totals)
+    for item in report.get("daily", []):
+        append_row("daily", item)
+    for item in report.get("networks", []):
+        append_row("network", item)
+
+    with destination.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=PROXY_ANALYTICS_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    return len(rows)
