@@ -25,6 +25,10 @@ from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
+from ipverity.services.credentials import (
+    CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
+)
+from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
@@ -51,14 +55,19 @@ class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str, timeout: int = 10) -> None:
+    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None) -> None:
         super().__init__()
         self.address = address
         self.timeout = timeout
+        self.api_key = api_key
 
     def run(self) -> None:
         try:
-            self.finished.emit(lookup_ip_multi_source(self.address, timeout=self.timeout))
+            result = lookup_ip_multi_source(self.address, timeout=self.timeout)
+            result["reputation"] = lookup_abuseipdb(
+                self.address, api_key=self.api_key, timeout=self.timeout,
+            )
+            self.finished.emit(result)
         except (ValueError, IPLookupError) as exc:
             self.failed.emit(str(exc))
 
@@ -307,6 +316,29 @@ class MainWindow(QMainWindow):
         buttons.addWidget(clear)
         buttons.addStretch()
         layout.addLayout(buttons)
+        reputation_title = QLabel("AbuseIPDB reputation API key")
+        reputation_title.setObjectName("sectionTitle")
+        layout.addWidget(reputation_title)
+        reputation_note = QLabel(
+            "The key is stored in the operating system credential manager, not in preferences.json. "
+            "If secure storage is unavailable, set ABUSEIPDB_API_KEY in your environment."
+        )
+        reputation_note.setObjectName("muted")
+        reputation_note.setWordWrap(True)
+        layout.addWidget(reputation_note)
+        key_row = QHBoxLayout()
+        self.abuseipdb_key_input = QLineEdit()
+        self.abuseipdb_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.abuseipdb_key_input.setPlaceholderText("Paste your AbuseIPDB API key")
+        key_row.addWidget(self.abuseipdb_key_input, 1)
+        save_key = QPushButton("Save API key securely")
+        save_key.clicked.connect(self.save_provider_key)
+        key_row.addWidget(save_key)
+        remove_key = QPushButton("Remove saved key")
+        remove_key.clicked.connect(self.remove_provider_key)
+        key_row.addWidget(remove_key)
+        layout.addLayout(key_row)
+
         self.settings_status = QLabel("Settings are local to this device.")
         self.settings_status.setObjectName("muted")
         layout.addWidget(self.settings_status)
@@ -325,6 +357,24 @@ class MainWindow(QMainWindow):
             return
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         self.settings_status.setText("Preferences saved locally.")
+
+    def save_provider_key(self) -> None:
+        try:
+            save_abuseipdb_key(self.abuseipdb_key_input.text())
+        except (CredentialStoreError, ValueError) as exc:
+            QMessageBox.warning(self, "API key not saved", str(exc))
+            return
+        self.abuseipdb_key_input.clear()
+        self.settings_status.setText("AbuseIPDB API key saved in the OS credential manager.")
+
+    def remove_provider_key(self) -> None:
+        try:
+            delete_abuseipdb_key()
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "API key not removed", str(exc))
+            return
+        self.abuseipdb_key_input.clear()
+        self.settings_status.setText("Saved AbuseIPDB API key removed from the OS credential manager.")
 
     def confirm_clear_history(self) -> None:
         answer = QMessageBox.question(
@@ -383,6 +433,23 @@ class MainWindow(QMainWindow):
         self.provider_table.horizontalHeader().setStretchLastSection(True)
         self.provider_table.setMaximumHeight(230)
         layout.addWidget(self.provider_table)
+        reputation_title = QLabel("AbuseIPDB reputation evidence")
+        reputation_title.setObjectName("sectionTitle")
+        layout.addWidget(reputation_title)
+        self.reputation_table = QTableWidget(1, 5)
+        self.reputation_table.setHorizontalHeaderLabels([
+            "Provider status", "Abuse confidence", "Reports", "Last reported", "Source",
+        ])
+        self.reputation_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.reputation_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.reputation_table.setMaximumHeight(100)
+        layout.addWidget(self.reputation_table)
+        self.reputation_note = QLabel(
+            "AbuseIPDB confidence is third-party reported-abuse evidence, not a verdict that an IP is safe or malicious."
+        )
+        self.reputation_note.setObjectName("muted")
+        self.reputation_note.setWordWrap(True)
+        layout.addWidget(self.reputation_note)
         layout.addStretch()
         return overview
 
@@ -538,7 +605,16 @@ class MainWindow(QMainWindow):
             return
         self.lookup_button.setEnabled(False)
         self.status.setText("Contacting IP intelligence provider…")
-        self._start_thread(LookupWorker(address, self.preferences["lookup_timeout"]), self.show_result, self.show_error)
+        try:
+            api_key = get_abuseipdb_key()
+        except CredentialStoreError as exc:
+            api_key = None
+            self.settings_status.setText(str(exc))
+        self._start_thread(
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key),
+            self.show_result,
+            self.show_error,
+        )
 
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result))
@@ -546,7 +622,7 @@ class MainWindow(QMainWindow):
         while self.result_layout.rowCount():
             self.result_layout.removeRow(0)
         for key, value in result.items():
-            if key == "provider_results":
+            if key in ("provider_results", "reputation"):
                 continue
             self.result_layout.addRow(
                 key.replace("_", " ").title(),
@@ -568,6 +644,20 @@ class MainWindow(QMainWindow):
                 comparison = "Difference"
             for column, value in enumerate((field.upper(), left_text, right_text, comparison)):
                 self.provider_table.setItem(row_index, column, QTableWidgetItem(value))
+        reputation = result.get("reputation", {})
+        reputation_values = [
+            reputation.get("status", "not_configured").replace("_", " ").title(),
+            (f"{reputation['abuse_confidence_score']}%" if reputation.get("abuse_confidence_score") is not None else "Not available"),
+            (str(reputation["evidence_count"]) if reputation.get("evidence_count") is not None else "Not available"),
+            reputation.get("last_reported_at") or "Not available",
+            reputation.get("attribution", "AbuseIPDB"),
+        ]
+        for column, value in enumerate(reputation_values):
+            self.reputation_table.setItem(0, column, QTableWidgetItem(str(value)))
+        self.reputation_note.setText(
+            "AbuseIPDB confidence is third-party reported-abuse evidence, not a verdict that an IP is safe or malicious. "
+            + (f"Provider status: {reputation.get('status')}." if reputation.get("status") != "available" else "")
+        )
         self.status.setText(f"Lookup complete — source: {result['source']} — {result['checked_at']}")
         self.lookup_button.setEnabled(True)
         self.refresh_history()
