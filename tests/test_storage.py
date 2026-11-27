@@ -50,3 +50,40 @@ def test_proxy_history_skips_invalid_records_and_bounds_limit(tmp_path):
     db = tmp_path / "test.sqlite3"
     assert save_proxy_checks([{"status": "working"}, {"proxy": "", "status": "failed"}], db) == 0
     assert recent_proxy_checks(0, db) == []
+
+
+
+def test_lookup_history_skips_malformed_records(tmp_path):
+    db = tmp_path / "test.sqlite3"
+    save_lookup({
+        "ip": "8.8.8.8",
+        "checked_at": "2026-01-01T00:00:00+00:00",
+        "source": "valid-provider",
+    }, db)
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)",
+            ("192.0.2.1", "2026-01-02T00:00:00+00:00", "damaged", "{invalid-json"),
+        )
+        connection.execute(
+            "INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)",
+            ("192.0.2.2", "2026-01-03T00:00:00+00:00", "wrong-shape", "[]"),
+        )
+
+    assert recent_lookups(path=db) == [{
+        "ip": "8.8.8.8",
+        "checked_at": "2026-01-01T00:00:00+00:00",
+        "source": "valid-provider",
+    }]
+
+
+def test_lookup_history_zero_or_negative_limit_returns_empty(tmp_path):
+    db = tmp_path / "test.sqlite3"
+    save_lookup({
+        "ip": "8.8.8.8",
+        "checked_at": "2026-01-01T00:00:00+00:00",
+        "source": "test-provider",
+    }, db)
+
+    assert recent_lookups(0, db) == []
+    assert recent_lookups(-5, db) == []
