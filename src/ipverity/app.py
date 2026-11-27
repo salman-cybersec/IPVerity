@@ -476,8 +476,8 @@ class MainWindow(QMainWindow):
         self.network_summary.setObjectName("muted")
         self.network_summary.setWordWrap(True)
         layout.addWidget(self.network_summary)
-        self.network_table = QTableWidget(0, 15)
-        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio", "Failed Ratio", "Sample Size", "Sample Note"])
+        self.network_table = QTableWidget(0, 14)
+        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "No Risk Flags", "Low Risk", "Elevated Risk", "High Risk", "Unrated Risk", "Working Ratio", "Failed Ratio", "Sample Note"])
         self.network_table.setAlternatingRowColors(True)
         self.network_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.network_table.setSortingEnabled(True)
@@ -559,7 +559,7 @@ class MainWindow(QMainWindow):
                     item["working"], item["failed"], item["risk_clear"], item["risk_low"],
                     item["risk_elevated"], item["risk_high"], item["risk_unrated"],
                     f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
-                    item["total"], sample_note,
+                    sample_note,
                 ]
                 for column, value in enumerate(values):
                     self.network_table.setItem(row_index, column, QTableWidgetItem(str(value)))
