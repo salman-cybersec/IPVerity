@@ -1075,23 +1075,85 @@ class MainWindow(QMainWindow):
             self.show_error,
         )
 
+    def _add_result_section(self, title: str, values: dict[str, Any]) -> None:
+        group = QGroupBox(title)
+        form = QFormLayout(group)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        for key, value in values.items():
+            if isinstance(value, (dict, list, tuple)):
+                continue
+            display = "Not available" if value in (None, "") else str(value)
+            label = QLabel(display)
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            form.addRow(key.replace("_", " ").replace("%", " %").title(), label)
+        self.result_layout.addWidget(group)
+
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result))
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
         save_lookup(result)
-        while self.result_layout.rowCount():
-            self.result_layout.removeRow(0)
-        for key, value in result.items():
-            if key in ("provider_results", "reputation"):
-                continue
-            self.result_layout.addRow(
-                key.replace("_", " ").title(),
-                QLabel(str(value if value is not None else "Not available")),
-            )
+        while self.result_layout.count():
+            item = self.result_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        risk_values = {
+            "IP address": result.get("ip"),
+            "IP version": result.get("version"),
+            "IP quality score": result.get("risk_score"),
+            "Risk level": result.get("risk_level"),
+            "Provider sources": result.get("source"),
+            "Provider count": result.get("provider_count"),
+            "Checked at (UTC)": result.get("checked_at"),
+        }
+        self._add_result_section("IP QUALITY OVERVIEW", risk_values)
+        self._add_result_section("GEOLOCATION", {
+            "Continent": result.get("continent"),
+            "Country": result.get("country"),
+            "Country code": result.get("country_code"),
+            "Region / State": result.get("region"),
+            "Region code": result.get("region_code"),
+            "City": result.get("city"),
+            "Postal code": result.get("postal"),
+            "Capital": result.get("capital"),
+            "Timezone": result.get("timezone"),
+            "Latitude": result.get("latitude"),
+            "Longitude": result.get("longitude"),
+            "Calling code": result.get("calling_code"),
+        })
+        self._add_result_section("ISP, COMPANY & ASN", {
+            "Internet service provider": result.get("isp"),
+            "Company / Organization": result.get("organization"),
+            "ASN": result.get("asn"),
+            "ASN number": result.get("asn_number"),
+            "Network / Domain": result.get("network") or result.get("domain"),
+            "IP range / CIDR": result.get("ip_range") or result.get("range"),
+            "Hostname": result.get("hostname"),
+            "Hosted domains": result.get("hosted_domains"),
+            "AS type": result.get("as_type"),
+            "Abuse contact": result.get("abuse_contact"),
+        })
+        self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
+            "VPN detected": result.get("is_vpn"),
+            "Proxy detected": result.get("is_proxy"),
+            "Tor detected": result.get("is_tor"),
+            "Relay detected": result.get("is_relay"),
+            "Hosting detected": result.get("is_hosting"),
+            "Residential proxy detected": result.get("is_residential_proxy"),
+            "Anycast": result.get("is_anycast"),
+        })
+        self._add_result_section("NETWORK & SOURCE VALIDATION", {
+            "Provider status": result.get("provider_status"),
+            "Source differences": result.get("source_differences"),
+            "Provider errors": result.get("provider_errors"),
+        })
+
         provider_data = result.get("provider_results", {})
-        fields = ("country", "region", "city", "isp", "asn")
+        fields = sorted({field for data in provider_data.values() if isinstance(data, dict) for field in data})
         self.provider_table.setRowCount(len(fields))
         for row_index, field in enumerate(fields):
             left = provider_data.get("ipwho.is", {}).get(field)
@@ -1104,8 +1166,10 @@ class MainWindow(QMainWindow):
                 comparison = "Match"
             else:
                 comparison = "Difference"
-            for column, value in enumerate((field.upper(), left_text, right_text, comparison)):
+            for column, value in enumerate((field.replace("_", " ").upper(), left_text, right_text, comparison)):
                 self.provider_table.setItem(row_index, column, QTableWidgetItem(value))
+        self.provider_table.resizeRowsToContents()
+
         reputation = result.get("reputation", {})
         reputation_values = [
             reputation.get("status", "not_configured").replace("_", " ").title(),
@@ -1116,11 +1180,26 @@ class MainWindow(QMainWindow):
         ]
         for column, value in enumerate(reputation_values):
             self.reputation_table.setItem(0, column, QTableWidgetItem(str(value)))
+        categories = reputation.get("categories") or []
+        reports = reputation.get("reports") or []
         self.reputation_note.setText(
-            "AbuseIPDB confidence is third-party reported-abuse evidence, not a verdict that an IP is safe or malicious. "
-            + (f"Provider status: {reputation.get('status')}." if reputation.get("status") != "available" else "")
+            "AbuseIPDB evidence is based on community-submitted reports. A report count or score is not proof of current malicious activity. "
+            f"Categories: {', '.join(map(str, categories)) if categories else 'Not supplied'}. "
+            f"Detailed report records returned: {len(reports)}. Reporter real-world names are not provided by this endpoint."
         )
-        self.status.setText(f"Lookup complete — source: {result['source']} — {result['checked_at']}")
+        self.abuse_reports_table.setRowCount(len(reports))
+        for row_index, report in enumerate(reports):
+            values = [
+                report.get("reported_at"),
+                ", ".join(map(str, report.get("categories") or [])),
+                report.get("reporter_id"),
+                report.get("reporter_country_name") or report.get("reporter_country_code"),
+                report.get("comment"),
+            ]
+            for column, value in enumerate(values):
+                self.abuse_reports_table.setItem(row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"))
+        self.abuse_reports_table.resizeRowsToContents()
+        self.status.setText(f"Lookup complete — {result.get('source', 'source unavailable')} — {result.get('checked_at', '')}")
         if hasattr(self, "report_status"):
             self.report_status.setText(f"Latest report ready for {result.get('ip', 'selected IP')} — {result.get('checked_at', '')}")
         self.lookup_button.setEnabled(True)
