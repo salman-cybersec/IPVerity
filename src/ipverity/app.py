@@ -198,12 +198,14 @@ class ProxyBatchWorker(QObject):
         self, raw_text: str, concurrency: int,
         protocol_filter: str = "Any protocol",
         ip_version_filter: str = "Any IP version",
+        format_filter: str = "Any format",
     ) -> None:
         super().__init__()
         self.raw_text = raw_text
         self.concurrency = concurrency
         self.protocol_filter = protocol_filter
         self.ip_version_filter = ip_version_filter
+        self.format_filter = format_filter
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -211,7 +213,17 @@ class ProxyBatchWorker(QObject):
 
     def run(self) -> None:
         try:
-            endpoints, parse_errors = parse_proxy_batch(self.raw_text)
+            raw_lines = self.raw_text.splitlines()
+            if self.format_filter == "URI":
+                raw_lines = [line for line in raw_lines if "://" in line]
+            elif self.format_filter == "user:pass@host:port":
+                raw_lines = [line for line in raw_lines if "@" in line]
+            elif self.format_filter == "host:port:user:pass":
+                raw_lines = [
+                    line for line in raw_lines
+                    if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
+                ]
+            endpoints, parse_errors = parse_proxy_batch("\\n".join(raw_lines))
             parsed_count = len(endpoints)
             endpoints = filter_proxy_endpoints(
                 endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
@@ -999,15 +1011,24 @@ class MainWindow(QMainWindow):
         layout.addWidget(note)
 
         precheck_filters = QHBoxLayout()
-        precheck_filters.addWidget(QLabel("Pre-check protocol"))
+        precheck_filters.addWidget(QLabel("Protocol"))
         self.proxy_run_protocol_filter = QComboBox()
         self.proxy_run_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
         precheck_filters.addWidget(self.proxy_run_protocol_filter)
-        precheck_filters.addWidget(QLabel("Proxy server IP"))
+        precheck_filters.addWidget(QLabel("Proxy IP"))
         self.proxy_run_ip_version_filter = QComboBox()
         self.proxy_run_ip_version_filter.addItems(["Any IP version", "IPv4", "IPv6"])
         precheck_filters.addWidget(self.proxy_run_ip_version_filter)
-        precheck_filters.addWidget(QLabel("Country is determined from the exit IP after a successful check."))
+        precheck_filters.addWidget(QLabel("Input format"))
+        self.proxy_run_format_filter = QComboBox()
+        self.proxy_run_format_filter.addItems(["Any format", "URI", "user:pass@host:port", "host:port:user:pass"])
+        precheck_filters.addWidget(self.proxy_run_format_filter)
+        precheck_filters.addWidget(QLabel("Exit country"))
+        self.proxy_run_country_filter = QComboBox()
+        self.proxy_run_country_filter.setEditable(True)
+        self.proxy_run_country_filter.addItem("Any country")
+        self.proxy_run_country_filter.setToolTip("Country is confirmed from the proxy exit IP after a successful connection.")
+        precheck_filters.addWidget(self.proxy_run_country_filter)
         layout.addLayout(precheck_filters)
 
         controls = QHBoxLayout()
@@ -1468,6 +1489,7 @@ class MainWindow(QMainWindow):
             raw, self.proxy_concurrency.value(),
             protocol_filter=self.proxy_run_protocol_filter.currentText(),
             ip_version_filter=self.proxy_run_ip_version_filter.currentText(),
+            format_filter=self.proxy_run_format_filter.currentText(),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.cancelled.connect(self.show_proxy_cancelled)
@@ -1494,6 +1516,12 @@ class MainWindow(QMainWindow):
 
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
         self._proxy_results = results
+        if hasattr(self, "proxy_run_country_filter"):
+            selected_country = self.proxy_run_country_filter.currentText().strip()
+            if selected_country and selected_country != "Any country":
+                self.proxy_country_filter.setCurrentText(selected_country)
+        if hasattr(self, "proxy_run_format_filter"):
+            self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())
         try:
             saved_count = save_proxy_checks(results)
         except Exception as exc:
