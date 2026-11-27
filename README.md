@@ -50,7 +50,7 @@ To retrieve a build artifact, open the repository's **Actions** tab, select a su
 - Local preferences and history privacy controls, plus automated Windows portable ZIP and installer packaging.
 
 ### In progress / planned
-1. Evidence-led IP reputation intelligence. The design specification is in [docs/ip-reputation-intelligence-design.md](docs/ip-reputation-intelligence-design.md). Provider selection is gated on reviewing current API terms, attribution, authentication, and rate limits.
+1. Complete AbuseIPDB reputation integration: settings-based secure API-key entry, UI evidence panel, and provider-status handling. The read-only service adapter is implemented; see [docs/ip-reputation-intelligence-design.md](docs/ip-reputation-intelligence-design.md).
 2. Automated test and Windows packaging verification for the latest provider-comparison UI.
 3. Packaged-artifact runtime validation on Windows, code signing, and reproducible public releases.
 
