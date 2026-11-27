@@ -78,7 +78,7 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
         "is_tor": security.get("tor"),
         "is_relay": security.get("relay"),
         "is_hosting": security.get("hosting"),
-        "is_residential_proxy": security.get("proxy") if security.get("proxy") is not None else None,
+        "is_residential_proxy": None,
         "range": connection.get("range"),
         "source": "ipwho.is",
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
