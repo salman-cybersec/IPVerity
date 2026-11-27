@@ -1,0 +1,73 @@
+from unittest.mock import Mock
+
+import pytest
+
+from ipverity.services.abuseipdb import lookup_abuseipdb
+
+
+def test_abuseipdb_is_not_configured_without_key(monkeypatch):
+    monkeypatch.delenv("ABUSEIPDB_API_KEY", raising=False)
+    result = lookup_abuseipdb("8.8.8.8")
+    assert result["status"] == "not_configured"
+    assert result["provider"] == "AbuseIPDB"
+    assert result["evidence_count"] is None
+
+
+def test_abuseipdb_returns_provider_attributed_evidence(monkeypatch):
+    monkeypatch.delenv("ABUSEIPDB_API_KEY", raising=False)
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {
+        "ipAddress": "8.8.8.8",
+        "abuseConfidenceScore": 12,
+        "totalReports": 4,
+        "lastReportedAt": "2026-11-20T10:00:00+00:00",
+    }}
+    request = Mock(return_value=response)
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", request)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "available"
+    assert result["evidence_count"] == 4
+    assert result["abuse_confidence_score"] == 12
+    assert result["last_reported_at"] == "2026-11-20T10:00:00+00:00"
+    assert result["source_url"] == "https://docs.abuseipdb.com/"
+    assert request.call_args.kwargs["headers"]["Key"] == "test-secret"
+    assert "test-secret" not in repr(result)
+
+
+def test_abuseipdb_rate_limit_is_explicit(monkeypatch):
+    response = Mock(status_code=429)
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+    assert result["status"] == "rate_limited"
+    assert result["error_code"] == "rate_limit"
+
+
+def test_abuseipdb_rejects_non_global_ip_before_request(monkeypatch):
+    request = Mock()
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", request)
+    with pytest.raises(ValueError, match="globally routable"):
+        lookup_abuseipdb("127.0.0.1", api_key="test-secret")
+    request.assert_not_called()
+
+
+def test_abuseipdb_rejects_mismatched_ip(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {
+        "ipAddress": "1.1.1.1",
+        "abuseConfidenceScore": 0,
+        "totalReports": 0,
+    }}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+    assert result["status"] == "error"
+    assert result["error_code"] == "ip_mismatch"
+
+
+def test_abuseipdb_validates_max_age(monkeypatch):
+    request = Mock()
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", request)
+    with pytest.raises(ValueError, match="between 1 and 365"):
+        lookup_abuseipdb("8.8.8.8", api_key="test-secret", max_age_days=500)
+    request.assert_not_called()
