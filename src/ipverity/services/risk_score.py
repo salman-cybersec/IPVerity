@@ -30,10 +30,11 @@ ABUSE_CATEGORIES = {
 
 def _all_observed_flags(result: dict[str, Any]) -> dict[str, list[bool]]:
     observed: dict[str, list[bool]] = {key: [] for key in FLAG_WEIGHTS}
-    candidates = [result]
     providers = result.get("provider_results")
-    if isinstance(providers, dict):
-        candidates.extend(value for value in providers.values() if isinstance(value, dict))
+    if isinstance(providers, dict) and providers:
+        candidates = [value for value in providers.values() if isinstance(value, dict)]
+    else:
+        candidates = [result]
     for candidate in candidates:
         for key in FLAG_WEIGHTS:
             value = candidate.get(key)
