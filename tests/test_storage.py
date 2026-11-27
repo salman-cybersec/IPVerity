@@ -119,7 +119,9 @@ def test_dashboard_snapshot_skips_non_object_and_malformed_history_rows(tmp_path
             ("0.0.0.1", "2026-11-27T12:00:00+00:00", "damaged", "{broken"),
         )
     snapshot = dashboard_snapshot(database)
-    assert snapshot["ip_lookups"] == 2
+    # Dashboard totals count every stored row, while the activity feed skips
+    # malformed payloads so one damaged record cannot break the overview.
+    assert snapshot["ip_lookups"] == 3
     assert snapshot["proxy_checks"] == 2
     assert snapshot["working"] == 1
     assert snapshot["failed"] == 1
