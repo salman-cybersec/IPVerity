@@ -816,8 +816,7 @@ class MainWindow(QMainWindow):
             f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
-            details = "
-".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
+            details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
 
 
