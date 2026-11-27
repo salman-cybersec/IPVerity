@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
@@ -37,23 +37,72 @@ from ipverity.storage import clear_history, dashboard_snapshot, proxy_quality_an
 
 
 def _create_window_icon() -> QIcon:
-    """Draw the original IPVerity mark without an external asset dependency."""
-    pixmap = QPixmap(64, 64)
+    """Draw the IPVerity globe, location pin and shield-check brand mark."""
+    pixmap = QPixmap(128, 128)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#101827"))
-    painter.drawRoundedRect(2, 2, 60, 60, 14, 14)
-    painter.setBrush(QColor("#2878d0"))
-    painter.drawEllipse(10, 10, 44, 44)
-    painter.setBrush(QColor("#101827"))
-    painter.drawEllipse(16, 16, 32, 32)
-    painter.setPen(QPen(QColor("#70c7ff"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    painter.drawPolyline([QPoint(22, 33), QPoint(29, 40), QPoint(43, 24)])
+    painter.setBrush(QColor("#ffffff"))
+    painter.drawRoundedRect(2, 2, 124, 124, 28, 28)
+
+    globe = QPixmap(92, 92)
+    globe.fill(Qt.GlobalColor.transparent)
+    gp = QPainter(globe)
+    gp.setRenderHint(QPainter.RenderHint.Antialiasing)
+    gradient = QLinearGradient(8, 8, 84, 84)
+    gradient.setColorAt(0.0, QColor("#20d8f2"))
+    gradient.setColorAt(0.55, QColor("#0878ed"))
+    gradient.setColorAt(1.0, QColor("#092d9e"))
+    gp.setBrush(QBrush(gradient))
+    gp.setPen(QPen(QColor("#d8f6ff"), 1.5))
+    gp.drawEllipse(4, 4, 84, 84)
+    gp.setPen(Qt.PenStyle.NoPen)
+    gp.setBrush(QColor("#eaf8ff"))
+    for x, y, w, h in ((18, 24, 23, 14), (44, 17, 18, 13), (48, 43, 24, 18), (23, 55, 16, 19)):
+        gp.drawEllipse(x, y, w, h)
+    gp.end()
+    painter.drawPixmap(12, 23, globe)
+
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor("#00c9ed"), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawArc(7, 34, 114, 63, 15 * 16, 205 * 16)
+
+    pin_gradient = QLinearGradient(58, 10, 80, 48)
+    pin_gradient.setColorAt(0, QColor("#00d9ef"))
+    pin_gradient.setColorAt(1, QColor("#0754df"))
+    pin = QPainterPath()
+    pin.moveTo(78, 8)
+    pin.cubicTo(94, 8, 102, 20, 102, 33)
+    pin.cubicTo(102, 47, 78, 68, 78, 68)
+    pin.cubicTo(78, 68, 54, 47, 54, 33)
+    pin.cubicTo(54, 20, 62, 8, 78, 8)
+    painter.setPen(QPen(QColor("#ffffff"), 2))
+    painter.setBrush(QBrush(pin_gradient))
+    painter.drawPath(pin)
+    painter.setBrush(QColor("#ffffff"))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawEllipse(69, 24, 18, 18)
+
+    shield = QPainterPath()
+    shield.moveTo(76, 61)
+    shield.lineTo(116, 73)
+    shield.lineTo(112, 101)
+    shield.cubicTo(108, 113, 94, 120, 76, 126)
+    shield.cubicTo(58, 120, 44, 113, 40, 101)
+    shield.lineTo(36, 73)
+    shield.closeSubpath()
+    shield_gradient = QLinearGradient(40, 70, 112, 120)
+    shield_gradient.setColorAt(0, QColor("#087fe8"))
+    shield_gradient.setColorAt(1, QColor("#071d68"))
+    painter.setPen(QPen(QColor("#ffffff"), 4))
+    painter.setBrush(QBrush(shield_gradient))
+    painter.drawPath(shield)
+    painter.setPen(QPen(QColor("#ffffff"), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.drawLine(57, 91, 71, 104)
+    painter.drawLine(71, 104, 96, 79)
     painter.end()
     return QIcon(pixmap)
-
 
 def filter_lookup_history(
     rows: list[dict[str, Any]],
@@ -680,8 +729,8 @@ class MainWindow(QMainWindow):
         reputation_title.setObjectName("sectionTitle")
         layout.addWidget(reputation_title)
         reputation_note = QLabel(
-            "The key is stored in the operating system credential manager, not in preferences.json. "
-            "If secure storage is unavailable, set ABUSEIPDB_API_KEY in your environment."
+            "This key is only for AbuseIPDB abuse confidence, community report totals, last-reported time and available report evidence. "
+            "It is stored in the OS credential manager. ipwho.is and ipapi.co basic lookups do not need API keys."
         )
         reputation_note.setObjectName("muted")
         reputation_note.setWordWrap(True)
