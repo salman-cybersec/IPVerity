@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
-from ipverity.services.reporting import export_csv as write_proxy_csv, export_pdf as write_proxy_pdf
+from ipverity.services.reporting import (\n    export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,\n    export_ip_lookup_csv, export_ip_lookup_pdf,\n)
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
@@ -133,7 +133,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 680)
         self._thread: QThread | None = None
         self._worker: QObject | None = None
-        self._proxy_results: list[dict[str, Any]] = []
+        self._proxy_results: list[dict[str, Any]] = []\n        self._last_lookup_result: dict[str, Any] | None = None
         self.preferences = load_preferences()
         self._build_ui()
 
