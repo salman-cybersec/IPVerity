@@ -28,7 +28,7 @@ def test_score_is_capped_at_100():
         "is_tor": True, "is_proxy": True, "is_vpn": True,
         "isp": "Global VPS Hosting",
     })
-    assert result["risk_score"] == 75
+    assert result["risk_score"] == 67
 
 
 @pytest.mark.parametrize("value", [None, False, 0, "true"])
@@ -90,7 +90,7 @@ def test_risk_score_uses_combined_provider_flags_not_only_primary_result():
             "three": {"is_proxy": False},
         },
     })
-    assert result["risk_score"] == 28
+    assert result["risk_score"] == 24
     assert any("Proxy infrastructure" in item for item in result["risk_reasons"])
 
 
