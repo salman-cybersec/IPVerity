@@ -140,6 +140,7 @@ class LookupWorker(QObject):
 
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
+    connectivity_ready = Signal(list, list)
     failed = Signal(str)
     progress = Signal(int, int)
     cancelled = Signal()
@@ -190,7 +191,16 @@ class ProxyBatchWorker(QObject):
             if self.cancel_event.is_set():
                 self.cancelled.emit()
                 return
+            # Publish usable connectivity results immediately. Exit-IP intelligence
+            # enrichment continues in this worker thread without blocking the UI.
+            self.connectivity_ready.emit(results, parse_errors)
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
             enriched = enrich_proxy_results(results)
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
             self.finished.emit(enriched, parse_errors)
         except asyncio.CancelledError:
             self.cancelled.emit()
@@ -291,7 +301,7 @@ class MainWindow(QMainWindow):
         header.addWidget(QLabel("Theme"))
         self.theme_selector = QComboBox()
         self.theme_selector.addItems(["Light", "Dark"])
-        self.theme_selector.setCurrentText("Light")
+        self.theme_selector.setCurrentText(self.preferences.get("theme", "Light"))
         self.theme_selector.currentTextChanged.connect(self.apply_theme)
         header.addWidget(self.theme_selector)
         tagline = QLabel("CHECK. ANALYZE. TRUST.")
@@ -317,7 +327,7 @@ class MainWindow(QMainWindow):
         support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
         support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
 
-        self.apply_theme("Light")
+        self.apply_theme(self.preferences.get("theme", "Light"))
         self.statusBar().showMessage("Local history enabled")
         self.refresh_proxy_analytics()
 
@@ -386,6 +396,12 @@ class MainWindow(QMainWindow):
             """
         self.setStyleSheet(stylesheet)
         self._active_theme = mode
+        self.preferences["theme"] = mode
+        try:
+            save_preferences(self.preferences)
+        except OSError:
+            # Theme still applies for this session if local storage is unavailable.
+            pass
 
     def _build_dashboard_tab(self) -> QWidget:
         tab = QWidget()
@@ -804,8 +820,10 @@ class MainWindow(QMainWindow):
 
     def save_app_preferences(self) -> None:
         self.preferences = {
+            **self.preferences,
             "lookup_timeout": self.lookup_timeout_setting.value(),
             "proxy_concurrency": self.concurrency_setting.value(),
+            "theme": self.theme_selector.currentText(),
         }
         try:
             save_preferences(self.preferences)
@@ -1389,6 +1407,7 @@ class MainWindow(QMainWindow):
             format_filter=self.proxy_run_format_filter.currentText(),
         )
         worker.progress.connect(self.update_proxy_progress)
+        worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled.connect(self.show_proxy_cancelled)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
 
@@ -1397,6 +1416,25 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setValue(percent)
         self.proxy_progress.setFormat(f"{completed} / {total} checked ({percent}%)")
         self.proxy_status.setText(f"Checking authorized proxies… {completed} of {total} complete")
+
+    def show_proxy_connectivity_results(
+        self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]],
+    ) -> None:
+        """Render connectivity outcomes while exit-IP enrichment continues."""
+        self._proxy_results = results
+        working = sum(item.get("status") == "working" for item in results)
+        self.apply_proxy_filters()
+        self.proxy_export_button.setEnabled(bool(results))
+        self.proxy_pdf_button.setEnabled(bool(results))
+        self.proxy_progress.setValue(100)
+        self.proxy_progress.setFormat(
+            f"Connectivity complete — enriching {working} working exit IPs…"
+        )
+        self.proxy_status.setText(
+            f"Connectivity stage complete: {len(results)} proxies | "
+            f"{working} working | {len(results) - working} failed. "
+            "Country, ASN and network intelligence is loading in the background."
+        )
 
     def cancel_proxy_check(self) -> None:
         worker = self._worker
