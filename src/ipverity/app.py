@@ -699,6 +699,18 @@ class MainWindow(QMainWindow):
         key_row.addWidget(remove_key)
         layout.addLayout(key_row)
 
+        help_title = QLabel("Help & Support")
+        help_title.setObjectName("sectionTitle")
+        layout.addWidget(help_title)
+        support_email = QLabel('Support email: <a href="mailto:cypherxsamii@gmail.com">cypherxsamii@gmail.com</a>')
+        support_email.setOpenExternalLinks(True)
+        support_email.setObjectName("muted")
+        layout.addWidget(support_email)
+        api_guide = QLabel("API key purpose: AbuseIPDB checks public-IP abuse confidence, total community reports, last-reported time and available report evidence. It does not provide a reporter identity. ipwho.is and ipapi.co provide basic geolocation, ASN and network lookup without a key. API availability and rate limits depend on each provider's plan.")
+        api_guide.setWordWrap(True)
+        api_guide.setObjectName("muted")
+        layout.addWidget(api_guide)
+
         self.settings_status = QLabel("Settings are local to this device.")
         self.settings_status.setObjectName("muted")
         layout.addWidget(self.settings_status)
@@ -778,9 +790,11 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.status)
         self.result_panel = QFrame()
         self.result_panel.setObjectName("panel")
-        self.result_layout = QFormLayout(self.result_panel)
+        self.result_layout = QVBoxLayout(self.result_panel)
         self.result_layout.setContentsMargins(20, 18, 20, 18)
-        self.result_layout.addRow(QLabel("Result"), QLabel("No lookup performed yet."))
+        empty = QLabel("No lookup performed yet. Detailed IP intelligence will appear here.")
+        empty.setObjectName("muted")
+        self.result_layout.addWidget(empty)
         layout.addWidget(self.result_panel)
         comparison_title = QLabel("Provider comparison")
         comparison_title.setObjectName("sectionTitle")
@@ -810,6 +824,17 @@ class MainWindow(QMainWindow):
         self.reputation_note.setObjectName("muted")
         self.reputation_note.setWordWrap(True)
         layout.addWidget(self.reputation_note)
+        self.abuse_reports_title = QLabel("Abuse report evidence")
+        self.abuse_reports_title.setObjectName("sectionTitle")
+        layout.addWidget(self.abuse_reports_title)
+        self.abuse_reports_table = QTableWidget(0, 5)
+        self.abuse_reports_table.setHorizontalHeaderLabels(["Reported at", "Categories", "Reporter ID", "Reporter country", "Comment"])
+        self.abuse_reports_table.setAlternatingRowColors(True)
+        self.abuse_reports_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.abuse_reports_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.abuse_reports_table.horizontalHeader().setStretchLastSection(True)
+        self.abuse_reports_table.setMinimumHeight(160)
+        layout.addWidget(self.abuse_reports_table)
         layout.addStretch()
         return overview
 
@@ -902,6 +927,30 @@ class MainWindow(QMainWindow):
         self.proxy_input.setMinimumHeight(130)
         layout.addWidget(self.proxy_input)
 
+        auth_group = QGroupBox("Authenticated proxy entry")
+        auth_form = QFormLayout(auth_group)
+        self.proxy_host_input = QLineEdit()
+        self.proxy_host_input.setPlaceholderText("Proxy server IP address")
+        self.proxy_port_input = QSpinBox()
+        self.proxy_port_input.setRange(1, 65535)
+        self.proxy_port_input.setValue(8080)
+        self.proxy_username_input = QLineEdit()
+        self.proxy_username_input.setPlaceholderText("Provider username")
+        self.proxy_password_input = QLineEdit()
+        self.proxy_password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.proxy_password_input.setPlaceholderText("Provider password")
+        self.proxy_entry_protocol = QComboBox()
+        self.proxy_entry_protocol.addItems(["HTTP", "HTTPS", "SOCKS5", "SOCKS4"])
+        auth_form.addRow("Host / IP", self.proxy_host_input)
+        auth_form.addRow("Port", self.proxy_port_input)
+        auth_form.addRow("Username", self.proxy_username_input)
+        auth_form.addRow("Password", self.proxy_password_input)
+        auth_form.addRow("Required proxy type", self.proxy_entry_protocol)
+        add_auth_button = QPushButton("Add authenticated proxy")
+        add_auth_button.clicked.connect(self.add_authenticated_proxy)
+        auth_form.addRow(add_auth_button)
+        layout.addWidget(auth_group)
+
         controls.addWidget(QLabel("Concurrency"))
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 100)
@@ -947,6 +996,18 @@ class MainWindow(QMainWindow):
         self.proxy_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
         self.proxy_protocol_filter.currentIndexChanged.connect(self.apply_proxy_filters)
         filter_row.addWidget(self.proxy_protocol_filter)
+        self.proxy_ip_version_filter = QComboBox()
+        self.proxy_ip_version_filter.addItems(["Any IP version", "IPv4", "IPv6"])
+        self.proxy_ip_version_filter.currentIndexChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_ip_version_filter)
+        self.proxy_country_filter = QComboBox()
+        self.proxy_country_filter.addItem("Any country")
+        self.proxy_country_filter.currentIndexChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_country_filter)
+        self.proxy_format_filter = QComboBox()
+        self.proxy_format_filter.addItems(["Any format", "URI", "user:pass@host:port", "host:port:user:pass"])
+        self.proxy_format_filter.currentIndexChanged.connect(self.apply_proxy_filters)
+        filter_row.addWidget(self.proxy_format_filter)
         filter_row.addWidget(QLabel("Max risk"))
         self.proxy_risk_filter = QSpinBox()
         self.proxy_risk_filter.setRange(0, 100)
@@ -1195,6 +1256,22 @@ class MainWindow(QMainWindow):
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "History export failed", str(exc))
 
+    def add_authenticated_proxy(self) -> None:
+        host = self.proxy_host_input.text().strip()
+        username = self.proxy_username_input.text()
+        password = self.proxy_password_input.text()
+        if not host or not username or not password:
+            QMessageBox.warning(self, "Missing proxy details", "Host, username and password are required. Port and protocol are selected above.")
+            return
+        from urllib.parse import quote
+        scheme = self.proxy_entry_protocol.currentText().lower()
+        host_value = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        entry = f"{scheme}://{quote(username, safe='')}:{quote(password, safe='')}@{host_value}:{self.proxy_port_input.value()}"
+        existing = self.proxy_input.toPlainText().rstrip()
+        self.proxy_input.setPlainText((existing + "\n" if existing else "") + entry)
+        self.proxy_password_input.clear()
+        self.proxy_status.setText("Authenticated proxy added. Credentials will remain masked in results and exports.")
+
     def start_proxy_check(self) -> None:
         raw = self.proxy_input.toPlainText()
         if not raw.strip():
@@ -1291,12 +1368,29 @@ class MainWindow(QMainWindow):
         query = self.proxy_search.text().strip().casefold()
         status_filter = self.proxy_status_filter.currentText().casefold()
         protocol_filter = self.proxy_protocol_filter.currentText().casefold()
+        ip_version_filter = self.proxy_ip_version_filter.currentText() if hasattr(self, "proxy_ip_version_filter") else "Any IP version"
+        country_filter = self.proxy_country_filter.currentText() if hasattr(self, "proxy_country_filter") else "Any country"
+        format_filter = self.proxy_format_filter.currentText() if hasattr(self, "proxy_format_filter") else "Any format"
         max_risk = self.proxy_risk_filter.value()
         filtered = []
         for result in self._proxy_results:
             if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
                 continue
-            if protocol_filter != "all protocols" and str(result.get("protocol", "")).casefold() != protocol_filter:
+            if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
+                continue
+            exit_ip = str(result.get("exit_ip") or "")
+            if ip_version_filter == "IPv4" and (not exit_ip or ":" in exit_ip):
+                continue
+            if ip_version_filter == "IPv6" and ":" not in exit_ip:
+                continue
+            if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
+                continue
+            proxy_value = str(result.get("proxy") or "")
+            if format_filter == "URI" and "://" not in proxy_value:
+                continue
+            if format_filter == "user:pass@host:port" and "@" not in proxy_value:
+                continue
+            if format_filter == "host:port:user:pass" and "@" in proxy_value:
                 continue
             risk = result.get("risk_score")
             if risk is not None:
@@ -1326,11 +1420,23 @@ class MainWindow(QMainWindow):
                     QTableWidgetItem(str(value) if value is not None else "—"),
                 )
         self.proxy_table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
+        if hasattr(self, "proxy_country_filter"):
+            selected_country = self.proxy_country_filter.currentText()
+            countries = sorted({str(item.get("country")) for item in self._proxy_results if item.get("country")})
+            self.proxy_country_filter.blockSignals(True)
+            self.proxy_country_filter.clear()
+            self.proxy_country_filter.addItem("Any country")
+            self.proxy_country_filter.addItems(countries)
+            self.proxy_country_filter.setCurrentIndex(max(0, self.proxy_country_filter.findText(selected_country)))
+            self.proxy_country_filter.blockSignals(False)
 
     def reset_proxy_filters(self) -> None:
         self.proxy_search.clear()
         self.proxy_status_filter.setCurrentIndex(0)
         self.proxy_protocol_filter.setCurrentIndex(0)
+        self.proxy_ip_version_filter.setCurrentIndex(0)
+        self.proxy_country_filter.setCurrentIndex(0)
+        self.proxy_format_filter.setCurrentIndex(0)
         self.proxy_risk_filter.setValue(100)
 
 
