@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+from concurrent.futures import ThreadPoolExecutor
 import sys
 import threading
 from pathlib import Path
@@ -144,30 +145,37 @@ class LookupWorker(QObject):
 
     def run(self) -> None:
         try:
-            result = lookup_ip_multi_source(self.address, timeout=self.timeout)
-            try:
-                result["reputation"] = lookup_abuseipdb(
-                    self.address, api_key=self.api_key, timeout=self.timeout,
+            # Run geolocation/network providers and abuse reputation in parallel
+            # so an optional AbuseIPDB timeout does not delay the core IP report.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                intelligence_future = pool.submit(
+                    lookup_ip_multi_source, self.address, timeout=self.timeout,
                 )
-            except Exception:
-                # Reputation is an optional enrichment; never discard a successful
-                # primary IP lookup because an optional provider adapter failed.
-                result["reputation"] = {
-                    "provider": "AbuseIPDB",
-                    "status": "unavailable",
-                    "queried_at": None,
-                    "source_url": "https://docs.abuseipdb.com/",
-                    "attribution": "AbuseIPDB",
-                    "ip": self.address,
-                    "evidence_count": None,
-                    "abuse_confidence_score": None,
-                    "last_reported_at": None,
-                    "categories": [],
-                    "error_code": "lookup_failed",
-                }
+                reputation_future = pool.submit(
+                    lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
+                )
+                result = intelligence_future.result()
+                try:
+                    result["reputation"] = reputation_future.result()
+                except Exception:
+                    result["reputation"] = {
+                        "provider": "AbuseIPDB",
+                        "status": "unavailable" if self.api_key else "not_configured",
+                        "queried_at": None,
+                        "source_url": "https://docs.abuseipdb.com/",
+                        "attribution": "AbuseIPDB",
+                        "ip": self.address,
+                        "evidence_count": None,
+                        "abuse_confidence_score": None,
+                        "last_reported_at": None,
+                        "categories": [],
+                        "reports": [],
+                        "error_code": "lookup_failed",
+                    }
             self.finished.emit(result)
         except (ValueError, IPLookupError) as exc:
             self.failed.emit(str(exc))
+
 
 
 class ProxyBatchWorker(QObject):
