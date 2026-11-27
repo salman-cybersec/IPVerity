@@ -1,13 +1,18 @@
 """Generate a PNG and Windows ICO using the same Qt brand artwork as the app."""
 from __future__ import annotations
 
+import os
 import struct
 from pathlib import Path
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 
 def main() -> None:
+    from PySide6.QtGui import QGuiApplication
     from ipverity.app import _create_window_icon
 
+    application = QGuiApplication([])
     root = Path(__file__).resolve().parents[1]
     destination = root / "packaging"
     destination.mkdir(parents=True, exist_ok=True)
