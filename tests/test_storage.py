@@ -125,3 +125,55 @@ def test_dashboard_snapshot_skips_non_object_and_malformed_history_rows(tmp_path
     assert snapshot["failed"] == 1
     assert len(snapshot["recent_activity"]) == 2
     assert {item["type"] for item in snapshot["recent_activity"]} == {"IP lookup", "Proxy check"}
+
+ 
+def test_dashboard_snapshot_filters_metrics_and_activity_by_selected_period(tmp_path):
+    from datetime import datetime, timezone
+
+    from ipverity.storage import dashboard_snapshot, initialize_database
+
+    database = tmp_path / "dashboard-periods.sqlite3"
+    initialize_database(database)
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)",
+            [
+                ("8.8.8.8", "2026-11-25T10:00:00+00:00", "recent", json.dumps({
+                    "ip": "8.8.8.8", "checked_at": "2026-11-25T10:00:00+00:00", "source": "recent",
+                })),
+                ("1.1.1.1", "2026-11-10T10:00:00+00:00", "older", json.dumps({
+                    "ip": "1.1.1.1", "checked_at": "2026-11-10T10:00:00+00:00", "source": "older",
+                })),
+            ],
+        )
+        connection.executemany(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            [
+                ("2026-11-25T11:00:00+00:00", "recent-proxy", "working", json.dumps({
+                    "proxy": "recent-proxy", "status": "working", "risk_level": "low",
+                })),
+                ("2026-11-10T11:00:00+00:00", "older-proxy", "failed", json.dumps({
+                    "proxy": "older-proxy", "status": "failed", "risk_level": "high",
+                })),
+            ],
+        )
+
+    fixed_now = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
+    weekly = dashboard_snapshot(database, period="7d", now=fixed_now)
+    monthly = dashboard_snapshot(database, period="30d", now=fixed_now)
+    all_time = dashboard_snapshot(database, period="all", now=fixed_now)
+
+    assert (weekly["ip_lookups"], weekly["proxy_checks"], weekly["working"], weekly["failed"]) == (1, 1, 1, 0)
+    assert weekly["risk"] == {"low": 1, "medium": 0, "high": 0, "unknown": 0}
+    assert len(weekly["recent_activity"]) == 2
+    assert (monthly["ip_lookups"], monthly["proxy_checks"]) == (2, 2)
+    assert (all_time["ip_lookups"], all_time["proxy_checks"], all_time["failed"]) == (2, 2, 1)
+
+
+def test_dashboard_snapshot_rejects_unknown_period(tmp_path):
+    import pytest
+
+    from ipverity.storage import dashboard_snapshot
+
+    with pytest.raises(ValueError, match="period must be"):
+        dashboard_snapshot(tmp_path / "dashboard-invalid-period.sqlite3", period="90d")
