@@ -1172,10 +1172,9 @@ class MainWindow(QMainWindow):
         risk_values = {
             "IP address": result.get("ip"),
             "IP version": result.get("version"),
-            "IP quality score": result.get("risk_score"),
+            "IP risk score (0 low – 100 high)": result.get("risk_score"),
             "Risk level": result.get("risk_level"),
-            "Provider sources": result.get("source"),
-            "Provider count": result.get("provider_count"),
+            
             "Checked at (UTC)": result.get("checked_at"),
         }
         self._add_result_section("IP QUALITY OVERVIEW", risk_values)
@@ -1221,22 +1220,17 @@ class MainWindow(QMainWindow):
         })
 
         self._add_result_section("IPVERITY FINAL RISK ASSESSMENT", {
-            "IPVerity risk score (0-100)": result.get("risk_score"),
+            "IPVerity risk score (0 low – 100 high)": result.get("risk_score"),
             "Risk classification": result.get("risk_level"),
             "Assessment summary": result.get("risk_summary"),
-            "Score contributors": " | ".join(result.get("risk_reasons") or []),
-            "Evidence quality / dispute notes": " | ".join(result.get("risk_evidence_notes") or []),
-            "Scoring method": result.get("risk_method"),
+            "Assessment findings": " ".join(result.get("risk_reasons") or []),
+            "Evidence limitations": " ".join(result.get("risk_evidence_notes") or []),
+            "Assessment method": result.get("risk_method"),
             "Important limitation": result.get("risk_disclaimer"),
         })
 
 
-        self._add_result_section("SOURCE VERIFICATION SUMMARY", {
-            "Source findings": " | ".join(result.get("source_findings") or []),
-            "Verification coverage": result.get("verification_coverage"),
-            "Source disagreements": result.get("source_differences"),
-            "Unavailable sources": result.get("provider_errors"),
-        })
+
 
     def export_ip_lookup_csv_report(self) -> None:
         if not self._last_lookup_result:
