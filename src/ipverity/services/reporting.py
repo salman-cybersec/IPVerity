@@ -495,13 +495,27 @@ def export_proxy_quality_analytics_pdf(
     network_rows = [[
         str(row.get("country") or "Unknown"), str(row.get("asn") or "Unknown"),
         str(row.get("network") or "Unknown"), str(row.get("total", 0)),
-        str(row.get("working", 0)), f"{float(row.get('working_percent', 0) or 0):.1f}%",
+        str(row.get("working", 0)), str(row.get("failed", 0)),
+        f"{float(row.get('working_percent', 0) or 0):.1f}%",
+        f"{float(row.get('failed_percent', 0) or 0):.1f}%",
+        "Small sample (<5)" if int(row.get("total", 0) or 0) < 5 else "5+ checks",
         str(row.get("risk_high", 0)),
     ] for row in networks[:100]]
     if network_rows:
+        qualified = [row for row in networks if int(row.get("total", 0) or 0) >= 5]
+        if qualified:
+            best = max(qualified, key=lambda row: (
+                float(row.get("working_percent", 0) or 0), int(row.get("total", 0) or 0)
+            ))
+            story.append(Paragraph(
+                f"Best observed group (5+ checks): {escape(str(best.get('network') or 'Unknown'))} / "
+                f"{escape(str(best.get('asn') or 'Unknown'))} / {escape(str(best.get('country') or 'Unknown'))} — "
+                f"{float(best.get('working_percent', 0) or 0):.1f}% working across {int(best.get('total', 0) or 0)} checks.",
+                styles["AnalyticsSmall"],
+            ))
         add_table("Exit IP country, ASN &amp; network summary",
-                  ["Country", "ASN", "Network / ISP", "Total", "Working", "Working %", "High risk"],
-                  network_rows, [24 * mm, 28 * mm, 70 * mm, 18 * mm, 20 * mm, 24 * mm, 22 * mm])
+                  ["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "Working %", "Failed %", "Sample note", "High risk"],
+                  network_rows, [20 * mm, 23 * mm, 55 * mm, 13 * mm, 15 * mm, 13 * mm, 19 * mm, 19 * mm, 34 * mm, 18 * mm])
     if not daily_rows and not network_rows:
         story.append(Paragraph("No proxy analytics are available for this period.", styles["Normal"]))
     story.append(Spacer(1, 2 * mm))
