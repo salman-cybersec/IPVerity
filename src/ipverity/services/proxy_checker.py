@@ -43,7 +43,7 @@ def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
 async def check_proxy(
     endpoint: ProxyEndpoint,
     *,
-    timeout: float = 4.5,
+    timeout: float = 2.5,
 ) -> dict[str, Any]:
     """Check one proxy against the configured HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
@@ -54,11 +54,12 @@ async def check_proxy(
     try:
         async with httpx.AsyncClient(
             proxy=_proxy_url(endpoint),
-            timeout=httpx.Timeout(timeout),
+            timeout=httpx.Timeout(timeout, connect=min(timeout, 1.5), pool=1.0),
             follow_redirects=False,
             headers={"User-Agent": "IPVerity/0.1.0"},
         ) as client:
-            response = await client.get(DEFAULT_TEST_URL)
+            async with asyncio.timeout(timeout + 0.5):
+                response = await client.get(DEFAULT_TEST_URL)
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         if response.status_code == 407:
             result["error_code"] = "authentication_required"
@@ -77,7 +78,7 @@ async def check_proxy(
         result["status"] = "working"
         result["exit_ip"] = str(exit_ip)
         return result
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, TimeoutError):
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         result["error_code"] = "timeout"
     except httpx.ProxyError:
@@ -97,8 +98,8 @@ async def check_proxy(
 async def check_proxy_batch(
     endpoints: list[ProxyEndpoint],
     *,
-    concurrency: int = 20,
-    timeout: float = 4.5,
+    concurrency: int = 100,
+    timeout: float = 2.5,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
