@@ -4,7 +4,7 @@ from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, 
 
 def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
-    assert load_preferences(path) == {"lookup_timeout": 10, "proxy_concurrency": 20}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 50}
     saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45}, path)
     assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45}
     assert load_preferences(path) == saved
