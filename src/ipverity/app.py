@@ -19,7 +19,10 @@ from PySide6.QtWidgets import (
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
-from ipverity.services.reporting import (\n    export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,\n    export_ip_lookup_csv, export_ip_lookup_pdf,\n)
+from ipverity.services.reporting import (
+    export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,
+    export_ip_lookup_csv, export_ip_lookup_pdf,
+)
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import parse_proxy_batch
@@ -133,7 +136,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 680)
         self._thread: QThread | None = None
         self._worker: QObject | None = None
-        self._proxy_results: list[dict[str, Any]] = []\n        self._last_lookup_result: dict[str, Any] | None = None
+        self._proxy_results: list[dict[str, Any]] = []
+        self._last_lookup_result: dict[str, Any] | None = None
         self.preferences = load_preferences()
         self._build_ui()
 
@@ -433,6 +437,17 @@ class MainWindow(QMainWindow):
         self.status = QLabel("Ready — enter an IP address to begin.")
         self.status.setObjectName("muted")
         layout.addWidget(self.status)
+        report_actions = QHBoxLayout()
+        self.lookup_csv_button = QPushButton("Export lookup CSV")
+        self.lookup_csv_button.setEnabled(False)
+        self.lookup_csv_button.clicked.connect(self.export_ip_lookup_csv_report)
+        report_actions.addWidget(self.lookup_csv_button)
+        self.lookup_pdf_button = QPushButton("Export lookup PDF")
+        self.lookup_pdf_button.setEnabled(False)
+        self.lookup_pdf_button.clicked.connect(self.export_ip_lookup_pdf_report)
+        report_actions.addWidget(self.lookup_pdf_button)
+        report_actions.addStretch()
+        layout.addLayout(report_actions)
         self.result_panel = QFrame()
         self.result_panel.setObjectName("panel")
         self.result_layout = QFormLayout(self.result_panel)
@@ -513,9 +528,12 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         self.proxy_input = QTextEdit()
         self.proxy_input.setPlaceholderText(
-            "192.0.2.10:8080\n"
-            "alice:password@192.0.2.11:1080\n"
-            "socks5://192.0.2.12:1080\n"
+            "192.0.2.10:8080
+"
+            "alice:password@192.0.2.11:1080
+"
+            "socks5://192.0.2.12:1080
+"
             "# Lines beginning with # are ignored"
         )
         self.proxy_input.setMinimumHeight(130)
@@ -635,6 +653,9 @@ class MainWindow(QMainWindow):
 
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result))
+        self._last_lookup_result = dict(result)
+        self.lookup_csv_button.setEnabled(True)
+        self.lookup_pdf_button.setEnabled(True)
         save_lookup(result)
         while self.result_layout.rowCount():
             self.result_layout.removeRow(0)
@@ -680,6 +701,39 @@ class MainWindow(QMainWindow):
         self.refresh_history()
         self.refresh_dashboard()
 
+
+    def export_ip_lookup_csv_report(self) -> None:
+        if not self._last_lookup_result:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export IP lookup report", "ipverity-ip-report.csv", "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        try:
+            export_ip_lookup_csv(self._last_lookup_result, path)
+            self.status.setText("IP lookup CSV report exported.")
+        except OSError as exc:
+            QMessageBox.critical(self, "CSV export failed", str(exc))
+
+    def export_ip_lookup_pdf_report(self) -> None:
+        if not self._last_lookup_result:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export IP lookup report", "ipverity-ip-report.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            export_ip_lookup_pdf(self._last_lookup_result, path)
+            self.status.setText("IP lookup PDF report exported.")
+        except (OSError, ImportError) as exc:
+            QMessageBox.critical(self, "PDF export failed", str(exc))
+
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
         self.lookup_button.setEnabled(True)
@@ -688,7 +742,8 @@ class MainWindow(QMainWindow):
         try:
             rows = recent_lookups(10)
             self.history_label.setText(
-                "\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
+                "
+".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
                 or "No saved lookups yet."
             )
             proxy_rows = recent_proxy_checks(100)
@@ -765,7 +820,8 @@ class MainWindow(QMainWindow):
             f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
-            details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
+            details = "
+".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
 
 
