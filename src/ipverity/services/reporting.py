@@ -349,6 +349,7 @@ def export_proxy_quality_analytics_pdf(
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
     from reportlab.graphics.shapes import Drawing, String, Line, Rect
+    from reportlab.pdfgen.canvas import Canvas
     from xml.sax.saxutils import escape
 
     if not isinstance(report, dict):
@@ -368,11 +369,13 @@ def export_proxy_quality_analytics_pdf(
     styles.add(ParagraphStyle(name="AnalyticsSubtitle", parent=styles["Normal"], alignment=TA_CENTER,
                               textColor=colors.HexColor("#53657d"), fontSize=9, spaceAfter=7))
     styles.add(ParagraphStyle(name="AnalyticsSmall", parent=styles["Normal"], fontSize=7, leading=9))
+    observed_dates = sorted({str(row.get("date")) for row in daily if row.get("date")})
+    date_range = (f"{observed_dates[0]} to {observed_dates[-1]}" if observed_dates else "Unavailable")
     story = [
         Paragraph("IPVerity", styles["Title"]),
         Paragraph("IP INTELLIGENCE &amp; QUALITY ANALYSIS", styles["AnalyticsSubtitle"]),
         Paragraph("Proxy Quality &amp; Exit-IP Analytics", styles["Heading2"]),
-        Paragraph(f"Period: {escape(str(period))}  |  Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", styles["Normal"]),
+        Paragraph(f"Period: {escape(str(period))}  |  Data dates: {escape(date_range)}  |  Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", styles["Normal"]),
         Spacer(1, 4 * mm),
     ]
     summary_fields = [
@@ -423,6 +426,33 @@ def export_proxy_quality_analytics_pdf(
                 chart.add(String(x - 8, 1, label, fontSize=6, fillColor=colors.HexColor("#53657d")))
             previous = (x, y)
         story.extend([chart, Spacer(1, 3 * mm)])
+
+    risk_bands = [
+        ("Clear", "risk_clear", "#2e8b57"),
+        ("Low", "risk_low", "#6da56d"),
+        ("Elevated", "risk_elevated", "#e0a12b"),
+        ("High", "risk_high", "#c94c4c"),
+        ("Unrated", "risk_unrated", "#8794a5"),
+    ]
+    if any(totals.get(key) for _, key, _ in risk_bands):
+        story.append(Paragraph("Exit-IP risk distribution", styles["Heading2"]))
+        risk_chart = Drawing(245 * mm, 38 * mm)
+        max_count = max(1, *(int(totals.get(key, 0) or 0) for _, key, _ in risk_bands))
+        bar_width = 27 * mm
+        gap = 18 * mm
+        for index, (label, key, color_hex) in enumerate(risk_bands):
+            count = max(0, int(totals.get(key, 0) or 0))
+            x = 12 + index * (bar_width + gap)
+            bar_height = 20 * mm * count / max_count
+            risk_chart.add(Rect(x, 8, bar_width, bar_height,
+                               fillColor=colors.HexColor(color_hex),
+                               strokeColor=colors.HexColor(color_hex)))
+            risk_chart.add(String(x, 2, label, fontSize=7, fillColor=colors.HexColor("#53657d")))
+            risk_chart.add(String(x, 10 + bar_height, str(count), fontSize=8,
+                                  fillColor=colors.HexColor("#203653")))
+        story.extend([risk_chart, Paragraph(
+            "Distribution counts represent enriched exit-IP risk signals; Unrated means no usable risk classification was available.",
+            styles["AnalyticsSmall"]), Spacer(1, 3 * mm)])
 
     def add_table(title: str, headers: list[str], rows: list[list[str]], widths: list[float]) -> None:
         story.append(Paragraph(escape(title), styles["Heading2"]))
@@ -475,5 +505,11 @@ def export_proxy_quality_analytics_pdf(
         "Country, ASN and network values refer to enriched exit IPs, not necessarily the proxy source location.",
         styles["AnalyticsSmall"],
     ))
-    document.build(story)
+    class UncompressedCanvas(Canvas):
+        """Keep report text extractable for accessibility and automated verification."""
+        def __init__(self, *args, **kwargs):
+            kwargs["pageCompression"] = 0
+            super().__init__(*args, **kwargs)
+
+    document.build(story, canvasmaker=UncompressedCanvas)
     return len(daily) + len(networks)
