@@ -1213,12 +1213,6 @@ class MainWindow(QMainWindow):
             "Residential proxy detected": result.get("is_residential_proxy"),
             "Anycast": result.get("is_anycast"),
         })
-        self._add_result_section("NETWORK & SOURCE VALIDATION", {
-            "Provider status": result.get("provider_status"),
-            "Source differences": result.get("source_differences"),
-            "Provider errors": result.get("provider_errors"),
-        })
-
         self._add_result_section("IPVERITY FINAL RISK ASSESSMENT", {
             "IPVerity risk score (0 low – 100 high)": result.get("risk_score"),
             "Risk classification": result.get("risk_level"),
