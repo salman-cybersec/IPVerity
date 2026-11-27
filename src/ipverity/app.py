@@ -1197,7 +1197,7 @@ class MainWindow(QMainWindow):
         self.result_layout.addWidget(group)
 
     def show_result(self, result: dict[str, Any]) -> None:
-        result.update(calculate_risk(result))
+        result.update(calculate_risk(result, result.get("reputation")))
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
@@ -1257,6 +1257,16 @@ class MainWindow(QMainWindow):
             "Provider status": result.get("provider_status"),
             "Source differences": result.get("source_differences"),
             "Provider errors": result.get("provider_errors"),
+        })
+
+        self._add_result_section("IPVERITY FINAL RISK ASSESSMENT", {
+            "IPVerity risk score (0-100)": result.get("risk_score"),
+            "Risk classification": result.get("risk_level"),
+            "Assessment summary": result.get("risk_summary"),
+            "Score contributors": " | ".join(result.get("risk_reasons") or []),
+            "Evidence quality / dispute notes": " | ".join(result.get("risk_evidence_notes") or []),
+            "Scoring method": result.get("risk_method"),
+            "Important limitation": result.get("risk_disclaimer"),
         })
 
         provider_data = result.get("provider_results", {})
