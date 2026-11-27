@@ -55,8 +55,8 @@ def test_home_and_proxy_analytics_are_separate_workspaces():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'tabs.addTab(self._build_lookup_tab(), "Home")' in source
     assert 'tabs.addTab(self._build_history_tab(), "Previous Lookups")' in source
-    assert 'tabs.addTab(self._build_proxy_quality_tab(), "Daily Proxy Quality")' in source
-    assert 'tabs.addTab(self._build_network_analysis_tab(), "Country / ASN / Network")' in source
+    assert 'tabs.addTab(self._build_proxy_quality_tab(), "Daily Proxy Connectivity & Exit-IP Risk")' in source
+    assert 'tabs.addTab(self._build_network_analysis_tab(), "Exit IP Country / ASN / Network")' in source
     assert 'tabs.addTab(self._build_reports_tab(), "Reports")' in source
     assert 'tabs.addTab(self._build_dashboard_tab(), "Dashboard")' not in source
     assert 'tabs.addTab(self._build_lookup_tab(), "IP Lookup")' not in source
