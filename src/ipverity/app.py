@@ -22,6 +22,7 @@ from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.reporting import (
     export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,
     export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv,
+    export_proxy_quality_analytics_csv,
 )
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
@@ -422,6 +423,9 @@ class MainWindow(QMainWindow):
         refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh_proxy_analytics)
         controls.addWidget(refresh)
+        export_button = QPushButton("Export analytics CSV")
+        export_button.clicked.connect(self.export_proxy_quality_analytics)
+        controls.addWidget(export_button)
         layout.addLayout(controls)
         self.quality_summary = QLabel("No proxy checks recorded yet.")
         self.quality_summary.setObjectName("sectionTitle")
@@ -510,6 +514,7 @@ class MainWindow(QMainWindow):
             q_period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
             n_period = self.network_period.currentData() if hasattr(self, "network_period") else q_period
             quality = proxy_quality_analytics(period=q_period)
+            self._proxy_quality_report = quality
             totals = quality["totals"]
             self.quality_summary.setText(
                 f"{totals['total']:,} valid saved checks | {totals['working']:,} working ({totals['working_percent']:.1f}%) | No flags: {totals['risk_clear']:,} | Low: {totals['risk_low']:,} | Elevated: {totals['risk_elevated']:,} | High: {totals['risk_high']:,} | Unrated: {totals['risk_unrated']:,}"
@@ -540,6 +545,25 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             if hasattr(self, "quality_summary"):
                 self.quality_summary.setText(f"Proxy analytics unavailable: {exc}")
+    def export_proxy_quality_analytics(self) -> None:
+        """Export the selected daily and country/ASN/network analytics without secrets."""
+        try:
+            period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
+            report = proxy_quality_analytics(period=period)
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export proxy quality analytics", "ipverity-proxy-quality-analytics.csv",
+                "CSV files (*.csv)",
+            )
+            if not path:
+                return
+            if not path.casefold().endswith(".csv"):
+                path += ".csv"
+            count = export_proxy_quality_analytics_csv(report, path)
+            self.quality_summary.setToolTip(f"Exported {count} analytics rows to {path}")
+            self.statusBar().showMessage(f"Proxy quality analytics exported: {count} rows")
+        except (OSError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "Analytics export failed", str(exc))
+
     def _build_settings_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
