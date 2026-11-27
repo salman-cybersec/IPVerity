@@ -9,10 +9,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Signal, QPoint, Qt
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
+    QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
     QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
@@ -500,6 +500,21 @@ class MainWindow(QMainWindow):
         self.lookup_history_search.setPlaceholderText("Search IP, ISP, organization, source, or reputation…")
         self.lookup_history_search.textChanged.connect(self.refresh_history)
         history_controls.addWidget(self.lookup_history_search, 1)
+        self.lookup_history_date_filter = QCheckBox("Date range")
+        self.lookup_history_date_filter.toggled.connect(self._toggle_history_date_filter)
+        history_controls.addWidget(self.lookup_history_date_filter)
+        self.lookup_history_start_date = QDateEdit(QDate.currentDate().addDays(-30))
+        self.lookup_history_start_date.setCalendarPopup(True)
+        self.lookup_history_start_date.setDisplayFormat("yyyy-MM-dd")
+        self.lookup_history_start_date.setEnabled(False)
+        self.lookup_history_start_date.dateChanged.connect(self.refresh_history)
+        history_controls.addWidget(self.lookup_history_start_date)
+        self.lookup_history_end_date = QDateEdit(QDate.currentDate())
+        self.lookup_history_end_date.setCalendarPopup(True)
+        self.lookup_history_end_date.setDisplayFormat("yyyy-MM-dd")
+        self.lookup_history_end_date.setEnabled(False)
+        self.lookup_history_end_date.dateChanged.connect(self.refresh_history)
+        history_controls.addWidget(self.lookup_history_end_date)
         export_history = QPushButton("Export history CSV")
         export_history.clicked.connect(self.export_lookup_history_csv)
         history_controls.addWidget(export_history)
@@ -758,6 +773,12 @@ class MainWindow(QMainWindow):
         self.status.setText(f"Lookup failed: {message}")
         self.lookup_button.setEnabled(True)
 
+
+    def _toggle_history_date_filter(self, enabled: bool) -> None:
+        self.lookup_history_start_date.setEnabled(enabled)
+        self.lookup_history_end_date.setEnabled(enabled)
+        self.refresh_history()
+
     def refresh_history(self) -> None:
         try:
             rows = recent_lookups(500)
@@ -771,6 +792,17 @@ class MainWindow(QMainWindow):
                         result.get("risk_level"), (result.get("reputation") or {}).get("status"),
                     )).casefold()
                 ]
+            if hasattr(self, "lookup_history_date_filter") and self.lookup_history_date_filter.isChecked():
+                start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
+                end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
+                if start_date > end_date:
+                    self.history_label.setText("Invalid date range: start date must be on or before end date.")
+                    rows = []
+                else:
+                    rows = [
+                        result for result in rows
+                        if start_date <= str(result.get("checked_at") or "")[:10] <= end_date
+                    ]
             self.lookup_history_table.setSortingEnabled(False)
             self.lookup_history_table.setRowCount(len(rows))
             self.history_label.setText(
