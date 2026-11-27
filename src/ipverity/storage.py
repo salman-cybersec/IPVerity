@@ -126,6 +126,80 @@ def clear_history(path: Path | None = None) -> None:
         connection.execute("DELETE FROM sqlite_sequence WHERE name IN ('ip_lookups', 'proxy_checks')")
 
 
+def proxy_quality_analytics(
+    path: Path | None = None,
+    period: str = "30d",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Summarize saved proxy quality by day and by country/ASN/network."""
+    if period not in {"7d", "30d", "all"}:
+        raise ValueError("period must be one of: 7d, 30d, all")
+    reference_time = now or datetime.now(timezone.utc)
+    if reference_time.tzinfo is None:
+        reference_time = reference_time.replace(tzinfo=timezone.utc)
+    cutoff = None if period == "all" else (
+        reference_time - timedelta(days=7 if period == "7d" else 30)
+    ).astimezone(timezone.utc).isoformat()
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        if cutoff is None:
+            rows = connection.execute(
+                "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT 10000"
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT result_json, checked_at FROM proxy_checks "
+                "WHERE julianday(checked_at) >= julianday(?) ORDER BY id DESC LIMIT 10000",
+                (cutoff,),
+            ).fetchall()
+
+    daily: dict[str, dict[str, Any]] = {}
+    networks: dict[tuple[str, str, str], dict[str, Any]] = {}
+    totals = {"total": 0, "working": 0, "failed": 0, "unknown": 0}
+    for raw_json, checked_at in rows:
+        try:
+            item = json.loads(raw_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(item, dict):
+            continue
+        day = str(checked_at or "")[:10]
+        if not day:
+            continue
+        status = str(item.get("status") or "").casefold()
+        status_key = status if status in {"working", "failed"} else "unknown"
+        totals["total"] += 1
+        totals[status_key] += 1
+        bucket = daily.setdefault(day, {"date": day, "total": 0, "working": 0, "failed": 0, "unknown": 0})
+        bucket["total"] += 1
+        bucket[status_key] += 1
+
+        country = str(item.get("country") or "Unknown")
+        asn = str(item.get("asn") or "Unknown")
+        network = str(item.get("isp") or item.get("organization") or "Unknown")
+        key = (country, asn, network)
+        group = networks.setdefault(key, {
+            "country": country, "asn": asn, "network": network,
+            "total": 0, "working": 0, "failed": 0, "unknown": 0,
+        })
+        group["total"] += 1
+        group[status_key] += 1
+
+    for bucket in daily.values():
+        bucket["working_percent"] = round(bucket["working"] * 100 / bucket["total"], 1) if bucket["total"] else 0.0
+    network_rows = list(networks.values())
+    for group in network_rows:
+        group["working_percent"] = round(group["working"] * 100 / group["total"], 1) if group["total"] else 0.0
+    network_rows.sort(key=lambda item: (-item["total"], item["country"], item["asn"]))
+    totals["working_percent"] = round(totals["working"] * 100 / totals["total"], 1) if totals["total"] else 0.0
+    return {
+        "period": period,
+        "totals": totals,
+        "daily": sorted(daily.values(), key=lambda item: item["date"]),
+        "networks": network_rows[:100],
+    }
+
+
 def dashboard_snapshot(
     path: Path | None = None,
     period: str = "all",
