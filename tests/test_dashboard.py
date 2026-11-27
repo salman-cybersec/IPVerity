@@ -111,6 +111,13 @@ def test_proxy_quality_analytics_skips_damaged_rows_and_rejects_bad_period(tmp_p
         )
     report = proxy_quality_analytics(database)
     assert report["totals"]["total"] == 0
+    assert all(
+        report["totals"][f"{field}_percent"] == 0.0
+        for field in (
+            "working", "failed", "unknown", "risk_clear", "risk_low",
+            "risk_elevated", "risk_high", "risk_unrated",
+        )
+    )
     assert report["daily"] == []
     assert report["networks"] == []
     with pytest.raises(ValueError, match="period must be"):
