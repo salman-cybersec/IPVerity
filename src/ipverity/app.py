@@ -37,7 +37,7 @@ from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.storage import clear_history, dashboard_snapshot, proxy_quality_analytics, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
-def _create_window_icon() -> QIcon:
+def _create_fallback_window_icon() -> QIcon:
     """Draw the IPVerity globe, location pin and shield-check brand mark."""
     pixmap = QPixmap(128, 128)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -104,6 +104,16 @@ def _create_window_icon() -> QIcon:
     painter.drawLine(71, 104, 96, 79)
     painter.end()
     return QIcon(pixmap)
+
+
+def _create_window_icon() -> QIcon:
+    """Load the supplied IPVerity brand icon in source and frozen builds."""
+    bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    icon_path = bundle_root / "packaging" / "ipverity.png"
+    if icon_path.is_file():
+        return QIcon(str(icon_path))
+    return _create_fallback_window_icon()
+
 
 def filter_lookup_history(
     rows: list[dict[str, Any]],
