@@ -32,7 +32,7 @@ from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
 )
 from ipverity.services.abuseipdb import lookup_abuseipdb
-from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
+from ipverity.storage import clear_history, dashboard_snapshot, proxy_quality_analytics, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
 
 def _create_window_icon() -> QIcon:
@@ -191,11 +191,14 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(header)
 
         tabs = QTabWidget()
-        tabs.addTab(self._build_dashboard_tab(), "Dashboard")
-        tabs.addTab(self._build_lookup_tab(), "IP Lookup")
-        tabs.addTab(self._build_history_tab(), "History")
+        tabs.addTab(self._build_lookup_tab(), "Home")
+        tabs.addTab(self._build_history_tab(), "Previous Lookups")
+        tabs.addTab(self._build_proxy_quality_tab(), "Daily Proxy Quality")
+        tabs.addTab(self._build_network_analysis_tab(), "Country / ASN / Network")
         tabs.addTab(self._build_proxy_tab(), "Bulk Proxy Checker")
+        tabs.addTab(self._build_reports_tab(), "Reports")
         tabs.addTab(self._build_settings_tab(), "Settings")
+        self.main_tabs = tabs
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
 
@@ -222,7 +225,7 @@ class MainWindow(QMainWindow):
             QHeaderView::section { background: #263a57; color: #e8eef8; padding: 8px; border: 0; }
         """)
         self.statusBar().showMessage("Local history enabled")
-        self.refresh_dashboard()
+        self.refresh_proxy_analytics()
 
 
     def show_about(self) -> None:
@@ -347,6 +350,133 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.statusBar().showMessage(f"Dashboard data unavailable: {exc}")
 
+    def _build_proxy_quality_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        title = QLabel("Daily Proxy Quality")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        note = QLabel("Daily working-versus-failed ratio from saved proxy checks. A working connection is not a safety guarantee.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        controls = QHBoxLayout()
+        self.quality_period = QComboBox()
+        self.quality_period.addItem("Last 7 days", "7d")
+        self.quality_period.addItem("Last 30 days", "30d")
+        self.quality_period.addItem("All saved history", "all")
+        self.quality_period.setCurrentIndex(1)
+        self.quality_period.currentIndexChanged.connect(self.refresh_proxy_analytics)
+        controls.addWidget(QLabel("Period"))
+        controls.addWidget(self.quality_period)
+        controls.addStretch()
+        refresh = QPushButton("Refresh")
+        refresh.clicked.connect(self.refresh_proxy_analytics)
+        controls.addWidget(refresh)
+        layout.addLayout(controls)
+        self.quality_summary = QLabel("No proxy checks recorded yet.")
+        self.quality_summary.setObjectName("sectionTitle")
+        layout.addWidget(self.quality_summary)
+        self.quality_daily_table = QTableWidget(0, 6)
+        self.quality_daily_table.setHorizontalHeaderLabels(["Date", "Total Checks", "Working", "Failed", "Unknown", "Working Ratio"])
+        self.quality_daily_table.setAlternatingRowColors(True)
+        self.quality_daily_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.quality_daily_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.quality_daily_table, 1)
+        return tab
+
+    def _build_network_analysis_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        title = QLabel("Country, ASN & Network Analysis")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        note = QLabel("Aggregated from saved proxy intelligence fields. Missing values remain Unknown; nothing is inferred.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        controls = QHBoxLayout()
+        self.network_period = QComboBox()
+        self.network_period.addItem("Last 7 days", "7d")
+        self.network_period.addItem("Last 30 days", "30d")
+        self.network_period.addItem("All saved history", "all")
+        self.network_period.setCurrentIndex(1)
+        self.network_period.currentIndexChanged.connect(self.refresh_proxy_analytics)
+        controls.addWidget(QLabel("Period"))
+        controls.addWidget(self.network_period)
+        controls.addStretch()
+        refresh = QPushButton("Refresh")
+        refresh.clicked.connect(self.refresh_proxy_analytics)
+        controls.addWidget(refresh)
+        layout.addLayout(controls)
+        self.network_summary = QLabel("No network intelligence records available.")
+        self.network_summary.setObjectName("muted")
+        layout.addWidget(self.network_summary)
+        self.network_table = QTableWidget(0, 7)
+        self.network_table.setHorizontalHeaderLabels(["Country", "ASN", "Network / ISP", "Total", "Working", "Failed", "Working Ratio"])
+        self.network_table.setAlternatingRowColors(True)
+        self.network_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.network_table.setSortingEnabled(True)
+        self.network_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.network_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.network_table, 1)
+        return tab
+
+    def _build_reports_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        title = QLabel("Lookup Reports")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        note = QLabel("Export the latest IP Quality Lookup as a standalone report. Run a lookup from Home first.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        actions = QHBoxLayout()
+        self.lookup_csv_button = QPushButton("Export latest lookup CSV")
+        self.lookup_csv_button.setEnabled(False)
+        self.lookup_csv_button.clicked.connect(self.export_ip_lookup_csv_report)
+        actions.addWidget(self.lookup_csv_button)
+        self.lookup_pdf_button = QPushButton("Export latest lookup PDF")
+        self.lookup_pdf_button.setEnabled(False)
+        self.lookup_pdf_button.clicked.connect(self.export_ip_lookup_pdf_report)
+        actions.addWidget(self.lookup_pdf_button)
+        actions.addStretch()
+        layout.addLayout(actions)
+        self.report_status = QLabel("No lookup report available yet.")
+        self.report_status.setObjectName("muted")
+        layout.addWidget(self.report_status)
+        layout.addStretch()
+        return tab
+
+    def refresh_proxy_analytics(self) -> None:
+        try:
+            q_period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
+            n_period = self.network_period.currentData() if hasattr(self, "network_period") else q_period
+            quality = proxy_quality_analytics(period=q_period)
+            totals = quality["totals"]
+            self.quality_summary.setText(
+                f"{totals['total']:,} valid saved checks | {totals['working']:,} working ({totals['working_percent']:.1f}%) | {totals['failed']:,} failed | {totals['unknown']:,} unknown"
+            )
+            daily = quality["daily"]
+            self.quality_daily_table.setRowCount(len(daily))
+            for row_index, item in enumerate(daily):
+                values = [item["date"], item["total"], item["working"], item["failed"], item["unknown"], f"{item['working_percent']:.1f}%"]
+                for column, value in enumerate(values):
+                    self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+            network = proxy_quality_analytics(period=n_period)
+            rows = network["networks"]
+            self.network_summary.setText(f"{network['totals']['total']:,} valid saved checks grouped into {len(rows):,} country / ASN / network combinations.")
+            self.network_table.setSortingEnabled(False)
+            self.network_table.setRowCount(len(rows))
+            for row_index, item in enumerate(rows):
+                values = [item["country"], item["asn"], item["network"], item["total"], item["working"], item["failed"], f"{item['working_percent']:.1f}%"]
+                for column, value in enumerate(values):
+                    self.network_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+            self.network_table.setSortingEnabled(True)
+        except Exception as exc:
+            if hasattr(self, "quality_summary"):
+                self.quality_summary.setText(f"Proxy analytics unavailable: {exc}")
     def _build_settings_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -456,15 +586,15 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "History could not be cleared", str(exc))
             return
         self.refresh_history()
-        self.refresh_dashboard()
+        self.refresh_proxy_analytics()
         self.settings_status.setText("Local lookup and proxy history cleared.")
 
     def _build_lookup_tab(self) -> QWidget:
         overview = QWidget()
         layout = QVBoxLayout(overview)
-        intro = QLabel("Public IP intelligence")
+        intro = QLabel("IP Quality Lookup")
         intro.setObjectName("sectionTitle")
-        description = QLabel("Look up a public IPv4 or IPv6 address and review provider-attributed network details.")
+        description = QLabel("Enter an IP address to analyze its quality, reputation, country, ASN and network.")
         description.setObjectName("muted")
         layout.addWidget(intro)
         layout.addWidget(description)
@@ -480,17 +610,6 @@ class MainWindow(QMainWindow):
         self.status = QLabel("Ready — enter an IP address to begin.")
         self.status.setObjectName("muted")
         layout.addWidget(self.status)
-        report_actions = QHBoxLayout()
-        self.lookup_csv_button = QPushButton("Export lookup CSV")
-        self.lookup_csv_button.setEnabled(False)
-        self.lookup_csv_button.clicked.connect(self.export_ip_lookup_csv_report)
-        report_actions.addWidget(self.lookup_csv_button)
-        self.lookup_pdf_button = QPushButton("Export lookup PDF")
-        self.lookup_pdf_button.setEnabled(False)
-        self.lookup_pdf_button.clicked.connect(self.export_ip_lookup_pdf_report)
-        report_actions.addWidget(self.lookup_pdf_button)
-        report_actions.addStretch()
-        layout.addLayout(report_actions)
         self.result_panel = QFrame()
         self.result_panel.setObjectName("panel")
         self.result_layout = QFormLayout(self.result_panel)
@@ -954,7 +1073,7 @@ class MainWindow(QMainWindow):
         working = sum(result.get("status") == "working" for result in results)
         self.apply_proxy_filters()
         self.refresh_history()
-        self.refresh_dashboard()
+        self.refresh_proxy_analytics()
         self.proxy_start_button.setEnabled(True)
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_progress.setValue(100)
