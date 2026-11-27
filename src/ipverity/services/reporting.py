@@ -221,7 +221,7 @@ def export_ip_lookup_csv(result: dict[str, Any], path: str | Path) -> int:
 
 
 def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
-    """Create a branded single-IP report with attributed reputation evidence."""
+    """Create a branded single-IP report with one consolidated risk assessment."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -302,14 +302,15 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
         ]))
         story.extend([table, Spacer(1, 5 * mm)])
 
-    add_section("IP intelligence", IP_LOOKUP_REPORT_FIELDS, safe)
-    add_section("Third-party reputation evidence", REPUTATION_REPORT_FIELDS, safe["reputation"])
+    identity_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
+        "ip", "country", "region", "city", "isp", "organization", "asn", "checked_at",
+    })
+    add_section("IP details", identity_fields, safe)
     assessment_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
         "risk_score", "risk_level", "risk_summary", "risk_reasons", "risk_evidence_notes",
-        "source_findings", "verification_coverage", "source_differences", "provider_errors",
         "risk_method", "risk_disclaimer",
     })
-    add_section("IPVerity final reputation and fraud-risk assessment", assessment_fields, safe)
+    add_section("Final reputation and fraud-risk assessment", assessment_fields, safe)
     story.append(Paragraph(
         "AbuseIPDB data represents third-party reports and is not a definitive verdict. "
         "A low score, no reports, or unavailable reputation data does not establish that an IP is safe. "
