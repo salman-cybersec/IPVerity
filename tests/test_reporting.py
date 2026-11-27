@@ -46,3 +46,44 @@ def test_pdf_export_creates_readable_pdf_without_credentials(tmp_path):
     content = path.read_bytes()
     assert content.startswith(b"%PDF-")
     assert b"must-not-export" not in content
+
+from ipverity.services.reporting import export_ip_lookup_csv, export_ip_lookup_pdf
+
+
+def _sample_ip_lookup():
+    return {
+        "ip": "8.8.8.8", "country": "United States", "isp": "Example ISP",
+        "risk_score": 12, "risk_level": "low", "source": "ipwho.is + ipapi.co",
+        "checked_at": "2026-11-27T10:00:00Z",
+        "reputation": {
+            "provider": "AbuseIPDB", "status": "available",
+            "abuse_confidence_score": 42, "evidence_count": 7,
+            "last_reported_at": "2026-11-20T00:00:00Z",
+            "queried_at": "2026-11-27T10:00:00Z",
+            "attribution": "AbuseIPDB", "source_url": "https://docs.abuseipdb.com/",
+            "api_key": "secret-api-key", "raw_payload": {"secret": "must-not-export"},
+        },
+        "api_key": "secret-api-key",
+        "provider_results": {"raw": "must-not-export"},
+    }
+
+
+def test_ip_lookup_csv_includes_allowlisted_reputation_without_secrets(tmp_path):
+    path = tmp_path / "ip-report.csv"
+    assert export_ip_lookup_csv(_sample_ip_lookup(), path) == 1
+    content = path.read_text(encoding="utf-8-sig")
+    assert "AbuseIPDB" in content
+    assert "42" in content
+    assert "7" in content
+    assert "secret-api-key" not in content
+    assert "must-not-export" not in content
+    assert "raw_payload" not in content
+
+
+def test_ip_lookup_pdf_includes_reputation_evidence_without_secrets(tmp_path):
+    path = tmp_path / "ip-report.pdf"
+    assert export_ip_lookup_pdf(_sample_ip_lookup(), path) == 1
+    content = path.read_bytes()
+    assert content.startswith(b"%PDF-")
+    assert b"secret-api-key" not in content
+    assert b"must-not-export" not in content
