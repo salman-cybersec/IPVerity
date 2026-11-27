@@ -42,7 +42,7 @@ def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
 async def check_proxy(
     endpoint: ProxyEndpoint,
     *,
-    timeout: float = 8.0,
+    timeout: float = 4.5,
 ) -> dict[str, Any]:
     """Check one proxy against the configured HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
