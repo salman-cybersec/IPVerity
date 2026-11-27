@@ -53,11 +53,11 @@ def test_lookup_history_filter_rejects_reversed_dates_and_excludes_missing_dates
 
 def test_home_and_proxy_analytics_are_separate_workspaces():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert 'tabs.addTab(self._build_lookup_tab(), "Home")' in source
-    assert 'tabs.addTab(self._build_history_tab(), "Previous Lookups")' in source
-    assert 'tabs.addTab(self._build_proxy_quality_tab(), "Daily Proxy Connectivity & Exit-IP Risk")' in source
-    assert 'tabs.addTab(self._build_network_analysis_tab(), "Country / ASN / Network")' in source
-    assert 'tabs.addTab(self._build_reports_tab(), "Reports")' in source
+    assert 'tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")' in source
+    assert 'tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")' in source
+    assert 'tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")' in source
+    assert 'tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")' in source
+    assert 'tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")' in source
     assert 'tabs.addTab(self._build_dashboard_tab(), "Dashboard")' not in source
     assert 'tabs.addTab(self._build_lookup_tab(), "IP Lookup")' not in source
     home = source.split("def _build_lookup_tab", 1)[1].split("def _build_history_tab", 1)[0]
@@ -111,3 +111,42 @@ def test_daily_proxy_analytics_exposes_pdf_export_action():
     assert 'QPushButton("Export analytics PDF")' in source
     assert "def export_proxy_quality_analytics_pdf(self)" in source
     assert "export_proxy_quality_analytics_pdf(report, path, period=period)" in source
+
+
+
+def test_all_workspaces_use_full_page_scroll_areas_and_dark_soc_theme():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _scroll_page(self, page: QWidget) -> QScrollArea" in source
+    assert "area.setWidgetResizable(True)" in source
+    assert "QScrollBar:vertical" in source
+    assert "#0b1220" in source
+    assert "#00c7f4" in source
+
+
+def test_ip_lookup_renders_full_intelligence_and_abuse_report_evidence():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert '"IP QUALITY OVERVIEW"' in source
+    assert '"GEOLOCATION"' in source
+    assert '"ISP, COMPANY & ASN"' in source
+    assert '"PRIVACY & ANONYMIZATION DETECTION"' in source
+    assert "self.abuse_reports_table = QTableWidget(0, 5)" in source
+    assert "reporter_id" in source
+    assert "self.result_layout.takeAt(0)" in source
+
+
+def test_bulk_proxy_checker_has_auth_fields_and_optional_filters():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    for field in ("proxy_host_input", "proxy_port_input", "proxy_username_input", "proxy_password_input"):
+        assert field in source
+    assert "Any protocol" in source
+    assert "Any IP version" in source
+    assert "Any country" in source
+    assert "Any format" in source
+    assert "def add_authenticated_proxy(self)" in source
+
+
+def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "cypherxsamii@gmail.com" in source
+    assert "abuse confidence" in source
+    assert "ipwho.is and ipapi.co" in source
