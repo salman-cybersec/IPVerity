@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
+from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.reporting import export_csv as write_proxy_csv, export_pdf as write_proxy_pdf
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
@@ -57,7 +58,7 @@ class LookupWorker(QObject):
 
     def run(self) -> None:
         try:
-            self.finished.emit(lookup_ip(self.address, timeout=self.timeout))
+            self.finished.emit(lookup_ip_multi_source(self.address, timeout=self.timeout))
         except (ValueError, IPLookupError) as exc:
             self.failed.emit(str(exc))
 
