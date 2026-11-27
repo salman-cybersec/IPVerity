@@ -101,6 +101,10 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "is_tor": primary.get("is_tor"),
         "source": " + ".join(results),
         "provider_count": len(results),
+        "provider_results": {
+            name: {field: data.get(field) for field in comparison_fields}
+            for name, data in results.items()
+        },
         "provider_status": " | ".join(source_status),
         "source_differences": " | ".join(differences) if differences else "No differences in shared fields",
         "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
