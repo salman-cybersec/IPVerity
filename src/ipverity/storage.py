@@ -155,6 +155,9 @@ def proxy_quality_analytics(
 
     daily: dict[str, dict[str, Any]] = {}
     networks: dict[tuple[str, str, str], dict[str, Any]] = {}
+    countries: dict[str, dict[str, Any]] = {}
+    asns: dict[str, dict[str, Any]] = {}
+    providers: dict[str, dict[str, Any]] = {}
     risk_bands = ("clear", "low", "elevated", "high", "unrated")
     totals = {
         "total": 0, "working": 0, "failed": 0, "unknown": 0,
@@ -217,6 +220,18 @@ def proxy_quality_analytics(
         group["total"] += 1
         group[status_key] += 1
         group[risk_key] += 1
+        for collection, identity, field in (
+            (countries, country, "country"),
+            (asns, asn, "asn"),
+            (providers, network, "network"),
+        ):
+            independent = collection.setdefault(identity, {
+                field: identity, "total": 0, "working": 0, "failed": 0, "unknown": 0,
+                **{f"risk_{band}": 0 for band in risk_bands},
+            })
+            independent["total"] += 1
+            independent[status_key] += 1
+            independent[risk_key] += 1
 
     percentage_fields = ("working", "failed", "unknown", *(f"risk_{band}" for band in risk_bands))
     def add_percentages(record: dict[str, Any]) -> None:
@@ -232,12 +247,21 @@ def proxy_quality_analytics(
     for group in network_rows:
         add_percentages(group)
     network_rows.sort(key=lambda item: (-item["total"], item["country"], item["asn"]))
+    def ranked_groups(collection: dict[str, dict[str, Any]], field: str) -> list[dict[str, Any]]:
+        result = list(collection.values())
+        for item in result:
+            add_percentages(item)
+        result.sort(key=lambda item: (-item["working_percent"], -item["total"], str(item[field]).casefold()))
+        return result[:100]
     add_percentages(totals)
     return {
         "period": period,
         "totals": totals,
         "daily": sorted(daily.values(), key=lambda item: item["date"]),
         "networks": network_rows[:100],
+        "countries": ranked_groups(countries, "country"),
+        "asns": ranked_groups(asns, "asn"),
+        "providers": ranked_groups(providers, "network"),
     }
 
 
