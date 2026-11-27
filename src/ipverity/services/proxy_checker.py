@@ -97,7 +97,7 @@ async def check_proxy_batch(
     endpoints: list[ProxyEndpoint],
     *,
     concurrency: int = 20,
-    timeout: float = 8.0,
+    timeout: float = 4.5,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
