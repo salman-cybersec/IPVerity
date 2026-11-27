@@ -40,6 +40,7 @@ def lookup_abuseipdb(
         "abuse_confidence_score": None,
         "last_reported_at": None,
         "categories": [],
+        "reports": [],
         "error_code": None,
     }
     if not key:
@@ -48,7 +49,7 @@ def lookup_abuseipdb(
     try:
         response = httpx.get(
             API_URL,
-            params={"ipAddress": ip, "maxAgeInDays": max_age_days},
+            params={"ipAddress": ip, "maxAgeInDays": max_age_days, "verbose": ""},
             headers={"Key": key, "Accept": "application/json", "User-Agent": "IPVerity/0.1.0"},
             timeout=timeout,
             follow_redirects=False,
@@ -92,5 +93,17 @@ def lookup_abuseipdb(
         "evidence_count": count,
         "abuse_confidence_score": score,
         "last_reported_at": data.get("lastReportedAt"),
-        "categories": [],
+        "categories": sorted({category for report in data.get("reports", []) if isinstance(report, dict) for category in (report.get("categories") or []) if isinstance(category, (str, int))}),
+        "reports": [
+            {
+                "reported_at": report.get("reportedAt"),
+                "categories": [str(category) for category in (report.get("categories") or []) if isinstance(category, (str, int))],
+                "reporter_id": report.get("reporterId"),
+                "reporter_country_code": report.get("reporterCountryCode"),
+                "reporter_country_name": report.get("reporterCountryName"),
+                "comment": str(report.get("comment") or "")[:500],
+            }
+            for report in data.get("reports", [])[:100]
+            if isinstance(report, dict)
+        ] if isinstance(data.get("reports", []), list) else [],
     }
