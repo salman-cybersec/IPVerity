@@ -6,7 +6,7 @@ Launched by **CypherX Samii**
 IPVerity is a Windows-first desktop application for IP intelligence and authorized proxy quality analysis. It is designed to keep scan history and application settings on the user's device.
 
 ## Current development status
-This repository includes a PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. Windows portable packaging and an Inno Setup installer pipeline are configured. The first packaged artifacts still require runtime validation on a Windows machine before public release.
+This repository includes a PySide6 desktop foundation with validated public IPv4/IPv6 lookup, provider-attributed network/privacy fields, explainable heuristic risk scoring, local SQLite history, bulk authorized proxy connectivity checks, bounded concurrency, live progress, cancellation, searchable/filterable results, and credential-safe CSV/PDF reports. A read-only AbuseIPDB reputation adapter is implemented but is not yet connected to the desktop workflow; it currently accepts an API key through the ABUSEIPDB_API_KEY environment variable. Windows portable packaging and an Inno Setup installer pipeline are configured. The first packaged artifacts still require runtime validation on a Windows machine before public release.
 
 ## Requirements
 - Windows 10/11 (initial target)
