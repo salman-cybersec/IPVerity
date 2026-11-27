@@ -27,7 +27,7 @@ from ipverity.services.reporting import (
 )
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
-from ipverity.services.proxy_parser import parse_proxy_batch
+from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch
 from ipverity.services.risk_score import calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
@@ -194,10 +194,16 @@ class ProxyBatchWorker(QObject):
     progress = Signal(int, int)
     cancelled = Signal()
 
-    def __init__(self, raw_text: str, concurrency: int) -> None:
+    def __init__(
+        self, raw_text: str, concurrency: int,
+        protocol_filter: str = "Any protocol",
+        ip_version_filter: str = "Any IP version",
+    ) -> None:
         super().__init__()
         self.raw_text = raw_text
         self.concurrency = concurrency
+        self.protocol_filter = protocol_filter
+        self.ip_version_filter = ip_version_filter
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -206,6 +212,13 @@ class ProxyBatchWorker(QObject):
     def run(self) -> None:
         try:
             endpoints, parse_errors = parse_proxy_batch(self.raw_text)
+            parsed_count = len(endpoints)
+            endpoints = filter_proxy_endpoints(
+                endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
+            )
+            if parsed_count and not endpoints:
+                self.finished.emit([], parse_errors)
+                return
             results = asyncio.run(check_proxy_batch(
                 endpoints,
                 concurrency=self.concurrency,
@@ -985,6 +998,18 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         layout.addWidget(note)
 
+        precheck_filters = QHBoxLayout()
+        precheck_filters.addWidget(QLabel("Pre-check protocol"))
+        self.proxy_run_protocol_filter = QComboBox()
+        self.proxy_run_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
+        precheck_filters.addWidget(self.proxy_run_protocol_filter)
+        precheck_filters.addWidget(QLabel("Proxy server IP"))
+        self.proxy_run_ip_version_filter = QComboBox()
+        self.proxy_run_ip_version_filter.addItems(["Any IP version", "IPv4", "IPv6"])
+        precheck_filters.addWidget(self.proxy_run_ip_version_filter)
+        precheck_filters.addWidget(QLabel("Country is determined from the exit IP after a successful check."))
+        layout.addLayout(precheck_filters)
+
         controls = QHBoxLayout()
         self.proxy_input = QTextEdit()
         self.proxy_input.setPlaceholderText(
@@ -1439,7 +1464,11 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setValue(0)
         self.proxy_progress.setFormat("Starting…")
         self.proxy_status.setText("Parsing entries and testing authorized proxies…")
-        worker = ProxyBatchWorker(raw, self.proxy_concurrency.value())
+        worker = ProxyBatchWorker(
+            raw, self.proxy_concurrency.value(),
+            protocol_filter=self.proxy_run_protocol_filter.currentText(),
+            ip_version_filter=self.proxy_run_ip_version_filter.currentText(),
+        )
         worker.progress.connect(self.update_proxy_progress)
         worker.cancelled.connect(self.show_proxy_cancelled)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
@@ -1534,9 +1563,10 @@ class MainWindow(QMainWindow):
             if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
                 continue
             exit_ip = str(result.get("exit_ip") or "")
-            if ip_version_filter == "IPv4" and (not exit_ip or ":" in exit_ip):
+            proxy_ip_version = result.get("proxy_ip_version") or ("IPv6" if ":" in str(result.get("proxy") or "") else "IPv4")
+            if ip_version_filter == "IPv4" and proxy_ip_version != "IPv4":
                 continue
-            if ip_version_filter == "IPv6" and ":" not in exit_ip:
+            if ip_version_filter == "IPv6" and proxy_ip_version != "IPv6":
                 continue
             if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
                 continue
