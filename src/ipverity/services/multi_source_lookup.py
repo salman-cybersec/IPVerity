@@ -32,6 +32,12 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
         "country": payload.get("country_name"),
         "region": payload.get("region"),
         "city": payload.get("city"),
+        "postal": payload.get("postal"),
+        "latitude": payload.get("latitude"),
+        "longitude": payload.get("longitude"),
+        "timezone": payload.get("timezone"),
+        "network": payload.get("network"),
+        "version": payload.get("version"),
         "isp": payload.get("org"),
         "asn": payload.get("asn"),
         "source": "ipapi.co",
@@ -70,7 +76,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         raise IPLookupError(f"All IP intelligence providers failed. {reasons}")
 
     primary = results.get("ipwho.is") or results.get("ipapi.co") or {}
-    comparison_fields = ("country", "region", "city", "isp", "asn")
+    comparison_fields = ("country", "region", "city", "postal", "isp", "asn", "network", "timezone", "latitude", "longitude", "version")
     differences: list[str] = []
     for field in comparison_fields:
         values = [
@@ -91,6 +97,13 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "country": primary.get("country"),
         "region": primary.get("region"),
         "city": primary.get("city"),
+        "postal": primary.get("postal"),
+        "latitude": primary.get("latitude"),
+        "longitude": primary.get("longitude"),
+        "network": primary.get("network"),
+        "ip_range": primary.get("range"),
+        "domain": primary.get("domain"),
+        "version": primary.get("version", "IPv4" if ":" not in ip else "IPv6"),
         "continent": primary.get("continent"),
         "timezone": primary.get("timezone"),
         "isp": primary.get("isp"),
