@@ -172,6 +172,15 @@ IP_LOOKUP_REPORT_FIELDS = (
     ("risk_level", "IPVerity heuristic risk level"),
     ("source", "IP intelligence source"),
     ("checked_at", "Lookup time"),
+    ("risk_summary", "IPVerity assessment summary"),
+    ("risk_reasons", "Risk score contributors"),
+    ("risk_evidence_notes", "Evidence quality and dispute notes"),
+    ("source_findings", "Source verification findings"),
+    ("verification_coverage", "Verification coverage"),
+    ("source_differences", "Source disagreements"),
+    ("provider_errors", "Unavailable sources"),
+    ("risk_method", "Scoring method"),
+    ("risk_disclaimer", "Assessment limitation"),
 )
 REPUTATION_REPORT_FIELDS = (
     ("provider", "Reputation provider"),
@@ -190,6 +199,9 @@ def _safe_ip_lookup_report(result: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise TypeError("IP lookup report data must be a dictionary")
     safe = {key: result.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS}
+    for key in ("risk_reasons", "risk_evidence_notes", "source_findings"):
+        value = safe.get(key)
+        safe[key] = " | ".join(str(item) for item in value) if isinstance(value, (list, tuple)) else value
     reputation = result.get("reputation")
     reputation = reputation if isinstance(reputation, dict) else {}
     safe["reputation"] = {key: reputation.get(key) for key, _ in REPUTATION_REPORT_FIELDS}
@@ -297,6 +309,12 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
 
     add_section("IP intelligence", IP_LOOKUP_REPORT_FIELDS, safe)
     add_section("Third-party reputation evidence", REPUTATION_REPORT_FIELDS, safe["reputation"])
+    assessment_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
+        "risk_score", "risk_level", "risk_summary", "risk_reasons", "risk_evidence_notes",
+        "source_findings", "verification_coverage", "source_differences", "provider_errors",
+        "risk_method", "risk_disclaimer",
+    })
+    add_section("IPVerity final assessment and source findings", assessment_fields, safe)
     story.append(Paragraph(
         "AbuseIPDB data represents third-party reports and is not a definitive verdict. "
         "A low score, no reports, or unavailable reputation data does not establish that an IP is safe. "
