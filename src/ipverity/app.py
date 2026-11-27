@@ -193,7 +193,7 @@ class ProxyBatchWorker(QObject):
                 return
             # Publish usable connectivity results immediately. Exit-IP intelligence
             # enrichment continues in this worker thread without blocking the UI.
-            self.connectivity_ready.emit(results, parse_errors)
+            self.connectivity_ready.emit([dict(item) for item in results], list(parse_errors))
             if self.cancel_event.is_set():
                 self.cancelled.emit()
                 return
