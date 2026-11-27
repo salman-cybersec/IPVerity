@@ -81,3 +81,10 @@ def test_daily_proxy_analytics_exposes_csv_export_action():
     assert 'QPushButton("Export analytics CSV")' in source
     assert "def export_proxy_quality_analytics(self)" in source
     assert "export_proxy_quality_analytics_csv(report, path)" in source
+
+
+def test_daily_proxy_analytics_exposes_pdf_export_action():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'QPushButton("Export analytics PDF")' in source
+    assert "def export_proxy_quality_analytics_pdf(self)" in source
+    assert "export_proxy_quality_analytics_pdf(report, path, period=period)" in source
