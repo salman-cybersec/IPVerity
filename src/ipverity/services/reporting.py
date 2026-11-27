@@ -170,15 +170,10 @@ IP_LOOKUP_REPORT_FIELDS = (
     ("is_vpn", "VPN"),
     ("risk_score", "IPVerity heuristic risk score"),
     ("risk_level", "IPVerity heuristic risk level"),
-    ("source", "IP intelligence source"),
     ("checked_at", "Lookup time"),
     ("risk_summary", "IPVerity assessment summary"),
     ("risk_reasons", "Risk score contributors"),
     ("risk_evidence_notes", "Evidence quality and dispute notes"),
-    ("source_findings", "Source verification findings"),
-    ("verification_coverage", "Verification coverage"),
-    ("source_differences", "Source disagreements"),
-    ("provider_errors", "Unavailable sources"),
     ("risk_method", "Scoring method"),
     ("risk_disclaimer", "Assessment limitation"),
 )
@@ -199,7 +194,7 @@ def _safe_ip_lookup_report(result: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise TypeError("IP lookup report data must be a dictionary")
     safe = {key: result.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS}
-    for key in ("risk_reasons", "risk_evidence_notes", "source_findings"):
+    for key in ("risk_reasons", "risk_evidence_notes"):
         value = safe.get(key)
         safe[key] = " | ".join(str(item) for item in value) if isinstance(value, (list, tuple)) else value
     reputation = result.get("reputation")
@@ -314,11 +309,11 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
         "source_findings", "verification_coverage", "source_differences", "provider_errors",
         "risk_method", "risk_disclaimer",
     })
-    add_section("IPVerity final assessment and source findings", assessment_fields, safe)
+    add_section("IPVerity final reputation and fraud-risk assessment", assessment_fields, safe)
     story.append(Paragraph(
         "AbuseIPDB data represents third-party reports and is not a definitive verdict. "
         "A low score, no reports, or unavailable reputation data does not establish that an IP is safe. "
-        "The IPVerity heuristic risk score is a separate indicator and is not calculated from the reputation score.",
+        "The IPVerity risk score is calculated from the available combined indicators, with older community reports weighted less heavily.",
         styles["BodyText"],
     ))
     document.build(story)
