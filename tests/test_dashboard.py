@@ -42,9 +42,9 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
     database = tmp_path / "proxy-quality.sqlite3"
     initialize_database(database)
     records = [
-        ("2026-11-26T08:00:00+00:00", "working", "US", "AS15169", "Google"),
-        ("2026-11-26T09:00:00+00:00", "failed", "US", "AS15169", "Google"),
-        ("2026-11-27T08:00:00+00:00", "working", "PK", "AS17557", "PTCL"),
+        ("2026-11-26T08:00:00+00:00", "working", "US", "AS15169", "Google", "low"),
+        ("2026-11-26T09:00:00+00:00", "failed", "US", "AS15169", "Google", "high"),
+        ("2026-11-27T08:00:00+00:00", "working", "PK", "AS17557", "PTCL", "medium"),
     ]
     with sqlite3.connect(database) as connection:
         connection.executemany(
@@ -52,9 +52,9 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
             [
                 (when, f"proxy-{index}", status, json.dumps({
                     "proxy": f"proxy-{index}", "status": status,
-                    "country": country, "asn": asn, "isp": network,
+                    "country": country, "asn": asn, "isp": network, "risk_level": risk_level,
                 }))
-                for index, (when, status, country, asn, network) in enumerate(records)
+                for index, (when, status, country, asn, network, risk_level) in enumerate(records)
             ],
         )
 
@@ -64,6 +64,7 @@ def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
     )
     assert report["totals"] == {
         "total": 3, "working": 2, "failed": 1, "unknown": 0,
+        "risk_low": 1, "risk_medium": 1, "risk_high": 1, "risk_unrated": 0,
         "working_percent": 66.7,
     }
     assert [(row["date"], row["total"], row["working_percent"]) for row in report["daily"]] == [
