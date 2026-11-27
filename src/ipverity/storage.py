@@ -144,18 +144,18 @@ def proxy_quality_analytics(
     with sqlite3.connect(target) as connection:
         if cutoff is None:
             rows = connection.execute(
-                "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT 10000"
+                "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC"
             ).fetchall()
         else:
             rows = connection.execute(
                 "SELECT result_json, checked_at FROM proxy_checks "
-                "WHERE julianday(checked_at) >= julianday(?) ORDER BY id DESC LIMIT 10000",
+                "WHERE julianday(checked_at) >= julianday(?) ORDER BY id DESC",
                 (cutoff,),
             ).fetchall()
 
     daily: dict[str, dict[str, Any]] = {}
     networks: dict[tuple[str, str, str], dict[str, Any]] = {}
-    totals = {"total": 0, "working": 0, "failed": 0, "unknown": 0}
+    totals = {"total": 0, "working": 0, "failed": 0, "unknown": 0, "risk_low": 0, "risk_medium": 0, "risk_high": 0, "risk_unrated": 0}
     for raw_json, checked_at in rows:
         try:
             item = json.loads(raw_json)
@@ -170,7 +170,7 @@ def proxy_quality_analytics(
         status_key = status if status in {"working", "failed"} else "unknown"
         totals["total"] += 1
         totals[status_key] += 1
-        bucket = daily.setdefault(day, {"date": day, "total": 0, "working": 0, "failed": 0, "unknown": 0})
+        risk_level = str(item.get("risk_level") or "").casefold()\n        if risk_level not in {"low", "medium", "high"}:\n            try:\n                score = int(item.get("risk_score"))\n            except (TypeError, ValueError):\n                risk_level = "unrated"\n            else:\n                risk_level = "low" if score <= 30 else "medium" if score <= 69 else "high"\n        risk_key = f"risk_{risk_level}" if risk_level in {"low", "medium", "high"} else "risk_unrated"\n        totals[risk_key] += 1\n        bucket = daily.setdefault(day, {"date": day, "total": 0, "working": 0, "failed": 0, "unknown": 0, "risk_low": 0, "risk_medium": 0, "risk_high": 0, "risk_unrated": 0})\n        bucket[risk_key] += 1
         bucket["total"] += 1
         bucket[status_key] += 1
 
@@ -183,7 +183,7 @@ def proxy_quality_analytics(
             "total": 0, "working": 0, "failed": 0, "unknown": 0,
         })
         group["total"] += 1
-        group[status_key] += 1
+        group[status_key] += 1\n        group[risk_key] += 1
 
     for bucket in daily.values():
         bucket["working_percent"] = round(bucket["working"] * 100 / bucket["total"], 1) if bucket["total"] else 0.0
