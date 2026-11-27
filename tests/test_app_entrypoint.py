@@ -65,3 +65,12 @@ def test_home_and_proxy_analytics_are_separate_workspaces():
     assert "self.lookup_button = QPushButton" in home
     assert "Export lookup CSV" not in home
     assert "Export lookup PDF" not in home
+
+
+def test_daily_proxy_analytics_includes_percentages_and_custom_trend_chart():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "class ProxyQualityTrendWidget(QWidget)" in source
+    assert "self.quality_trend = ProxyQualityTrendWidget()" in source
+    assert "self.quality_trend.set_rows(daily)" in source
+    assert '"Working %", "Failed %", "Unknown %"' in source
+    assert 'f"{item[\'risk_elevated_percent\']:.1f}%"' in source
