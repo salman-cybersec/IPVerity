@@ -31,3 +31,66 @@ def test_empty_dashboard_snapshot_has_zero_metrics(tmp_path):
     assert snapshot["working"] == 0
     assert snapshot["failed"] == 0
     assert snapshot["recent_activity"] == []
+
+
+def test_proxy_quality_analytics_groups_daily_country_asn_and_network(tmp_path):
+    from datetime import datetime, timezone
+    from ipverity.storage import initialize_database, proxy_quality_analytics
+    import json
+    import sqlite3
+
+    database = tmp_path / "proxy-quality.sqlite3"
+    initialize_database(database)
+    records = [
+        ("2026-11-26T08:00:00+00:00", "working", "US", "AS15169", "Google"),
+        ("2026-11-26T09:00:00+00:00", "failed", "US", "AS15169", "Google"),
+        ("2026-11-27T08:00:00+00:00", "working", "PK", "AS17557", "PTCL"),
+    ]
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            [
+                (when, f"proxy-{index}", status, json.dumps({
+                    "proxy": f"proxy-{index}", "status": status,
+                    "country": country, "asn": asn, "isp": network,
+                }))
+                for index, (when, status, country, asn, network) in enumerate(records)
+            ],
+        )
+
+    report = proxy_quality_analytics(
+        database, period="30d",
+        now=datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc),
+    )
+    assert report["totals"] == {
+        "total": 3, "working": 2, "failed": 1, "unknown": 0,
+        "working_percent": 66.7,
+    }
+    assert [(row["date"], row["total"], row["working_percent"]) for row in report["daily"]] == [
+        ("2026-11-26", 2, 50.0),
+        ("2026-11-27", 1, 100.0),
+    ]
+    assert [(row["country"], row["asn"], row["network"], row["total"]) for row in report["networks"]] == [
+        ("US", "AS15169", "Google", 2),
+        ("PK", "AS17557", "PTCL", 1),
+    ]
+
+
+def test_proxy_quality_analytics_skips_damaged_rows_and_rejects_bad_period(tmp_path):
+    import sqlite3
+    import pytest
+    from ipverity.storage import initialize_database, proxy_quality_analytics
+
+    database = tmp_path / "proxy-quality-damaged.sqlite3"
+    initialize_database(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            ("2026-11-27T08:00:00+00:00", "broken", "working", "{invalid"),
+        )
+    report = proxy_quality_analytics(database)
+    assert report["totals"]["total"] == 0
+    assert report["daily"] == []
+    assert report["networks"] == []
+    with pytest.raises(ValueError, match="period must be"):
+        proxy_quality_analytics(database, period="90d")
