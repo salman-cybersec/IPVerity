@@ -152,6 +152,8 @@ def dashboard_snapshot(path: Path | None = None) -> dict[str, Any]:
             item = json.loads(raw_json)
         except (TypeError, json.JSONDecodeError):
             continue
+        if not isinstance(item, dict):
+            continue
         level = str(item.get("risk_level") or "").casefold()
         if level not in {"low", "medium", "high"}:
             try:
@@ -171,6 +173,8 @@ def dashboard_snapshot(path: Path | None = None) -> dict[str, Any]:
         try:
             item = json.loads(raw_json)
         except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(item, dict):
             continue
         activity.append({
             "time": item.get("checked_at", ""), "type": "IP lookup",
