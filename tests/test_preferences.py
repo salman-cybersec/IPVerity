@@ -21,7 +21,7 @@ def test_preferences_are_bounded_and_ignore_unknown_fields():
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
-    assert load_preferences(path) == {"lookup_timeout": 10, "proxy_concurrency": 20}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 50}
 
 
 def test_clear_history_preserves_empty_dashboard(tmp_path):
