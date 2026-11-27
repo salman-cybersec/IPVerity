@@ -103,3 +103,34 @@ def test_proxy_quality_analytics_skips_damaged_rows_and_rejects_bad_period(tmp_p
     assert report["networks"] == []
     with pytest.raises(ValueError, match="period must be"):
         proxy_quality_analytics(database, period="90d")
+
+
+def test_proxy_quality_analytics_maps_risk_score_boundaries(tmp_path):
+    import json
+    import sqlite3
+    from ipverity.storage import initialize_database, proxy_quality_analytics
+
+    database = tmp_path / "proxy-risk-boundaries.sqlite3"
+    initialize_database(database)
+    scores = [(0, "clear"), (30, "low"), (35, "elevated"), (70, "high")]
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            [
+                (
+                    f"2026-11-27T0{index}:00:00+00:00",
+                    f"proxy-{index}",
+                    "working",
+                    json.dumps({"status": "working", "risk_score": score}),
+                )
+                for index, (score, _) in enumerate(scores)
+            ],
+        )
+
+    report = proxy_quality_analytics(database, period="all")
+    assert {
+        band: report["totals"][f"risk_{band}"]
+        for band in ("clear", "low", "elevated", "high", "unrated")
+    } == {
+        "clear": 1, "low": 1, "elevated": 1, "high": 1, "unrated": 0,
+    }
