@@ -49,3 +49,19 @@ def test_lookup_history_filter_rejects_reversed_dates_and_excludes_missing_dates
 
     assert filter_lookup_history(rows, start_date="2026-11-20", end_date="2026-11-01") == []
     assert filter_lookup_history(rows, start_date="2026-11-01", end_date="2026-11-20") == [rows[0]]
+
+
+def test_home_and_proxy_analytics_are_separate_workspaces():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'tabs.addTab(self._build_lookup_tab(), "Home")' in source
+    assert 'tabs.addTab(self._build_history_tab(), "Previous Lookups")' in source
+    assert 'tabs.addTab(self._build_proxy_quality_tab(), "Daily Proxy Quality")' in source
+    assert 'tabs.addTab(self._build_network_analysis_tab(), "Country / ASN / Network")' in source
+    assert 'tabs.addTab(self._build_reports_tab(), "Reports")' in source
+    assert 'tabs.addTab(self._build_dashboard_tab(), "Dashboard")' not in source
+    assert 'tabs.addTab(self._build_lookup_tab(), "IP Lookup")' not in source
+    home = source.split("def _build_lookup_tab", 1)[1].split("def _build_history_tab", 1)[0]
+    assert "self.ip_input = QLineEdit()" in home
+    assert "self.lookup_button = QPushButton" in home
+    assert "Export lookup CSV" not in home
+    assert "Export lookup PDF" not in home
