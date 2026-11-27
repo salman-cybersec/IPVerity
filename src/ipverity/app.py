@@ -495,6 +495,17 @@ class MainWindow(QMainWindow):
         self.history_label.setObjectName("muted")
         self.history_label.setWordWrap(True)
         layout.addWidget(self.history_label)
+        self.lookup_history_table = QTableWidget(0, 6)
+        self.lookup_history_table.setHorizontalHeaderLabels([
+            "Checked at", "IP address", "Source", "ISP / Organization", "Risk", "Reputation",
+        ])
+        self.lookup_history_table.setAlternatingRowColors(True)
+        self.lookup_history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.lookup_history_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.lookup_history_table.setSortingEnabled(True)
+        self.lookup_history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.lookup_history_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.lookup_history_table, 1)
         proxy_title = QLabel("Recent proxy checks")
         proxy_title.setObjectName("sectionTitle")
         layout.addWidget(proxy_title)
@@ -737,11 +748,38 @@ class MainWindow(QMainWindow):
 
     def refresh_history(self) -> None:
         try:
-            rows = recent_lookups(10)
+            rows = recent_lookups(100)
+            self.lookup_history_table.setSortingEnabled(False)
+            self.lookup_history_table.setRowCount(len(rows))
             self.history_label.setText(
-                "\n".join(f"{row['checked_at']}  |  {row['ip']}  |  {row['source']}" for row in rows)
-                or "No saved lookups yet."
+                "Lookup history is stored locally on this device."
+                if rows else "No saved lookups yet."
             )
+            for row_index, result in enumerate(rows):
+                reputation = result.get("reputation") or {}
+                reputation_status = str(reputation.get("status") or "not checked").replace("_", " ").title()
+                reputation_score = reputation.get("abuse_confidence_score")
+                reputation_text = (
+                    f"{reputation_status} · {reputation_score}%"
+                    if reputation_score is not None else reputation_status
+                )
+                risk_score = result.get("risk_score")
+                risk_level = result.get("risk_level")
+                risk_text = (
+                    f"{risk_score} · {str(risk_level).title()}"
+                    if risk_score is not None and risk_level else
+                    str(risk_score) if risk_score is not None else "Not scored"
+                )
+                values = [
+                    result.get("checked_at"), result.get("ip"), result.get("source"),
+                    result.get("isp") or result.get("organization"), risk_text, reputation_text,
+                ]
+                for column, value in enumerate(values):
+                    self.lookup_history_table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value not in (None, "") else "—"),
+                    )
+            self.lookup_history_table.setSortingEnabled(True)
             proxy_rows = recent_proxy_checks(100)
             self.proxy_history_table.setRowCount(len(proxy_rows))
             for row_index, result in enumerate(proxy_rows):
