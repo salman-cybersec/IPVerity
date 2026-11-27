@@ -76,6 +76,17 @@ def test_daily_proxy_analytics_includes_percentages_and_custom_trend_chart():
     assert 'f"{item[\'risk_elevated_percent\']:.1f}%"' in source
 
 
+def test_network_analytics_compares_working_failed_ratios_and_sample_size():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    network_tab = source.split("def _build_network_analysis_tab", 1)[1].split("def _build_reports_tab", 1)[0]
+    assert 'QTableWidget(0, 14)' in network_tab
+    assert '"Working Ratio", "Failed Ratio", "Sample Note"' in network_tab
+    refresh = source.split("def refresh_proxy_analytics", 1)[1].split("def export_proxy_quality_analytics", 1)[0]
+    assert 'item["failed_percent"]' in refresh
+    assert 'Small sample (<5)' in refresh
+    assert "Best observed group (5+ checks)" in refresh
+
+
 def test_daily_proxy_analytics_exposes_csv_export_action():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'QPushButton("Export analytics CSV")' in source
