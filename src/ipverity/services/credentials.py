@@ -1,0 +1,60 @@
+"""OS-backed credential storage for provider API keys."""
+
+from __future__ import annotations
+
+import keyring
+from keyring.errors import KeyringError
+
+SERVICE_NAME = "IPVerity"
+ABUSEIPDB_ACCOUNT = "abuseipdb-api-key"
+
+
+class CredentialStoreError(RuntimeError):
+    """Raised when a secure OS credential backend is unavailable."""
+
+
+def _ensure_backend() -> None:
+    try:
+        backend = keyring.get_keyring()
+        if float(getattr(backend, "priority", 0)) <= 0:
+            raise CredentialStoreError(
+                "No secure OS credential store is available. Configure the API key with the ABUSEIPDB_API_KEY environment variable instead."
+            )
+    except CredentialStoreError:
+        raise
+    except Exception as exc:
+        raise CredentialStoreError(
+            "The OS credential store is unavailable. Configure the API key with the ABUSEIPDB_API_KEY environment variable instead."
+        ) from exc
+
+
+def save_abuseipdb_key(value: str) -> None:
+    """Save a non-empty API key using the active OS credential backend."""
+    secret = value.strip()
+    if not secret:
+        raise ValueError("Enter an API key before saving.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, ABUSEIPDB_ACCOUNT, secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The API key could not be saved to the OS credential store.") from exc
+
+
+def get_abuseipdb_key() -> str | None:
+    """Return the saved API key, or None when no key is configured."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, ABUSEIPDB_ACCOUNT)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The API key could not be read from the OS credential store.") from exc
+
+
+def delete_abuseipdb_key() -> None:
+    """Delete the saved API key without exposing its value."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, ABUSEIPDB_ACCOUNT)
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The API key could not be removed from the OS credential store.") from exc
