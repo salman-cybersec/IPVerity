@@ -448,7 +448,12 @@ def export_proxy_quality_analytics_pdf(
                                fillColor=colors.HexColor(color_hex),
                                strokeColor=colors.HexColor(color_hex)))
             risk_chart.add(String(x, 2, label, fontSize=7, fillColor=colors.HexColor("#53657d")))
-            risk_chart.add(String(x, 10 + bar_height, str(count), fontSize=8,
+            try:
+                percent = float(totals.get(f"{key}_percent", 0) or 0)
+            except (TypeError, ValueError):
+                percent = 0.0
+            percent = max(0.0, min(100.0, percent))
+            risk_chart.add(String(x, 10 + bar_height, f"{count} ({percent:.1f}%)", fontSize=7,
                                   fillColor=colors.HexColor("#203653")))
         story.extend([risk_chart, Paragraph(
             "Distribution counts represent enriched exit-IP risk signals; Unrated means no usable risk classification was available.",
@@ -481,11 +486,12 @@ def export_proxy_quality_analytics_pdf(
         f"{float(row.get('risk_low_percent', 0) or 0):.1f}%",
         f"{float(row.get('risk_elevated_percent', 0) or 0):.1f}%",
         f"{float(row.get('risk_high_percent', 0) or 0):.1f}%",
+        f"{float(row.get('risk_unrated_percent', 0) or 0):.1f}%",
     ] for row in daily]
     if daily_rows:
         add_table("Daily connectivity &amp; exit-IP risk breakdown",
-                  ["Date", "Total", "Working", "Failed", "Unknown", "Work %", "Fail %", "Unknown %", "Clear %", "Low %", "Elevated %", "High %"],
-                  daily_rows, [22 * mm, 13 * mm, 15 * mm, 13 * mm, 15 * mm, 15 * mm, 15 * mm, 17 * mm, 15 * mm, 13 * mm, 18 * mm, 15 * mm])
+                  ["Date", "Total", "Working", "Failed", "Unknown", "Work %", "Fail %", "Unknown %", "Clear %", "Low %", "Elevated %", "High %", "Unrated %"],
+                  daily_rows, [22 * mm, 13 * mm, 15 * mm, 13 * mm, 15 * mm, 15 * mm, 15 * mm, 17 * mm, 15 * mm, 13 * mm, 18 * mm, 15 * mm, 17 * mm])
     network_rows = [[
         str(row.get("country") or "Unknown"), str(row.get("asn") or "Unknown"),
         str(row.get("network") or "Unknown"), str(row.get("total", 0)),
