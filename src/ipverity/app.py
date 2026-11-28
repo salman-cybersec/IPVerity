@@ -1416,17 +1416,50 @@ class MainWindow(QMainWindow):
         )
 
     def _add_result_section(self, title: str, values: dict[str, Any]) -> None:
+        """Render lookup intelligence as a readable, selectable SOC-style table."""
         group = QGroupBox(title)
-        form = QFormLayout(group)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        for key, value in values.items():
-            if isinstance(value, (dict, list, tuple)):
-                continue
-            display = "Not available" if value in (None, "") else str(value)
-            label = QLabel(display)
-            label.setWordWrap(True)
-            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            form.addRow(key.replace("_", " ").replace("%", " %").title(), label)
+        layout = QVBoxLayout(group)
+        rows = [
+            (key.replace("_", " ").replace("%", " %").title(), value)
+            for key, value in values.items()
+            if not isinstance(value, (dict, list, tuple))
+        ]
+        table = QTableWidget(len(rows), 2)
+        table.setHorizontalHeaderLabels(["INTELLIGENCE FIELD", "OBSERVED VALUE"])
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        table.setAlternatingRowColors(True)
+        table.setWordWrap(True)
+        table.setShowGrid(False)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        table.setStyleSheet(
+            "QTableWidget { border: 1px solid #d8dee8; border-radius: 7px; "
+            "alternate-background-color: #f4f7fb; background: #ffffff; "
+            "selection-background-color: #e8eef8; selection-color: #172033; }"
+            "QHeaderView::section { background: #edf1f6; color: #334155; "
+            "font-weight: 700; padding: 8px; border: 0; border-bottom: 1px solid #d8dee8; }"
+        )
+        for row, (key, value) in enumerate(rows):
+            if value in (None, ""):
+                display = "Not available"
+            elif isinstance(value, bool):
+                display = "Detected" if value else "Not detected"
+            else:
+                display = str(value)
+            field_item = QTableWidgetItem(key)
+            value_item = QTableWidgetItem(display)
+            field_item.setFlags(field_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            value_item.setFlags(value_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            value_item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            table.setItem(row, 0, field_item)
+            table.setItem(row, 1, value_item)
+        table.setMinimumHeight(min(560, max(112, len(rows) * 36 + 42)))
+        table.resizeRowsToContents()
+        layout.addWidget(table)
         self.result_layout.addWidget(group)
 
     def show_result(self, result: dict[str, Any]) -> None:

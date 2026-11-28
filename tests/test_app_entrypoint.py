@@ -26,6 +26,16 @@ def test_window_has_original_brand_icon():
 
 
 
+def test_ip_lookup_result_sections_use_readable_two_column_tables():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_result_section", 1)[1].split("def show_result", 1)[0]
+    assert 'QTableWidget(len(rows), 2)' in renderer
+    assert '["INTELLIGENCE FIELD", "OBSERVED VALUE"]' in renderer
+    assert "QHeaderView.ResizeMode.Stretch" in renderer
+    assert '"Detected" if value else "Not detected"' in renderer
+    assert "table.setWordWrap(True)" in renderer
+
+
 def test_lookup_history_filter_search_and_inclusive_date_range():
     from ipverity.app import filter_lookup_history
 
