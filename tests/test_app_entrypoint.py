@@ -609,6 +609,10 @@ def test_dashboard_investigation_case_notes_workspace_is_connected():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'QLabel("Investigation case notes")' in source
     assert 'self.dashboard_case_notes = QTextEdit()' in source
+    assert 'self._dashboard_selected_case = None' in source
+    assert 'self._dashboard_selected_case = case' in source
+    assert 'case_text = f' in source
+    assert 'Case: Not created' in source
     assert 'self.dashboard_case_status = QComboBox()' in source
     assert 'save_case_button.clicked.connect(self.save_dashboard_investigation_case)' in source
     assert 'get_investigation_case(ip)' in source
