@@ -1539,6 +1539,126 @@ class MainWindow(QMainWindow):
         layout.addWidget(table)
         self.result_layout.addWidget(group)
 
+    def _add_provider_comparison(self, result: dict[str, Any]) -> None:
+        """Render source coverage and field-level comparison without raw provider payloads."""
+        provider_results = result.get("provider_results")
+        coverage_data = result.get("provider_field_coverage")
+        if not isinstance(provider_results, dict) or not provider_results:
+            return
+
+        providers = [
+            (name, data)
+            for name, data in provider_results.items()
+            if isinstance(data, dict)
+        ][:2]
+        if not providers:
+            return
+
+        group = QGroupBox("PROVIDER VERIFICATION & FIELD COVERAGE")
+        layout = QVBoxLayout(group)
+        status = QLabel(str(result.get("comparison_status") or "Comparison status unavailable"))
+        status.setWordWrap(True)
+        status.setStyleSheet("font-weight: 700; color: #26364a; padding: 5px 2px;")
+        layout.addWidget(status)
+
+        coverage_table = QTableWidget(len(providers), 3)
+        coverage_table.setHorizontalHeaderLabels(["INTELLIGENCE SOURCE", "FIELDS AVAILABLE", "COVERAGE"])
+        coverage_table.verticalHeader().setVisible(False)
+        coverage_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        coverage_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        coverage_table.setAlternatingRowColors(True)
+        coverage_table.setShowGrid(False)
+        coverage_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        coverage_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        coverage_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+
+        source_labels = {}
+        for row, (name, _data) in enumerate(providers):
+            label = f"Source {'A' if row == 0 else 'B'}"
+            source_labels[name] = label
+            coverage = coverage_data.get(name, {}) if isinstance(coverage_data, dict) else {}
+            available = coverage.get("available_count")
+            total = coverage.get("total_fields")
+            percent = coverage.get("coverage_percent")
+            values = [
+                label,
+                f"{available}/{total}" if isinstance(available, int) and isinstance(total, int) else "Not available",
+                f"{percent}%" if isinstance(percent, (int, float)) else "Not available",
+            ]
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                coverage_table.setItem(row, column, item)
+        coverage_table.setMinimumHeight(max(100, len(providers) * 38 + 42))
+        layout.addWidget(coverage_table)
+
+        if len(providers) == 2:
+            fields = (
+                ("Country", "country"), ("Region / State", "region"),
+                ("City", "city"), ("Postal code", "postal"),
+                ("ISP", "isp"), ("ASN", "asn"), ("Network", "network"),
+                ("Timezone", "timezone"), ("Latitude", "latitude"),
+                ("Longitude", "longitude"), ("IP version", "version"),
+                ("Proxy detected", "is_proxy"), ("VPN detected", "is_vpn"),
+                ("Tor detected", "is_tor"), ("Hosting detected", "is_hosting"),
+                ("Relay detected", "is_relay"),
+                ("Residential proxy detected", "is_residential_proxy"),
+            )
+            differences = str(result.get("source_differences") or "")
+            comparison_table = QTableWidget(len(fields), 4)
+            comparison_table.setHorizontalHeaderLabels(
+                ["FIELD", "SOURCE A", "SOURCE B", "COMPARISON"]
+            )
+            comparison_table.verticalHeader().setVisible(False)
+            comparison_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            comparison_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+            comparison_table.setAlternatingRowColors(True)
+            comparison_table.setWordWrap(True)
+            comparison_table.setShowGrid(False)
+            comparison_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            comparison_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            comparison_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            comparison_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+
+            first = providers[0][1]
+            second = providers[1][1]
+            for row, (label, field) in enumerate(fields):
+                observed = [first.get(field), second.get(field)]
+                display_values = []
+                for value in observed:
+                    if value in (None, ""):
+                        display_values.append("Not available")
+                    elif isinstance(value, bool):
+                        display_values.append("Detected" if value else "Not detected")
+                    else:
+                        display_values.append(str(value))
+                if observed[0] in (None, "") or observed[1] in (None, ""):
+                    comparison = "Partial data"
+                elif any(part.strip().startswith(f"{field}:") for part in differences.split("|")):
+                    comparison = "Values differ"
+                else:
+                    comparison = "Consistent"
+                for column, value in enumerate((label, *display_values, comparison)):
+                    item = QTableWidgetItem(str(value))
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    comparison_table.setItem(row, column, item)
+            comparison_table.setMinimumHeight(min(700, len(fields) * 38 + 42))
+            comparison_table.resizeRowsToContents()
+            layout.addWidget(comparison_table)
+        else:
+            note = QLabel(
+                "Only one intelligence source returned data. Cross-source comparison is not possible; "
+                "missing values are not treated as negative findings."
+            )
+            note.setWordWrap(True)
+            layout.addWidget(note)
+
+        summary = QLabel(str(result.get("provider_field_coverage_summary") or "Field coverage summary unavailable"))
+        summary.setWordWrap(True)
+        summary.setStyleSheet("color: #536174; padding: 4px 2px;")
+        layout.addWidget(summary)
+        self.result_layout.addWidget(group)
+
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result, result.get("reputation")))
         self._last_lookup_result = dict(result)
@@ -1599,6 +1719,7 @@ class MainWindow(QMainWindow):
             "RDAP registry": result.get("rdap_registry"),
             "Abuse contact": result.get("abuse_contact"),
         })
+        self._add_provider_comparison(result)
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
