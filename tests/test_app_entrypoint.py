@@ -270,3 +270,20 @@ def test_risk_scorecard_does_not_treat_invalid_score_as_a_real_score():
     assert 'score_label = QLabel(f"{score}/100" if valid_score else "Not scored")' in renderer
     assert 'progress.setValue(score if valid_score else 0)' in renderer
 
+
+
+def test_risk_scorecard_renders_factor_contribution_table_and_cap_note():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
+    assert '"RISK FACTOR CONTRIBUTIONS"' in renderer
+    assert '["RISK FACTOR", "WEIGHTED POINTS", "OBSERVED EVIDENCE"]' in renderer
+    assert 'result.get("risk_contributions")' in renderer
+    assert 'result.get("risk_uncapped_points")' in renderer
+    assert "Missing or unavailable checks do not count as clean evidence." in renderer
+
+
+def test_risk_scorecard_does_not_display_untrusted_contribution_points():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
+    assert 'isinstance(points, int) and not isinstance(points, bool) and points > 0' in renderer
+    assert '"Not quantified"' in renderer
