@@ -370,3 +370,47 @@ def test_dashboard_risk_trend_widget_and_distribution_are_present():
     assert 'self.dashboard_ip_distribution: dict[str, tuple[QLabel, QProgressBar]]' in source
     assert 'summarize_dashboard_ip_risk(lookup_rows)' in source
     assert 'if period in {"7d", "30d"}' in source
+
+
+def test_dashboard_network_intelligence_summary_ranks_observed_fields_only():
+    from ipverity.app import summarize_dashboard_network_intelligence
+
+    rows = [
+        {"ip": "8.8.8.8", "country": "United States", "asn": "AS15169", "network_owner": "Google LLC", "version": 4, "rdap_status": "Available", "provider_count": 2},
+        {"ip": "8.8.4.4", "country": "United States", "asn": "AS15169", "network_owner": "Google LLC", "version": "IPv4", "rdap_status": "Available", "provider_count": 2},
+        {"ip": "1.1.1.1", "country": "Australia", "asn": "AS13335", "organization": "Cloudflare", "version": 4, "rdap_status": "Unavailable", "provider_count": 1},
+        {"ip": "2001:4860:4860::8888", "country": None, "asn": None, "version": 6},
+        {"ip": "", "country": "Must not count"},
+    ]
+
+    summary = summarize_dashboard_network_intelligence(rows)
+
+    assert summary["lookups"] == 4
+    assert summary["countries"] == [
+        {"name": "United States", "count": 2},
+        {"name": "Australia", "count": 1},
+    ]
+    assert summary["asns"] == [
+        {"name": "AS15169", "count": 2},
+        {"name": "AS13335", "count": 1},
+    ]
+    assert summary["network_owners"] == [
+        {"name": "Google LLC", "count": 2},
+        {"name": "Cloudflare", "count": 1},
+    ]
+    assert summary["unique_countries"] == 2
+    assert summary["unique_asns"] == 2
+    assert summary["ipv4"] == 3
+    assert summary["ipv6"] == 1
+    assert summary["rdap_available"] == 2
+    assert summary["multi_provider_verified"] == 2
+
+
+def test_dashboard_network_intelligence_widgets_are_connected_to_saved_lookup_data():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def summarize_dashboard_network_intelligence" in source
+    assert 'self.dashboard_country_table = QTableWidget(0, 2)' in source
+    assert 'self.dashboard_asn_table = QTableWidget(0, 2)' in source
+    assert 'self.dashboard_owner_table = QTableWidget(0, 2)' in source
+    assert "summarize_dashboard_network_intelligence(lookup_rows)" in source
+    assert '"Network intelligence overview"' in source

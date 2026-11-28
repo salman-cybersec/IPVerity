@@ -168,6 +168,69 @@ def summarize_dashboard_ip_risk(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"daily": daily, "distribution": distribution, "scored_lookups": sum(distribution.values())}
 
 
+def summarize_dashboard_network_intelligence(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize observed country, ASN and registration coverage from saved IP lookups."""
+    from collections import Counter
+
+    countries: Counter[str] = Counter()
+    asns: Counter[str] = Counter()
+    owners: Counter[str] = Counter()
+    versions: Counter[str] = Counter()
+    valid_rows = 0
+    rdap_available = 0
+    multi_provider = 0
+
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        ip = item.get("ip")
+        if not isinstance(ip, str) or not ip.strip():
+            continue
+        valid_rows += 1
+        country = item.get("country")
+        if isinstance(country, str) and country.strip():
+            countries[country.strip()] += 1
+        asn_value = item.get("asn") or item.get("asn_number")
+        if isinstance(asn_value, dict):
+            asn_value = asn_value.get("asn") or asn_value.get("number") or asn_value.get("name")
+        if isinstance(asn_value, (str, int)) and not isinstance(asn_value, bool) and str(asn_value).strip():
+            asns[str(asn_value).strip()] += 1
+        owner = item.get("network_owner") or item.get("network_name") or item.get("organization") or item.get("isp")
+        if isinstance(owner, str) and owner.strip():
+            owners[owner.strip()] += 1
+        version = item.get("version")
+        if version in (4, "4", "IPv4"):
+            versions["IPv4"] += 1
+        elif version in (6, "6", "IPv6"):
+            versions["IPv6"] += 1
+        elif isinstance(ip, str) and ":" in ip:
+            versions["IPv6"] += 1
+        elif isinstance(ip, str) and "." in ip:
+            versions["IPv4"] += 1
+        if str(item.get("rdap_status") or "").casefold() == "available":
+            rdap_available += 1
+        provider_count = item.get("provider_count")
+        if isinstance(provider_count, int) and not isinstance(provider_count, bool) and provider_count >= 2:
+            multi_provider += 1
+
+    rank = lambda counter: [
+        {"name": name, "count": count}
+        for name, count in sorted(counter.items(), key=lambda pair: (-pair[1], pair[0].casefold()))[:5]
+    ]
+    return {
+        "lookups": valid_rows,
+        "countries": rank(countries),
+        "asns": rank(asns),
+        "network_owners": rank(owners),
+        "unique_countries": len(countries),
+        "unique_asns": len(asns),
+        "ipv4": versions["IPv4"],
+        "ipv6": versions["IPv6"],
+        "rdap_available": rdap_available,
+        "multi_provider_verified": multi_provider,
+    }
+
+
 class RiskTrendChart(QWidget):
     """Small dependency-free dashboard chart for daily average IP risk scores."""
 
@@ -642,6 +705,66 @@ class MainWindow(QMainWindow):
         ip_analytics_row.addWidget(distribution_panel, 1)
         layout.addLayout(ip_analytics_row)
 
+        network_heading = QLabel("Network intelligence overview")
+        network_heading.setObjectName("sectionTitle")
+        network_caption = QLabel("Aggregated from saved IP lookup records; unavailable fields are excluded, not guessed.")
+        network_caption.setObjectName("muted")
+        layout.addWidget(network_heading)
+        layout.addWidget(network_caption)
+
+        network_metrics = QHBoxLayout()
+        self.dashboard_network_metrics: dict[str, QLabel] = {}
+        for key, title in (
+            ("lookups", "SAVED IP RECORDS"),
+            ("unique_countries", "COUNTRIES OBSERVED"),
+            ("unique_asns", "UNIQUE ASNs"),
+            ("rdap_available", "RDAP RECORDS"),
+            ("multi_provider_verified", "MULTI-SOURCE CHECKS"),
+            ("ipv4", "IPv4"),
+            ("ipv6", "IPv6"),
+        ):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            value = QLabel("0")
+            value.setObjectName("metricValueSmall")
+            name = QLabel(title)
+            name.setObjectName("muted")
+            panel_layout.addWidget(value)
+            panel_layout.addWidget(name)
+            network_metrics.addWidget(panel)
+            self.dashboard_network_metrics[key] = value
+        layout.addLayout(network_metrics)
+
+        rankings = QHBoxLayout()
+        self.dashboard_country_table = QTableWidget(0, 2)
+        self.dashboard_country_table.setHorizontalHeaderLabels(["COUNTRY", "LOOKUPS"])
+        self.dashboard_asn_table = QTableWidget(0, 2)
+        self.dashboard_asn_table.setHorizontalHeaderLabels(["ASN", "LOOKUPS"])
+        self.dashboard_owner_table = QTableWidget(0, 2)
+        self.dashboard_owner_table.setHorizontalHeaderLabels(["NETWORK / ORGANIZATION", "LOOKUPS"])
+        for table in (self.dashboard_country_table, self.dashboard_asn_table, self.dashboard_owner_table):
+            table.setAlternatingRowColors(True)
+            table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            table.verticalHeader().setVisible(False)
+            table.setMinimumHeight(190)
+        for title, table in (
+            ("TOP COUNTRIES", self.dashboard_country_table),
+            ("TOP ASNs", self.dashboard_asn_table),
+            ("TOP NETWORK OWNERS", self.dashboard_owner_table),
+        ):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            label = QLabel(title)
+            label.setObjectName("sectionTitle")
+            panel_layout.addWidget(label)
+            panel_layout.addWidget(table)
+            rankings.addWidget(panel, 1)
+        layout.addLayout(rankings)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -694,6 +817,19 @@ class MainWindow(QMainWindow):
                 count_label.setText(f"{count:,}")
                 bar.setValue(round((count / total_scored) * 100) if total_scored else 0)
             self.dashboard_ip_distribution_total.setText(f"{total_scored:,} scored lookups")
+            network_summary = summarize_dashboard_network_intelligence(lookup_rows)
+            for key, label in self.dashboard_network_metrics.items():
+                label.setText(f"{network_summary.get(key, 0):,}")
+            for table, key in (
+                (self.dashboard_country_table, "countries"),
+                (self.dashboard_asn_table, "asns"),
+                (self.dashboard_owner_table, "network_owners"),
+            ):
+                ranked = network_summary[key]
+                table.setRowCount(len(ranked))
+                for row_index, entry in enumerate(ranked):
+                    table.setItem(row_index, 0, QTableWidgetItem(str(entry["name"])))
+                    table.setItem(row_index, 1, QTableWidgetItem(f'{entry["count"]:,}'))
             rows = snapshot["recent_activity"]
             self.dashboard_activity.setRowCount(len(rows))
             for row_index, item in enumerate(rows):
