@@ -3349,7 +3349,7 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setFormat("Starting…")
         self.proxy_status.setText("Parsing entries and testing authorized proxies…")
         # Use the configured cap; the UI and service both enforce a safe maximum of 100.
-        concurrency = min(100, max(50, self.proxy_concurrency.value()))
+        concurrency = 100
         self.proxy_concurrency.setValue(concurrency)
         worker = ProxyBatchWorker(
             raw, concurrency,
