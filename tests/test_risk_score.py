@@ -108,3 +108,47 @@ def test_fraud_and_phishing_categories_are_included_in_final_assessment():
     assert "fraudulent transactions" in result["risk_summary"]
     assert "phishing" in result["risk_summary"]
     assert result["risk_score"] > 0
+
+
+
+@pytest.mark.parametrize("count", [True, False, "4", -1, None])
+def test_malformed_report_counts_do_not_contribute_to_score(count):
+    result = calculate_risk(
+        {},
+        {"status": "available", "abuse_confidence_score": 90, "evidence_count": count},
+    )
+    assert result["risk_score"] == 0
+    assert any("incomplete" in item.casefold() for item in result["risk_evidence_notes"])
+
+
+@pytest.mark.parametrize("categories", ["7", 7, True, None, {"7": "phishing"}])
+def test_malformed_category_payloads_do_not_crash_or_create_findings(categories):
+    result = calculate_risk(
+        {},
+        {
+            "status": "available",
+            "abuse_confidence_score": 50,
+            "evidence_count": 2,
+            "categories": categories,
+        },
+    )
+    assert result["risk_score"] > 0
+    assert "phishing" not in result["risk_summary"]
+
+
+def test_categories_from_unavailable_source_are_not_presented_as_verified_findings():
+    result = calculate_risk(
+        {},
+        {"status": "unavailable", "categories": ["7"], "evidence_count": 3},
+    )
+    assert "phishing" not in result["risk_summary"]
+    assert result["risk_score"] == 0
+
+
+def test_boolean_abuse_confidence_is_not_accepted_as_numeric_score():
+    result = calculate_risk(
+        {},
+        {"status": "available", "abuse_confidence_score": True, "evidence_count": 3},
+    )
+    assert result["risk_score"] == 0
+    assert any("incomplete" in item.casefold() for item in result["risk_evidence_notes"])
