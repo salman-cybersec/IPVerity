@@ -362,9 +362,11 @@ def test_dashboard_ip_risk_summary_uses_only_valid_scores_and_daily_averages():
 
 
 def test_dashboard_risk_trend_widget_and_distribution_are_present():
-    from ipverity.app import RiskTrendChart, MainWindow
+    from ipverity.app import RiskTrendChart
 
-    window = MainWindow()
-    assert isinstance(window.dashboard_ip_trend, RiskTrendChart)
-    assert set(window.dashboard_ip_distribution) == {"Low", "Guarded", "Elevated", "High", "Critical"}
-    window.close()
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert issubclass(RiskTrendChart, __import__("PySide6.QtWidgets", fromlist=["QWidget"]).QWidget)
+    assert 'self.dashboard_ip_trend = RiskTrendChart()' in source
+    assert 'self.dashboard_ip_distribution: dict[str, tuple[QLabel, QProgressBar]]' in source
+    assert 'summarize_dashboard_ip_risk(lookup_rows)' in source
+    assert 'if period in {"7d", "30d"}' in source

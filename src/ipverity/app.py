@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import sys
 import threading
@@ -672,6 +673,19 @@ class MainWindow(QMainWindow):
                 label.setText(f"{snapshot['risk'].get(key, 0):,}")
             rows = snapshot["recent_activity"]
             lookup_rows = recent_lookups(limit=500)
+            if period in {"7d", "30d"}:
+                cutoff = datetime.now(timezone.utc) - timedelta(days=7 if period == "7d" else 30)
+                filtered_lookups = []
+                for lookup in lookup_rows:
+                    try:
+                        checked = datetime.fromisoformat(str(lookup.get("checked_at", "")).replace("Z", "+00:00"))
+                        if checked.tzinfo is None:
+                            checked = checked.replace(tzinfo=timezone.utc)
+                        if checked.astimezone(timezone.utc) >= cutoff:
+                            filtered_lookups.append(lookup)
+                    except ValueError:
+                        continue
+                lookup_rows = filtered_lookups
             analytics = summarize_dashboard_ip_risk(lookup_rows)
             self.dashboard_ip_trend.set_data(analytics["daily"])
             total_scored = analytics["scored_lookups"]
