@@ -3,6 +3,18 @@ import csv
 from ipverity.services.reporting import export_csv, export_pdf, summarize_results
 
 
+def _extract_pdf_text(path):
+    """Extract rendered PDF text instead of assuming strings are stored as raw bytes."""
+    from PySide6.QtPdf import QPdfDocument
+
+    document = QPdfDocument()
+    assert document.load(str(path)) == QPdfDocument.Error.None_
+    return "\\n".join(
+        document.getAllText(page).text()
+        for page in range(document.pageCount())
+    )
+
+
 def _sample_results():
     return [{
         "proxy": "http://alice:****@192.0.2.10:8080",
@@ -250,8 +262,9 @@ def test_ip_lookup_exports_all_detected_network_flags_and_provider_coverage(tmp_
     assert export_ip_lookup_pdf(result, pdf_path) == 1
     pdf_content = pdf_path.read_bytes()
     assert b"Provider verification & coverage" in pdf_content
-    assert b"Residential proxy" in pdf_content
-    assert b"Anycast" in pdf_content
+    extracted_text = _extract_pdf_text(pdf_path)
+    assert "Residential proxy" in extracted_text
+    assert "Anycast" in extracted_text
 
 
 
@@ -333,7 +346,7 @@ def test_ip_lookup_report_exports_structured_risk_contributions_to_csv_and_pdf(t
     pdf_content = pdf_path.read_bytes()
     assert pdf_content.startswith(b"%PDF-")
     assert b"Risk factor contribution breakdown" in pdf_content
-    assert b"Tor exit activity (+30)" in pdf_content
+    assert "Tor exit activity (+30)" in _extract_pdf_text(pdf_path)
 
 
 def test_ip_lookup_report_ignores_malformed_risk_contribution_entries():
