@@ -198,6 +198,18 @@ IP_LOOKUP_REPORT_FIELDS = (
     ("isp", "ISP"),
     ("organization", "Organization"),
     ("asn", "ASN"),
+    ("network_name", "Registered network name"),
+    ("network_owner", "Network owner / registrant"),
+    ("network_handle", "Network handle"),
+    ("network_type", "Network allocation type"),
+    ("rdap_cidr", "Registered CIDR"),
+    ("network_start_address", "Registered range start"),
+    ("network_end_address", "Registered range end"),
+    ("parent_network", "Parent network"),
+    ("allocation_date", "Allocation / registration date"),
+    ("last_network_update", "Last network record update"),
+    ("rdap_status", "RDAP record status"),
+    ("rdap_registry", "RDAP registry"),
     ("is_tor", "Tor"),
     ("is_proxy", "Proxy"),
     ("is_vpn", "VPN"),
@@ -337,6 +349,9 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
 
     identity_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
         "ip", "country", "region", "city", "isp", "organization", "asn", "checked_at",
+        "network_name", "network_owner", "network_handle", "network_type", "rdap_cidr",
+        "network_start_address", "network_end_address", "parent_network", "allocation_date",
+        "last_network_update", "rdap_status", "rdap_registry",
     })
     add_section("IP details", identity_fields, safe)
     assessment_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {

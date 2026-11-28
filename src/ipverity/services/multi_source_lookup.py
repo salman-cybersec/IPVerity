@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import ipaddress
 from datetime import datetime, timezone
 from typing import Any
 
@@ -11,6 +12,94 @@ import httpx
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip, normalize_ip
 
 IPAPI_BASE = "https://ipapi.co"
+RDAP_BASE = "https://rdap.org/ip"
+
+
+def _rdap_vcard_value(entity: dict[str, Any], field_name: str) -> str | None:
+    vcard = entity.get("vcardArray")
+    if not isinstance(vcard, list) or len(vcard) < 2 or not isinstance(vcard[1], list):
+        return None
+    for item in vcard[1]:
+        if isinstance(item, list) and len(item) >= 4 and item[0] == field_name:
+            value = item[3]
+            if isinstance(value, list):
+                value = " ".join(str(part) for part in value if part)
+            if value not in (None, ""):
+                return str(value)
+    return None
+
+
+def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
+    """Fetch the authoritative RDAP registration record for a public IP."""
+    address = ipaddress.ip_address(ip)
+    if not address.is_global:
+        return {"rdap_status": "Skipped — non-public IP address"}
+    response = httpx.get(
+        f"{RDAP_BASE}/{ip}",
+        timeout=min(timeout, 6.0),
+        follow_redirects=True,
+        headers={
+            "User-Agent": "IPVerity/0.1.0",
+            "Accept": "application/rdap+json, application/json",
+        },
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise IPLookupError("RDAP returned an invalid registration record.")
+
+    start = payload.get("startAddress")
+    end = payload.get("endAddress")
+    if start and end:
+        try:
+            first, last = ipaddress.ip_address(start), ipaddress.ip_address(end)
+            if first.version != address.version or last.version != address.version or not first <= address <= last:
+                raise IPLookupError("RDAP returned a network range that does not contain the requested IP.")
+        except ValueError as exc:
+            raise IPLookupError("RDAP returned an invalid IP range.") from exc
+
+    cidrs = []
+    for item in payload.get("cidr0_cidrs", []) if isinstance(payload.get("cidr0_cidrs"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        prefix = item.get("v4prefix") or item.get("v6prefix")
+        length = item.get("length")
+        if prefix is not None and length is not None:
+            cidrs.append(f"{prefix}/{length}")
+
+    owner = None
+    entities = payload.get("entities")
+    if isinstance(entities, list):
+        preferred = {"registrant", "administrative", "technical"}
+        ordered = sorted(
+            (entity for entity in entities if isinstance(entity, dict)),
+            key=lambda entity: 0 if preferred.intersection(entity.get("roles", [])) else 1,
+        )
+        for entity in ordered:
+            owner = _rdap_vcard_value(entity, "org") or _rdap_vcard_value(entity, "fn")
+            if owner:
+                break
+
+    events = {}
+    for event in payload.get("events", []) if isinstance(payload.get("events"), list) else []:
+        if isinstance(event, dict) and event.get("eventAction") and event.get("eventDate"):
+            events[str(event["eventAction"]).casefold()] = event["eventDate"]
+
+    return {
+        "rdap_status": "Available",
+        "network_name": payload.get("name"),
+        "network_owner": owner,
+        "network_handle": payload.get("handle"),
+        "network_type": payload.get("type"),
+        "network_start_address": start,
+        "network_end_address": end,
+        "rdap_cidr": ", ".join(cidrs) if cidrs else None,
+        "rdap_ip_range": f"{start} – {end}" if start and end else None,
+        "parent_network": payload.get("parentHandle"),
+        "allocation_date": events.get("registration"),
+        "last_network_update": events.get("last changed"),
+        "rdap_registry": payload.get("port43"),
+    }
 
 
 def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
@@ -61,14 +150,23 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
     def fetch_ipapi() -> dict[str, Any]:
         return _lookup_ipapi(ip, timeout)
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    def fetch_rdap() -> dict[str, Any]:
+        return _lookup_rdap(ip, timeout)
+
+    rdap_data: dict[str, Any] = {}
+    with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {
             "ipwho.is": pool.submit(fetch_ipwho),
             "ipapi.co": pool.submit(fetch_ipapi),
+            "RDAP": pool.submit(fetch_rdap),
         }
         for name, future in futures.items():
             try:
-                results[name] = future.result()
+                data = future.result()
+                if name == "RDAP":
+                    rdap_data = data
+                else:
+                    results[name] = data
             except Exception as exc:
                 failures[name] = str(exc)[:240]
 
@@ -126,8 +224,9 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "latitude": merged("latitude"),
         "longitude": merged("longitude"),
         "network": merged("network", "range"),
-        "ip_range": merged("range", "network"),
+        "ip_range": rdap_data.get("rdap_cidr") or merged("range", "network"),
         "domain": merged("domain"),
+        **rdap_data,
         "continent": merged("continent"),
         "timezone": merged("timezone"),
         "isp": merged("isp", "organization"),
@@ -147,8 +246,9 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             for name, data in results.items()
         },
         "verification_coverage": "Live lookup completed against: " + ", ".join(results) + ". AbuseIPDB is checked separately when an API key is configured; other services are not represented as checked unless an adapter returns data.",
-        "provider_status": " | ".join(source_status),
+        "provider_status": " | ".join(source_status) + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
         "source_differences": " | ".join(differences) if differences else "No differences in shared fields",
         "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
+        "rdap_error": failures.get("RDAP"),
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }

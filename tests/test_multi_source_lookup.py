@@ -6,6 +6,69 @@ from ipverity.services.ip_lookup import IPLookupError
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 
 
+def test_rdap_parser_extracts_network_owner_range_and_registration_events(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "name": "Example Public Network",
+        "handle": "NET-8-8-8-0-1",
+        "type": "DIRECT ALLOCATION",
+        "startAddress": "8.8.8.0",
+        "endAddress": "8.8.8.255",
+        "parentHandle": "NET-PARENT",
+        "cidr0_cidrs": [{"v4prefix": "8.8.8.0", "length": 24}],
+        "events": [
+            {"eventAction": "registration", "eventDate": "2000-03-14T00:00:00Z"},
+            {"eventAction": "last changed", "eventDate": "2025-01-01T00:00:00Z"},
+        ],
+        "entities": [{
+            "roles": ["registrant"],
+            "vcardArray": ["vcard", [["org", {}, "text", "Example Network Owner"]]],
+        }],
+        "port43": "whois.example.net",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_rdap("8.8.8.8", 5)
+
+    assert result["rdap_status"] == "Available"
+    assert result["network_name"] == "Example Public Network"
+    assert result["network_owner"] == "Example Network Owner"
+    assert result["rdap_cidr"] == "8.8.8.0/24"
+    assert result["rdap_ip_range"] == "8.8.8.0 – 8.8.8.255"
+    assert result["allocation_date"] == "2000-03-14T00:00:00Z"
+    assert result["last_network_update"] == "2025-01-01T00:00:00Z"
+
+
+def test_rdap_skips_private_addresses_without_external_request(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    def unexpected_request(*args, **kwargs):
+        raise AssertionError("Private IPs must not be sent to external RDAP services")
+
+    monkeypatch.setattr(service.httpx, "get", unexpected_request)
+    assert service._lookup_rdap("192.168.1.10", 5) == {
+        "rdap_status": "Skipped — non-public IP address"
+    }
+
+
+def test_rdap_rejects_a_network_range_that_does_not_contain_the_ip(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "startAddress": "1.1.1.0",
+        "endAddress": "1.1.1.255",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="does not contain"):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
 def test_multi_source_lookup_reports_provider_agreement(monkeypatch):
     from ipverity.services import multi_source_lookup as service
 
@@ -23,6 +86,9 @@ def test_multi_source_lookup_reports_provider_agreement(monkeypatch):
         "asn": "AS15169", "network": "8.8.8.0/24",
     }
     monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available", "rdap_cidr": "8.8.8.0/24"
+    })
 
     result = lookup_ip_multi_source("8.8.8.8")
 
@@ -68,6 +134,7 @@ def test_multi_source_lookup_survives_secondary_provider_failure(monkeypatch):
     def fail(*args, **kwargs):
         raise RuntimeError("provider unavailable")
     monkeypatch.setattr(service.httpx, "get", fail)
+    monkeypatch.setattr(service, "_lookup_rdap", fail)
 
     result = lookup_ip_multi_source("8.8.8.8")
 
@@ -83,6 +150,7 @@ def test_multi_source_lookup_fails_when_all_providers_fail(monkeypatch):
         raise IPLookupError("offline")
     monkeypatch.setattr(service, "lookup_ip", fail)
     monkeypatch.setattr(service.httpx, "get", fail)
+    monkeypatch.setattr(service, "_lookup_rdap", fail)
 
     with pytest.raises(IPLookupError, match="All IP intelligence providers failed"):
         lookup_ip_multi_source("8.8.8.8")

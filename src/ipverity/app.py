@@ -1403,7 +1403,7 @@ class MainWindow(QMainWindow):
             self.status.setText("Enter an IP address first.")
             return
         self.lookup_button.setEnabled(False)
-        self.status.setText("Contacting IP intelligence provider…")
+        self.status.setText("Checking IP intelligence, network ownership and RDAP registration…")
         try:
             api_key = get_abuseipdb_key()
         except CredentialStoreError as exc:
@@ -1585,6 +1585,18 @@ class MainWindow(QMainWindow):
             "Hostname": result.get("hostname"),
             "Hosted domains": result.get("hosted_domains"),
             "AS type": result.get("as_type"),
+            "Registered network name": result.get("network_name"),
+            "Network owner / registrant": result.get("network_owner"),
+            "Network handle": result.get("network_handle"),
+            "Network allocation type": result.get("network_type"),
+            "Registered CIDR": result.get("rdap_cidr"),
+            "Registered IP range start": result.get("network_start_address"),
+            "Registered IP range end": result.get("network_end_address"),
+            "Parent network": result.get("parent_network"),
+            "Allocation / registration date": result.get("allocation_date"),
+            "Last network record update": result.get("last_network_update"),
+            "RDAP record status": result.get("rdap_status"),
+            "RDAP registry": result.get("rdap_registry"),
             "Abuse contact": result.get("abuse_contact"),
         })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
