@@ -245,6 +245,8 @@ IP_LOOKUP_REPORT_FIELDS = (
     ("rdap_status", "RDAP record status"),
     ("rdap_registry", "RDAP registry"),
     ("provider_count", "Geolocation provider count"),
+    ("comparison_status", "Provider comparison status"),
+    ("provider_field_coverage_summary", "Provider field coverage"),
     ("source", "Geolocation data sources"),
     ("provider_status", "Provider availability"),
     ("source_differences", "Provider field differences"),
@@ -430,7 +432,8 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
     })
     add_section("IP details", identity_fields, safe)
     provider_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
-        "provider_count", "source", "provider_status", "source_differences",
+        "provider_count", "comparison_status", "provider_field_coverage_summary",
+        "source", "provider_status", "source_differences",
         "verification_coverage", "provider_errors", "rdap_error",
     })
     add_section("Provider verification & coverage", provider_fields, safe)
