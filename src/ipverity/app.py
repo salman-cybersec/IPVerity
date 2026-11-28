@@ -174,7 +174,7 @@ class ProxyBatchWorker(QObject):
                     line for line in raw_lines
                     if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
                 ]
-            endpoints, parse_errors = parse_proxy_batch("\\n".join(raw_lines))
+            endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
             parsed_count = len(endpoints)
             endpoints = filter_proxy_endpoints(
                 endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,

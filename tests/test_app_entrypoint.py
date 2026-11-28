@@ -173,3 +173,10 @@ def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
     assert "cypherxsamii@gmail.com" in source
     assert "abuse confidence" in source
     assert "ipwho.is and ipapi.co" in source
+
+
+
+def test_proxy_batch_worker_joins_input_lines_with_real_newlines():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'parse_proxy_batch("\\n".join(raw_lines))' in source
+    assert 'parse_proxy_batch("\\\\n".join(raw_lines))' not in source
