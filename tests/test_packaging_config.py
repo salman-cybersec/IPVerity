@@ -35,7 +35,7 @@ def test_windows_workflow_builds_and_uploads_portable_zip_only():
     assert "Create portable ZIP" in workflow
     assert "IPVerity-Windows-x64.zip" in workflow
     assert "Upload portable ZIP artifact" in workflow
-    assert "actions/upload-artifact@v4" in workflow
+    assert "actions/upload-artifact@v6" in workflow
     assert "Install Inno Setup" not in workflow
     assert "Build Windows installer" not in workflow
     assert "Publish versioned GitHub release" not in workflow
