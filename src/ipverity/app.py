@@ -200,6 +200,50 @@ def summarize_dashboard_risk_changes(rows: list[dict[str, Any]]) -> dict[str, An
 
 
 
+
+def summarize_dashboard_ip_comparison(
+    rows: list[dict[str, Any]], first_ip: str, second_ip: str,
+) -> dict[str, Any]:
+    """Compare the latest valid saved observations for two distinct IP addresses."""
+    import ipaddress
+
+    try:
+        first = str(ipaddress.ip_address(first_ip.strip()))
+        second = str(ipaddress.ip_address(second_ip.strip()))
+    except (AttributeError, ValueError):
+        return {"first_ip": None, "second_ip": None, "first": None, "second": None}
+    if first == second:
+        return {"first_ip": first, "second_ip": second, "first": None, "second": None}
+
+    latest: dict[str, tuple[datetime, dict[str, Any]]] = {}
+    for item in rows:
+        if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
+            continue
+        try:
+            address = str(ipaddress.ip_address(item["ip"].strip()))
+        except ValueError:
+            continue
+        if address not in {first, second}:
+            continue
+        raw_time = item.get("checked_at")
+        if not isinstance(raw_time, str) or not raw_time.strip():
+            continue
+        try:
+            checked = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=timezone.utc)
+            checked = checked.astimezone(timezone.utc)
+        except ValueError:
+            continue
+        if address not in latest or checked > latest[address][0]:
+            latest[address] = (checked, dict(item))
+    return {
+        "first_ip": first,
+        "second_ip": second,
+        "first": latest.get(first, (None, None))[1],
+        "second": latest.get(second, (None, None))[1],
+    }
+
 def summarize_dashboard_ip_investigation(
     rows: list[dict[str, Any]], selected_ip: str,
 ) -> dict[str, Any]:
@@ -1117,6 +1161,45 @@ class MainWindow(QMainWindow):
         investigation_tables.addWidget(history_panel, 2)
         layout.addLayout(investigation_tables)
 
+
+        comparison_heading = QLabel("IP intelligence comparison")
+        comparison_heading.setObjectName("sectionTitle")
+        comparison_caption = QLabel("Compare the latest saved observations for two different IP addresses. Only recorded fields are compared; unavailable data is not treated as a match.")
+        comparison_caption.setObjectName("muted")
+        comparison_caption.setWordWrap(True)
+        layout.addWidget(comparison_heading)
+        layout.addWidget(comparison_caption)
+
+        comparison_controls = QHBoxLayout()
+        self.dashboard_compare_first = QComboBox()
+        self.dashboard_compare_second = QComboBox()
+        self.dashboard_compare_first.setMinimumWidth(220)
+        self.dashboard_compare_second.setMinimumWidth(220)
+        comparison_controls.addWidget(QLabel("IP A"))
+        comparison_controls.addWidget(self.dashboard_compare_first, 1)
+        comparison_controls.addWidget(QLabel("IP B"))
+        comparison_controls.addWidget(self.dashboard_compare_second, 1)
+        compare_button = QPushButton("Compare IPs")
+        compare_button.clicked.connect(self.refresh_dashboard_ip_comparison)
+        comparison_controls.addWidget(compare_button)
+        layout.addLayout(comparison_controls)
+
+        self.dashboard_comparison_summary = QLabel("Select two different saved IP addresses.")
+        self.dashboard_comparison_summary.setObjectName("muted")
+        self.dashboard_comparison_summary.setWordWrap(True)
+        layout.addWidget(self.dashboard_comparison_summary)
+        self.dashboard_comparison_table = QTableWidget(0, 4)
+        self.dashboard_comparison_table.setHorizontalHeaderLabels([
+            "INTELLIGENCE FIELD", "IP A", "IP B", "COMPARISON",
+        ])
+        self.dashboard_comparison_table.setAlternatingRowColors(True)
+        self.dashboard_comparison_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.dashboard_comparison_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.dashboard_comparison_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.dashboard_comparison_table.horizontalHeader().setStretchLastSection(True)
+        self.dashboard_comparison_table.setMinimumHeight(300)
+        layout.addWidget(self.dashboard_comparison_table)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -1265,6 +1348,20 @@ class MainWindow(QMainWindow):
             self.dashboard_investigation_ip.setCurrentIndex(ordered.index(selected))
         self.dashboard_investigation_ip.blockSignals(False)
         self.refresh_dashboard_ip_investigation()
+        if hasattr(self, "dashboard_compare_first"):
+            for selector in (self.dashboard_compare_first, self.dashboard_compare_second):
+                current = selector.currentData()
+                selector.blockSignals(True)
+                selector.clear()
+                for address in ordered:
+                    selector.addItem(address, address)
+                if current in ordered:
+                    selector.setCurrentIndex(ordered.index(current))
+                selector.blockSignals(False)
+            if self.dashboard_compare_first.count() >= 2:
+                if self.dashboard_compare_second.currentData() == self.dashboard_compare_first.currentData():
+                    self.dashboard_compare_second.setCurrentIndex(1 if self.dashboard_compare_first.currentIndex() == 0 else 0)
+            self.refresh_dashboard_ip_comparison()
 
     def refresh_dashboard_ip_investigation(self, *_args: Any) -> None:
         """Render the selected IP's saved network evidence and lookup history."""
@@ -1370,6 +1467,100 @@ class MainWindow(QMainWindow):
                 self.dashboard_investigation_history.setItem(
                     row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"),
                 )
+
+
+    def refresh_dashboard_ip_comparison(self, *_args: Any) -> None:
+        """Render side-by-side latest saved intelligence for the chosen IP pair."""
+        if not hasattr(self, "dashboard_comparison_table"):
+            return
+        first_ip = self.dashboard_compare_first.currentData()
+        second_ip = self.dashboard_compare_second.currentData()
+        if not first_ip or not second_ip:
+            self.dashboard_comparison_summary.setText("At least two valid saved IP addresses are required for comparison.")
+            self.dashboard_comparison_table.setRowCount(0)
+            return
+        if first_ip == second_ip:
+            self.dashboard_comparison_summary.setText("Choose two different IP addresses.")
+            self.dashboard_comparison_table.setRowCount(0)
+            return
+        comparison = summarize_dashboard_ip_comparison(
+            getattr(self, "_dashboard_investigation_rows", []), str(first_ip), str(second_ip),
+        )
+        first, second = comparison["first"], comparison["second"]
+        if first is None or second is None:
+            self.dashboard_comparison_summary.setText("A valid saved observation is missing for one or both selected IP addresses.")
+            self.dashboard_comparison_table.setRowCount(0)
+            return
+
+        def display(value: Any) -> str:
+            if value is None or value == "":
+                return "Not available"
+            if isinstance(value, bool):
+                return "Detected" if value else "Not detected"
+            if isinstance(value, dict):
+                for key in ("asn", "number", "name"):
+                    if value.get(key) not in (None, ""):
+                        return str(value[key])
+                return "Structured value recorded"
+            if isinstance(value, (list, tuple)):
+                return ", ".join(str(part) for part in value) if value else "Not available"
+            return str(value)
+
+        def risk_score(record: dict[str, Any]) -> int | None:
+            value = record.get("risk_score")
+            return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100 else None
+
+        reputation_a = first.get("reputation") if isinstance(first.get("reputation"), dict) else {}
+        reputation_b = second.get("reputation") if isinstance(second.get("reputation"), dict) else {}
+        fields = [
+            ("Latest checked", first.get("checked_at"), second.get("checked_at"), "Timestamp comparison"),
+            ("Risk score (/100)", risk_score(first), risk_score(second), "Score difference"),
+            ("Risk severity", first.get("risk_level"), second.get("risk_level"), "Classification"),
+            ("Country", first.get("country"), second.get("country"), "Geographic match"),
+            ("Region", first.get("region"), second.get("region"), "Regional match"),
+            ("City", first.get("city"), second.get("city"), "City match"),
+            ("ISP", first.get("isp"), second.get("isp"), "Network provider match"),
+            ("Organization", first.get("organization"), second.get("organization"), "Organization match"),
+            ("Network owner", first.get("network_owner") or first.get("network_name"), second.get("network_owner") or second.get("network_name"), "Network ownership match"),
+            ("ASN", first.get("asn") or first.get("asn_number"), second.get("asn") or second.get("asn_number"), "ASN match"),
+            ("Hostname", first.get("hostname"), second.get("hostname"), "Hostname match"),
+            ("RDAP network", first.get("rdap_name"), second.get("rdap_name"), "Registration name match"),
+            ("RDAP CIDR", first.get("rdap_cidr"), second.get("rdap_cidr"), "Registered range match"),
+            ("Tor", first.get("is_tor"), second.get("is_tor"), "Observed flag"),
+            ("VPN", first.get("is_vpn"), second.get("is_vpn"), "Observed flag"),
+            ("Proxy", first.get("is_proxy"), second.get("is_proxy"), "Observed flag"),
+            ("Hosting", first.get("is_hosting"), second.get("is_hosting"), "Observed flag"),
+            ("Relay", first.get("is_relay"), second.get("is_relay"), "Observed flag"),
+            ("Reputation status", reputation_a.get("status"), reputation_b.get("status"), "Provider status"),
+            ("Abuse confidence (/100)", reputation_a.get("abuse_confidence_score"), reputation_b.get("abuse_confidence_score"), "Confidence difference"),
+            ("Reputation reports", reputation_a.get("evidence_count"), reputation_b.get("evidence_count"), "Report-count difference"),
+            ("Provider coverage", first.get("provider_count"), second.get("provider_count"), "Source count"),
+        ]
+        self.dashboard_comparison_table.setRowCount(len(fields))
+        for row_index, (label, value_a, value_b, comparison_label) in enumerate(fields):
+            a_text, b_text = display(value_a), display(value_b)
+            if label == "Risk score (/100)" and isinstance(value_a, int) and isinstance(value_b, int):
+                outcome = f"{value_a - value_b:+d} points (A − B)"
+            elif label in {"Abuse confidence (/100)", "Reputation reports"} and isinstance(value_a, int) and not isinstance(value_a, bool) and isinstance(value_b, int) and not isinstance(value_b, bool):
+                outcome = f"{value_a - value_b:+d} (A − B)"
+            elif value_a is None or value_a == "" or value_b is None or value_b == "":
+                outcome = "Insufficient saved data"
+            elif isinstance(value_a, bool) and isinstance(value_b, bool):
+                outcome = "Same observation" if value_a == value_b else "Different observations"
+            else:
+                outcome = "Same recorded value" if a_text.casefold() == b_text.casefold() else "Different recorded values"
+            values = [label, a_text, b_text, outcome]
+            for column, value in enumerate(values):
+                self.dashboard_comparison_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+        score_a, score_b = risk_score(first), risk_score(second)
+        if score_a is not None and score_b is not None:
+            score_note = f"Risk scores: A {score_a}/100 · B {score_b}/100 · difference {score_a - score_b:+d} points."
+        else:
+            score_note = "Risk score comparison unavailable because one or both saved scores are missing."
+        self.dashboard_comparison_summary.setText(
+            f'{comparison["first_ip"]} vs {comparison["second_ip"]} · {score_note} '
+            "This compares saved observations, not a live recheck."
+        )
 
     def _build_proxy_quality_tab(self) -> QWidget:
         tab = QWidget()
