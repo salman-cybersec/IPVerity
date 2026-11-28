@@ -313,6 +313,8 @@ def _safe_ip_lookup_report(result: dict[str, Any]) -> dict[str, Any]:
     reputation = result.get("reputation")
     reputation = reputation if isinstance(reputation, dict) else {}
     safe["reputation"] = {key: reputation.get(key) for key, _ in REPUTATION_REPORT_FIELDS}
+    if safe["reputation"].get("comment") is not None:
+        safe["reputation"]["comment"] = str(safe["reputation"]["comment"])[:500]
     return safe
 
 
