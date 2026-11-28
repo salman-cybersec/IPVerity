@@ -1442,8 +1442,13 @@ class MainWindow(QMainWindow):
             )
         else:
             change_text = "Not enough valid scored observations to calculate a risk change."
+        case = getattr(self, "_dashboard_selected_case", None)
+        if isinstance(case, dict):
+            case_text = f'Case: {case.get("status", "Unknown")} · Analyst notes: {len(str(case.get("notes") or ""))} characters'
+        else:
+            case_text = "Case: Not created"
         self.dashboard_investigation_summary.setText(
-            f'{investigation["ip"]} · {len(history)} saved lookup(s) · Risk timeline: {change_text}'
+            f'{investigation["ip"]} · {len(history)} saved lookup(s) · Risk timeline: {change_text} · {case_text}'
         )
 
         reputation = latest.get("reputation")
@@ -1522,6 +1527,7 @@ class MainWindow(QMainWindow):
         """Load local case notes without changing the saved IP lookup evidence."""
         if not hasattr(self, "dashboard_case_notes"):
             return
+        self._dashboard_selected_case = None
         self.dashboard_case_notes.blockSignals(True)
         self.dashboard_case_notes.clear()
         self.dashboard_case_status.setCurrentIndex(0)
@@ -1536,6 +1542,7 @@ class MainWindow(QMainWindow):
             self.dashboard_case_notes.blockSignals(False)
             return
         if case:
+            self._dashboard_selected_case = case
             index = self.dashboard_case_status.findData(case["status"])
             if index >= 0:
                 self.dashboard_case_status.setCurrentIndex(index)
