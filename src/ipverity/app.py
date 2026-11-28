@@ -1174,6 +1174,15 @@ class MainWindow(QMainWindow):
         self.auth_proxy_status_filter.addItems(["All statuses", "Working", "Failed"])
         self.auth_proxy_status_filter.currentIndexChanged.connect(self.apply_auth_proxy_filters)
         filters.addWidget(self.auth_proxy_status_filter)
+        self.auth_proxy_protocol_filter = QComboBox()
+        self.auth_proxy_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
+        self.auth_proxy_protocol_filter.currentIndexChanged.connect(self.apply_auth_proxy_filters)
+        filters.addWidget(self.auth_proxy_protocol_filter)
+        self.auth_proxy_country_filter = QComboBox()
+        self.auth_proxy_country_filter.setEditable(True)
+        self.auth_proxy_country_filter.addItem("Any country")
+        self.auth_proxy_country_filter.currentIndexChanged.connect(self.apply_auth_proxy_filters)
+        filters.addWidget(self.auth_proxy_country_filter)
         self.auth_proxy_max_risk = QSpinBox()
         self.auth_proxy_max_risk.setRange(0, 100)
         self.auth_proxy_max_risk.setValue(100)
@@ -1260,10 +1269,16 @@ class MainWindow(QMainWindow):
             return
         query = self.auth_proxy_search.text().strip().casefold()
         status = self.auth_proxy_status_filter.currentText().casefold()
+        protocol = self.auth_proxy_protocol_filter.currentText().casefold()
+        country = self.auth_proxy_country_filter.currentText()
         max_risk = self.auth_proxy_max_risk.value()
         filtered = []
         for item in self._auth_proxy_results:
             if status != "all statuses" and str(item.get("status", "")).casefold() != status:
+                continue
+            if protocol != "any protocol" and str(item.get("protocol", "")).casefold() != protocol:
+                continue
+            if country != "Any country" and str(item.get("country") or "Unknown") != country:
                 continue
             risk = item.get("risk_score")
             if risk is not None:
@@ -1290,6 +1305,18 @@ class MainWindow(QMainWindow):
                     row, column, QTableWidgetItem(str(value) if value is not None else "—"),
                 )
         self.auth_proxy_table.setToolTip(f"Showing {len(filtered)} of {len(self._auth_proxy_results)} results")
+        selected_country = self.auth_proxy_country_filter.currentText()
+        countries = sorted({
+            str(item.get("country")) for item in self._auth_proxy_results if item.get("country")
+        })
+        self.auth_proxy_country_filter.blockSignals(True)
+        self.auth_proxy_country_filter.clear()
+        self.auth_proxy_country_filter.addItem("Any country")
+        self.auth_proxy_country_filter.addItems(countries)
+        self.auth_proxy_country_filter.setCurrentIndex(
+            max(0, self.auth_proxy_country_filter.findText(selected_country))
+        )
+        self.auth_proxy_country_filter.blockSignals(False)
 
     @staticmethod
     def _placeholder_tab(message: str) -> QWidget:
