@@ -93,6 +93,49 @@ def filter_lookup_history(
     return filtered
 
 
+
+
+def summarize_ip_risk_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compare earliest and latest valid risk scores per IP in the supplied history."""
+    grouped: dict[str, list[tuple[str, int, str]]] = {}
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        ip = item.get("ip")
+        score = item.get("risk_score")
+        checked_at = item.get("checked_at")
+        if not isinstance(ip, str) or not ip.strip():
+            continue
+        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+            continue
+        if not isinstance(checked_at, str) or not checked_at.strip():
+            continue
+        grouped.setdefault(ip.strip(), []).append(
+            (checked_at, score, str(item.get("risk_level") or "Unclassified"))
+        )
+
+    trends: list[dict[str, Any]] = []
+    for ip, samples in grouped.items():
+        if len(samples) < 2:
+            continue
+        samples.sort(key=lambda sample: sample[0])
+        first_at, first_score, _ = samples[0]
+        latest_at, latest_score, latest_level = samples[-1]
+        change = latest_score - first_score
+        trends.append({
+            "ip": ip,
+            "samples": len(samples),
+            "first_checked": first_at,
+            "latest_checked": latest_at,
+            "first_score": first_score,
+            "latest_score": latest_score,
+            "change": change,
+            "direction": "Increased" if change > 0 else "Decreased" if change < 0 else "Unchanged",
+            "latest_level": latest_level,
+        })
+    return sorted(trends, key=lambda item: (abs(item["change"]), item["latest_checked"]), reverse=True)
+
+
 class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
@@ -953,6 +996,27 @@ class MainWindow(QMainWindow):
         self.lookup_history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.lookup_history_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.lookup_history_table, 1)
+        trend_title = QLabel("IP RISK SCORE HISTORY & TREND")
+        trend_title.setObjectName("sectionTitle")
+        layout.addWidget(trend_title)
+        self.lookup_risk_trend_label = QLabel(
+            "A comparison appears after the same IP has at least two valid saved risk scores."
+        )
+        self.lookup_risk_trend_label.setObjectName("muted")
+        self.lookup_risk_trend_label.setWordWrap(True)
+        layout.addWidget(self.lookup_risk_trend_label)
+        self.lookup_risk_trend_table = QTableWidget(0, 8)
+        self.lookup_risk_trend_table.setHorizontalHeaderLabels([
+            "IP address", "Checks", "Earlier score", "Latest score",
+            "Change", "Direction", "Latest risk level", "Latest checked",
+        ])
+        self.lookup_risk_trend_table.setAlternatingRowColors(True)
+        self.lookup_risk_trend_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.lookup_risk_trend_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.lookup_risk_trend_table.setSortingEnabled(True)
+        self.lookup_risk_trend_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.lookup_risk_trend_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.lookup_risk_trend_table, 1)
         proxy_title = QLabel("Recent proxy checks")
         proxy_title.setObjectName("sectionTitle")
         layout.addWidget(proxy_title)
@@ -1963,6 +2027,27 @@ class MainWindow(QMainWindow):
                         QTableWidgetItem(str(value) if value not in (None, "") else "—"),
                     )
             self.lookup_history_table.setSortingEnabled(True)
+            trends = summarize_ip_risk_trends(rows)
+            self.lookup_risk_trend_table.setSortingEnabled(False)
+            self.lookup_risk_trend_table.setRowCount(len(trends))
+            self.lookup_risk_trend_label.setText(
+                f"Comparing earliest and latest valid scores for {len(trends)} IP address(es) in the current history filter."
+                if trends else
+                "No comparable IP history yet. Run another lookup for an IP with a previous saved score to see its trend. Unavailable scores are excluded."
+            )
+            for trend_index, trend in enumerate(trends):
+                change = trend["change"]
+                change_text = f"{change:+d} points"
+                values = [
+                    trend["ip"], trend["samples"], trend["first_score"],
+                    trend["latest_score"], change_text, trend["direction"],
+                    trend["latest_level"], trend["latest_checked"],
+                ]
+                for column, value in enumerate(values):
+                    self.lookup_risk_trend_table.setItem(
+                        trend_index, column, QTableWidgetItem(str(value))
+                    )
+            self.lookup_risk_trend_table.setSortingEnabled(True)
             proxy_rows = recent_proxy_checks(100)
             self.proxy_history_table.setRowCount(len(proxy_rows))
             for row_index, result in enumerate(proxy_rows):
