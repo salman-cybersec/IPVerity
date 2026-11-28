@@ -521,7 +521,7 @@ def _dashboard_investigation_export_data(
         raise TypeError("Investigation export requires a latest saved observation")
     latest = _safe_ip_lookup_report(investigation["latest"])
     history = []
-    for item in investigation.get("history", [])[:1000]:
+    for item in investigation.get("history", []):
         if not isinstance(item, dict):
             continue
         safe = _safe_ip_lookup_report(item)
@@ -584,6 +584,15 @@ def export_dashboard_investigation_csv(
             write(f"comparison_{label.casefold().replace(' ', '_')}", record.get("ip"), record.get("checked_at"), {
                 **{key: record.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS},
                 **{f"reputation_{key}": record["reputation"].get(key) for key, _ in REPUTATION_REPORT_FIELDS},
+            })
+        raw_reputation = investigation["latest"].get("reputation")
+        samples = _safe_reputation_report_samples(raw_reputation if isinstance(raw_reputation, dict) else {})
+        for index, sample in enumerate(samples, 1):
+            write(f"community_report_sample_{index}", latest.get("ip"), sample.get("reported_at"), {
+                "reported_at": sample.get("reported_at"),
+                "categories": sample.get("categories"),
+                "reporter_country": sample.get("country"),
+                "comment": sample.get("comment"),
             })
     return count
 
@@ -693,6 +702,19 @@ def export_dashboard_investigation_pdf(
         value = latest["reputation"].get(key)
         detail_rows.append([f"Reputation · {label}", value if value not in (None, "") else "Not available"])
     add_table("Latest saved IP intelligence", ["Field", "Observed value"], detail_rows, [65 * mm, 200 * mm])
+
+    raw_reputation = investigation["latest"].get("reputation")
+    samples = _safe_reputation_report_samples(raw_reputation if isinstance(raw_reputation, dict) else {})
+    if samples:
+        sample_rows = [[
+            sample.get("reported_at"), sample.get("categories") or "Not available",
+            sample.get("country") or "Not available", sample.get("comment") or "No comment supplied",
+        ] for sample in samples]
+        add_table(
+            "Historical community report samples (up to 25; reporter IDs excluded)",
+            ["Reported at", "Categories", "Reporter country", "Comment / details"],
+            sample_rows, [35 * mm, 55 * mm, 40 * mm, 135 * mm],
+        )
 
     timeline_rows = [[
         item.get("checked_at"), item.get("risk_score"), item.get("risk_level"),
