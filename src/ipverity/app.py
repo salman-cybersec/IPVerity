@@ -310,6 +310,7 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(header)
 
         tabs = QTabWidget()
+        tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
         tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
         tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
         tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")
@@ -329,6 +330,7 @@ class MainWindow(QMainWindow):
 
         self.apply_theme(self.preferences.get("theme", "Light"))
         self.statusBar().showMessage("Local history enabled")
+        self.refresh_dashboard()
         self.refresh_proxy_analytics()
 
 
