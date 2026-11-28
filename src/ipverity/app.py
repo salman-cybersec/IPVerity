@@ -1240,6 +1240,7 @@ class MainWindow(QMainWindow):
             save_proxy_checks(results)
             self.refresh_dashboard()
             self.refresh_history()
+            self.refresh_proxy_analytics()
         except Exception as exc:
             self.auth_proxy_status.setText(f"Results ready; local history could not be saved: {exc}")
         self.apply_auth_proxy_filters()
