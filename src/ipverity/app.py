@@ -2748,7 +2748,7 @@ class MainWindow(QMainWindow):
         status = str(reputation.get("status") or "unavailable")
         status_labels = {
             "available": "Available",
-            "not_configured": "Not configured — API key required",
+            "not_configured": "Not configured",
             "unavailable": "Unavailable",
             "rate_limited": "Temporarily rate limited",
             "error": "Lookup error",
@@ -2785,8 +2785,8 @@ class MainWindow(QMainWindow):
         )
         note.setWordWrap(True)
         layout.addWidget(note)
-        table = QTableWidget(min(len(reports), 100), 4)
-        table.setHorizontalHeaderLabels(["REPORTED AT", "CATEGORIES", "REPORTER COUNTRY", "COMMENT / DETAILS"])
+        table = QTableWidget(min(len(reports), 100), 5)
+        table.setHorizontalHeaderLabels(["REPORTED AT", "CATEGORIES", "REPORTER IDENTITY", "REPORTER COUNTRY", "COMMENT / DETAILS"])
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -2796,7 +2796,10 @@ class MainWindow(QMainWindow):
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.setSizeAdjustPolicy(QTableWidget.SizeAdjustPolicy.AdjustToContents)
         for row, report in enumerate(reports[:100]):
             if not isinstance(report, dict):
                 continue
@@ -2805,9 +2808,11 @@ class MainWindow(QMainWindow):
                 for item in (report.get("categories") or [])
             ]
             country = report.get("reporter_country_name") or report.get("reporter_country_code")
+            reporter = report.get("reporter_name") or report.get("reporter_username")
             values = [
                 report.get("reported_at"),
                 ", ".join(categories) if categories else None,
+                reporter or "Not available from this provider",
                 country,
                 report.get("comment"),
             ]
@@ -2936,7 +2941,8 @@ class MainWindow(QMainWindow):
 
         summary = QLabel(str(result.get("provider_field_coverage_summary") or "Field coverage summary unavailable"))
         summary.setWordWrap(True)
-        summary.setStyleSheet("color: #536174; padding: 4px 2px;")
+        dark = getattr(self, "_active_theme", "Light") == "Dark"
+        summary.setStyleSheet(f"color: {'#a9bfd8' if dark else '#536174'}; padding: 4px 2px;")
         layout.addWidget(summary)
         self.result_layout.addWidget(group)
 
