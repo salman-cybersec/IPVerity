@@ -241,6 +241,35 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         f"{name}: {'Available' if name in results else 'Unavailable'}"
         for name in ("ipwho.is", "ipapi.co")
     ]
+    provider_field_coverage: dict[str, dict[str, Any]] = {}
+    for name, data in results.items():
+        available_fields = [
+            field for field in comparison_fields
+            if data.get(field) not in (None, "")
+        ]
+        missing_fields = [
+            field for field in comparison_fields
+            if data.get(field) in (None, "")
+        ]
+        provider_field_coverage[name] = {
+            "available_count": len(available_fields),
+            "total_fields": len(comparison_fields),
+            "coverage_percent": round(
+                len(available_fields) / len(comparison_fields) * 100
+            ),
+            "available_fields": available_fields,
+            "missing_fields": missing_fields,
+        }
+
+    if len(results) < 2:
+        comparison_status = "Not comparable — fewer than two IP intelligence providers returned data."
+        difference_summary = comparison_status
+    elif differences:
+        comparison_status = "Differences detected"
+        difference_summary = " | ".join(differences)
+    else:
+        comparison_status = "Providers agree on shared fields"
+        difference_summary = "No differences in shared fields"
 
     def merged(field: str, *fallback_fields: str) -> Any:
         """Prefer primary values and fill missing fields from other providers."""
@@ -296,9 +325,16 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             name: {field: data.get(field) for field in comparison_fields}
             for name, data in results.items()
         },
-        "verification_coverage": "Live lookup completed against: " + ", ".join(results) + ". AbuseIPDB is checked separately when an API key is configured; other services are not represented as checked unless an adapter returns data.",
+        "provider_field_coverage": provider_field_coverage,
+        "comparison_status": comparison_status,
+        "verification_coverage": (
+            "Live lookup completed against: " + ", ".join(results) + ". "
+            + f"{len(results)} of 2 IP intelligence providers returned data. "
+            + "Field-level availability is listed separately; missing fields are not treated as negative findings. "
+            + "AbuseIPDB is checked separately when an API key is configured."
+        ),
         "provider_status": " | ".join(source_status) + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
-        "source_differences": " | ".join(differences) if differences else "No differences in shared fields",
+        "source_differences": difference_summary,
         "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
         "rdap_error": failures.get("RDAP"),
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
