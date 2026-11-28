@@ -20,7 +20,7 @@ def test_multi_source_lookup_reports_provider_agreement(monkeypatch):
     response.json.return_value = {
         "ip": "8.8.8.8", "country_name": "United States",
         "region": "Virginia", "city": "Ashburn", "org": "Example ISP",
-        "asn": "AS15169",
+        "asn": "AS15169", "network": "8.8.8.0/24",
     }
     monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
 
