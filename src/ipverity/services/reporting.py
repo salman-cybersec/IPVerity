@@ -261,7 +261,9 @@ IP_LOOKUP_REPORT_FIELDS = (
     ("is_residential_proxy", "Residential proxy"),
     ("is_anycast", "Anycast"),
     ("risk_score", "IPVerity heuristic risk score"),
+    ("risk_uncapped_points", "Weighted risk points before cap"),
     ("risk_level", "IPVerity heuristic risk level"),
+    ("risk_contributions", "Risk factor contribution breakdown"),
     ("checked_at", "Lookup time"),
     ("risk_summary", "IPVerity assessment summary"),
     ("risk_reasons", "Risk score contributors"),
@@ -289,6 +291,24 @@ def _safe_ip_lookup_report(result: dict[str, Any]) -> dict[str, Any]:
     for key in ("risk_reasons", "risk_evidence_notes"):
         value = safe.get(key)
         safe[key] = " | ".join(str(item) for item in value) if isinstance(value, (list, tuple)) else value
+    contributions = result.get("risk_contributions")
+    formatted_contributions: list[str] = []
+    if isinstance(contributions, list):
+        for item in contributions[:20]:
+            if not isinstance(item, dict):
+                continue
+            factor = item.get("factor")
+            points = item.get("points")
+            evidence = item.get("evidence")
+            if not isinstance(factor, str) or not factor.strip():
+                continue
+            valid_points = isinstance(points, int) and not isinstance(points, bool) and points > 0
+            point_text = f"+{points}" if valid_points else "not quantified"
+            evidence_text = str(evidence or "Evidence details unavailable")[:500]
+            formatted_contributions.append(
+                f"{factor[:120]} ({point_text}): {evidence_text}"
+            )
+    safe["risk_contributions"] = " | ".join(formatted_contributions) if formatted_contributions else None
     reputation = result.get("reputation")
     reputation = reputation if isinstance(reputation, dict) else {}
     safe["reputation"] = {key: reputation.get(key) for key, _ in REPUTATION_REPORT_FIELDS}
@@ -438,7 +458,8 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
     })
     add_section("Provider verification & coverage", provider_fields, safe)
     assessment_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
-        "risk_score", "risk_level", "risk_summary", "risk_reasons", "risk_evidence_notes",
+        "risk_score", "risk_uncapped_points", "risk_level", "risk_summary",
+        "risk_contributions", "risk_reasons", "risk_evidence_notes",
         "risk_method", "risk_disclaimer",
     })
     add_section("Final reputation and fraud-risk assessment", assessment_fields, safe)
