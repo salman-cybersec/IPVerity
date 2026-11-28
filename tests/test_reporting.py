@@ -212,3 +212,39 @@ def test_reputation_report_samples_are_bounded_and_sanitize_long_comments():
     assert len(samples) == 25
     assert all(len(item["comment"]) == 500 for item in samples)
 
+
+
+
+def test_ip_lookup_exports_all_detected_network_flags_and_provider_coverage(tmp_path):
+    result = _sample_ip_lookup()
+    result.update({
+        "provider_count": 2,
+        "provider_status": "ipwho.is: Available | ipapi.co: Available | RDAP: Available",
+        "source_differences": "city: provider A vs provider B",
+        "verification_coverage": "Two geolocation sources and RDAP checked",
+        "provider_errors": "None",
+        "rdap_error": None,
+        "is_tor": True,
+        "is_proxy": False,
+        "is_vpn": True,
+        "is_relay": False,
+        "is_hosting": True,
+        "is_residential_proxy": True,
+        "is_anycast": False,
+    })
+    csv_path = tmp_path / "coverage.csv"
+    assert export_ip_lookup_csv(result, csv_path) == 1
+    csv_content = csv_path.read_text(encoding="utf-8-sig")
+    for expected in (
+        "Provider availability", "Provider field differences", "Verification coverage",
+        "Relay", "Hosting / datacenter", "Residential proxy", "Anycast",
+        "Two geolocation sources and RDAP checked",
+    ):
+        assert expected in csv_content
+
+    pdf_path = tmp_path / "coverage.pdf"
+    assert export_ip_lookup_pdf(result, pdf_path) == 1
+    pdf_content = pdf_path.read_bytes()
+    assert b"Provider verification &amp; coverage" in pdf_content
+    assert b"Residential proxy" in pdf_content
+    assert b"Anycast" in pdf_content
