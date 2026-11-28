@@ -138,15 +138,27 @@ def test_ip_lookup_renders_full_intelligence_and_abuse_report_evidence():
     assert "self.result_layout.takeAt(0)" in source
 
 
-def test_bulk_proxy_checker_has_auth_fields_and_optional_filters():
+def test_bulk_proxy_checker_and_authenticated_proxy_extractor_are_separate():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    for field in ("proxy_host_input", "proxy_port_input", "proxy_username_input", "proxy_password_input"):
-        assert field in source
+    bulk = source.split("def _build_proxy_tab", 1)[1].split("def _build_auth_proxy_tab", 1)[0]
+    auth = source.split("def _build_auth_proxy_tab", 1)[1].split("@staticmethod", 1)[0]
+    assert 'tabs.addTab(self._scroll_page(self._build_auth_proxy_tab()), "Auth Proxy Extractor")' in source
+    assert "self.proxy_input = QTextEdit()" in bulk
+    assert "Authenticated proxy entry" not in bulk
+    assert "self.auth_proxy_host = QLineEdit()" in auth
+    assert "self.auth_proxy_username = QLineEdit()" in auth
+    assert "self.auth_proxy_password = QLineEdit()" in auth
+    assert "self.auth_proxy_input = QTextEdit()" in auth
+    assert "self.auth_proxy_table = QTableWidget(0, 8)" in auth
+    assert "def start_auth_proxy_check(self)" in source
+    assert "def apply_auth_proxy_filters(self)" in source
+    add_method = source.split("def add_authenticated_proxy", 1)[1].split("def start_proxy_check", 1)[0]
+    assert "self.auth_proxy_input.setPlainText" in add_method
+    assert "self.proxy_input.setPlainText" not in add_method
     assert "Any protocol" in source
     assert "Any IP version" in source
     assert "Any country" in source
     assert "Any format" in source
-    assert "def add_authenticated_proxy(self)" in source
 
 
 def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
