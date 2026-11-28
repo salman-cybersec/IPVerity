@@ -6,7 +6,7 @@ def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
     assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 100, "theme": "Light"}
     saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light"}, path)
-    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45}
+    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light"}
     assert load_preferences(path) == saved
 
 
