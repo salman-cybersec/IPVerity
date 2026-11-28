@@ -351,3 +351,59 @@ def test_ip_lookup_report_ignores_malformed_risk_contribution_entries():
     assert "invalid factor" not in safe["risk_contributions"]
     assert "Boolean score (not quantified)" in safe["risk_contributions"]
     assert "Valid factor (+5)" in safe["risk_contributions"]
+
+
+
+def test_dashboard_investigation_csv_exports_latest_timeline_and_comparison_without_secrets(tmp_path):
+    from ipverity.services.reporting import export_dashboard_investigation_csv
+
+    latest = _sample_ip_lookup()
+    latest["api_key"] = "must-never-export"
+    latest["reputation"]["reporterId"] = 123456
+    history = [
+        {**_sample_ip_lookup(), "checked_at": "2026-11-20T10:00:00Z", "risk_score": 20},
+        latest,
+    ]
+    investigation = {"ip": "8.8.8.8", "latest": latest, "history": history}
+    comparison_record = {**_sample_ip_lookup(), "ip": "1.1.1.1", "country": "Australia"}
+    comparison = {"first": latest, "second": comparison_record}
+    path = tmp_path / "investigation.csv"
+
+    count = export_dashboard_investigation_csv(investigation, comparison, path)
+    content = path.read_text(encoding="utf-8-sig")
+    assert count > 10
+    assert "latest_investigation" in content
+    assert "saved_timeline_1" in content and "saved_timeline_2" in content
+    assert "comparison_ip_a" in content and "comparison_ip_b" in content
+    assert "8.8.8.8" in content and "1.1.1.1" in content
+    assert "must-never-export" not in content
+    assert "123456" not in content
+    assert "secret-api-key" not in content
+    assert "must-not-export" not in content
+
+
+def test_dashboard_investigation_pdf_includes_timeline_comparison_and_excludes_secrets(tmp_path):
+    from ipverity.services.reporting import export_dashboard_investigation_pdf
+
+    latest = _sample_ip_lookup()
+    latest["api_key"] = "must-never-export"
+    history = [
+        {**_sample_ip_lookup(), "checked_at": "2026-11-20T10:00:00Z", "risk_score": 20},
+        latest,
+    ]
+    investigation = {"ip": "8.8.8.8", "latest": latest, "history": history}
+    comparison = {
+        "first": latest,
+        "second": {**_sample_ip_lookup(), "ip": "1.1.1.1", "country": "Australia"},
+    }
+    path = tmp_path / "investigation.pdf"
+
+    assert export_dashboard_investigation_pdf(investigation, comparison, path) == 1
+    content = path.read_bytes()
+    assert content.startswith(b"%PDF-")
+    assert b"IP Investigation" in content
+    assert b"Complete saved risk" in content
+    assert b"Current IP intelligence comparison" in content
+    assert b"must-never-export" not in content
+    assert b"secret-api-key" not in content
+    assert b"must-not-export" not in content
