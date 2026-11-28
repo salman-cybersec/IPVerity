@@ -248,6 +248,33 @@ def _safe_ip_lookup_report(result: dict[str, Any]) -> dict[str, Any]:
     return safe
 
 
+def _safe_reputation_report_samples(reputation: dict[str, Any], limit: int = 25) -> list[dict[str, str]]:
+    """Project public report samples to a small, identity-safe export allowlist."""
+    from ipverity.services.risk_score import ABUSE_CATEGORIES
+
+    reports = reputation.get("reports")
+    if not isinstance(reports, list):
+        return []
+    safe: list[dict[str, str]] = []
+    for report in reports[:max(0, min(int(limit), 100))]:
+        if not isinstance(report, dict):
+            continue
+        categories = report.get("categories")
+        labels = sorted({
+            ABUSE_CATEGORIES.get(str(item), f"Other category ({item})")
+            for item in categories
+        }) if isinstance(categories, list) else []
+        country = report.get("reporter_country_name") or report.get("reporter_country_code") or ""
+        comment = report.get("comment") or ""
+        safe.append({
+            "reported_at": str(report.get("reported_at") or "Not available")[:80],
+            "categories": ", ".join(labels)[:300],
+            "country": str(country)[:100],
+            "comment": str(comment)[:500],
+        })
+    return safe
+
+
 def export_ip_lookup_csv(result: dict[str, Any], path: str | Path) -> int:
     """Export one IP lookup with allowlisted AbuseIPDB evidence and no credentials."""
     safe = _safe_ip_lookup_report(result)
@@ -359,6 +386,46 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
         "risk_method", "risk_disclaimer",
     })
     add_section("Final reputation and fraud-risk assessment", assessment_fields, safe)
+
+    report_samples = _safe_reputation_report_samples(
+        (result.get("reputation") or {}) if isinstance(result.get("reputation"), dict) else {}
+    )
+    if report_samples:
+        story.append(Paragraph("Individual community report samples (up to 25)", styles["Heading3"]))
+        story.append(Paragraph(
+            "These are historical user-submitted allegations, not independently verified incidents. "
+            "Reporter identifiers are excluded from this report.",
+            styles["BodyText"],
+        ))
+        sample_data = [[
+            Paragraph("<b>Reported at</b>", styles["IPVerityCell"]),
+            Paragraph("<b>Categories</b>", styles["IPVerityCell"]),
+            Paragraph("<b>Reporter country</b>", styles["IPVerityCell"]),
+            Paragraph("<b>Comment / details</b>", styles["IPVerityCell"]),
+        ]]
+        for sample in report_samples:
+            sample_data.append([
+                Paragraph(escape(sample["reported_at"]), styles["IPVerityCell"]),
+                Paragraph(escape(sample["categories"] or "Not available"), styles["IPVerityCell"]),
+                Paragraph(escape(sample["country"] or "Not available"), styles["IPVerityCell"]),
+                Paragraph(escape(sample["comment"] or "No comment supplied"), styles["IPVerityCell"]),
+            ])
+        sample_table = Table(
+            sample_data, colWidths=[34 * mm, 48 * mm, 34 * mm, 54 * mm], repeatRows=1,
+        )
+        sample_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203653")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")]),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.extend([sample_table, Spacer(1, 5 * mm)])
+
     story.append(Paragraph(
         "AbuseIPDB data represents third-party reports and is not a definitive verdict. "
         "A low score, no reports, or unavailable reputation data does not establish that an IP is safe. "

@@ -57,7 +57,7 @@ def test_proxy_pdf_uses_the_red_location_pin_brand_mark():
     assert 'colors.HexColor("#dc2626")' in proxy_pdf
     assert "brand_header = Table(" in proxy_pdf
 
-from ipverity.services.reporting import export_ip_lookup_csv, export_ip_lookup_pdf
+from ipverity.services.reporting import (\n    export_ip_lookup_csv, export_ip_lookup_pdf, _safe_reputation_report_samples,\n)
 
 
 def _sample_ip_lookup():
@@ -71,7 +71,7 @@ def _sample_ip_lookup():
             "last_reported_at": "2026-11-20T00:00:00Z",
             "queried_at": "2026-11-27T10:00:00Z",
             "attribution": "AbuseIPDB", "source_url": "https://docs.abuseipdb.com/",
-            "api_key": "secret-api-key", "raw_payload": {"secret": "must-not-export"},
+            "api_key": "secret-api-key", "raw_payload": {"secret": "must-not-export"},\n            "reports": [{\n                "reported_at": "2026-11-20T00:00:00Z", "categories": [15],\n                "reporter_country_name": "United States", "reporterId": 987654,\n                "comment": "Historical automated abuse report",\n            }],
         },
         "api_key": "secret-api-key",
         "provider_results": {"raw": "must-not-export"},
@@ -184,3 +184,24 @@ def test_proxy_quality_analytics_pdf_includes_trend_and_omits_sensitive_fields(t
     assert b"Sample note" in content
     assert b"Failed %" in content and b"Sample note" in content
     assert b"secret-token" not in content and b"do-not-export" not in content
+
+def test_reputation_report_samples_are_allowlisted_and_exclude_reporter_identity():
+    reputation = _sample_ip_lookup()["reputation"]
+    samples = _safe_reputation_report_samples(reputation)
+    assert len(samples) == 1
+    assert samples[0]["reported_at"] == "2026-11-20T00:00:00Z"
+    assert samples[0]["country"] == "United States"
+    assert samples[0]["comment"] == "Historical automated abuse report"
+    assert "reporterId" not in samples[0]
+    assert "987654" not in str(samples[0])
+
+
+def test_reputation_report_samples_are_bounded_and_sanitize_long_comments():
+    reputation = {"reports": [
+        {"reporterId": index, "comment": "x" * 900}
+        for index in range(40)
+    ]}
+    samples = _safe_reputation_report_samples(reputation)
+    assert len(samples) == 25
+    assert all(len(item["comment"]) == 500 for item in samples)
+
