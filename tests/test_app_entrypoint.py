@@ -176,7 +176,26 @@ def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
 
 
 
-def test_proxy_batch_worker_joins_input_lines_with_real_newlines():
-    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert 'parse_proxy_batch("\\n".join(raw_lines))' in source
-    assert 'parse_proxy_batch("\\\\n".join(raw_lines))' not in source
+def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
+    import ipverity.app as app
+
+    captured = {}
+
+    def fake_parse(text):
+        captured["text"] = text
+        return [], []
+
+    async def fake_check(endpoints, **kwargs):
+        return []
+
+    monkeypatch.setattr(app, "parse_proxy_batch", fake_parse)
+    monkeypatch.setattr(app, "check_proxy_batch", fake_check)
+    monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
+
+    worker = app.ProxyBatchWorker("192.0.2.10:8080\\n192.0.2.11:8080", 2)
+    completed = []
+    worker.finished.connect(lambda results, errors: completed.append((results, errors)))
+    worker.run()
+
+    assert captured["text"] == "192.0.2.10:8080\\n192.0.2.11:8080"
+    assert completed == [([], [])]
