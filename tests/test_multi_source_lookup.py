@@ -154,3 +154,63 @@ def test_multi_source_lookup_fails_when_all_providers_fail(monkeypatch):
 
     with pytest.raises(IPLookupError, match="All IP intelligence providers failed"):
         lookup_ip_multi_source("8.8.8.8")
+
+
+
+def test_rdap_rejects_cidr_that_does_not_contain_requested_ip(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "cidr0_cidrs": [{"v4prefix": "1.1.1.0", "length": 24}],
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="CIDR data that does not contain"):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+@pytest.mark.parametrize("cidr", [
+    {"v4prefix": "8.8.8.0", "length": 33},
+    {"v4prefix": "8.8.8.0", "length": True},
+    {"v6prefix": "2001:4860::", "length": 32},
+    {"v4prefix": "not-an-ip", "length": 24},
+])
+def test_rdap_rejects_invalid_or_wrong_family_cidr(monkeypatch, cidr):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"cidr0_cidrs": [cidr]}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+def test_rdap_rejects_incomplete_address_range(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"startAddress": "8.8.8.0"}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="incomplete IP range"):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+def test_rdap_rejects_reversed_address_range(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "startAddress": "8.8.8.255",
+        "endAddress": "8.8.8.0",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="invalid IP range"):
+        service._lookup_rdap("8.8.8.8", 5)
