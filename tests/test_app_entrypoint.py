@@ -454,3 +454,39 @@ def test_dashboard_security_events_workspace_is_connected_to_selected_period_his
     assert "summarize_dashboard_security_events(lookup_rows)" in source
     assert '"OBSERVED NETWORK SIGNALS"' in source
     assert "community reports are observations, not proof of malicious activity" in source
+
+
+def test_dashboard_risk_changes_compare_valid_observations_per_ip():
+    from ipverity.app import summarize_dashboard_risk_changes
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00+00:00", "risk_score": 72, "risk_level": "High"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-28T11:00:00+00:00", "risk_score": 20, "risk_level": "Low"},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-20T12:00:00+00:00", "risk_score": 30, "risk_level": "Low"},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-24T12:00:00+00:00", "risk_score": 50, "risk_level": "Medium"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-20T11:00:00+00:00", "risk_score": 20, "risk_level": "Low"},
+        {"ip": "bad-ip", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 100},
+        {"ip": "9.9.9.9", "checked_at": "bad-date", "risk_score": 50},
+        {"ip": "9.9.9.9", "checked_at": "2026-11-28T12:00:00Z", "risk_score": True},
+    ]
+
+    summary = summarize_dashboard_risk_changes(rows)
+    assert summary["tracked_ips"] == 2
+    assert summary["increased"] == 1
+    assert summary["decreased"] == 0
+    assert summary["unchanged"] == 1
+    assert summary["events"][0]["ip"] == "8.8.8.8"
+    assert summary["events"][0]["first_score"] == 30
+    assert summary["events"][0]["latest_score"] == 72
+    assert summary["events"][0]["change"] == 42
+    assert summary["events"][0]["samples"] == 3
+    assert summary["events"][1]["direction"] == "Unchanged"
+
+
+def test_dashboard_risk_change_timeline_is_connected_to_selected_history():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def summarize_dashboard_risk_changes" in source
+    assert 'self.dashboard_risk_changes = QTableWidget(0, 8)' in source
+    assert "self.dashboard_change_metrics" in source
+    assert "summarize_dashboard_risk_changes(lookup_rows)" in source
+    assert "At least two observations are required." in source

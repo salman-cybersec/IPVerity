@@ -137,6 +137,68 @@ def summarize_ip_risk_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
     return sorted(trends, key=lambda item: (abs(item["change"]), item["latest_checked"]), reverse=True)
 
 
+def summarize_dashboard_risk_changes(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compare earliest and latest valid observations for each IP in saved history."""
+    import ipaddress
+
+    grouped: dict[str, list[tuple[datetime, int, str]]] = {}
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        raw_ip = item.get("ip")
+        score = item.get("risk_score")
+        raw_time = item.get("checked_at")
+        if not isinstance(raw_ip, str):
+            continue
+        try:
+            address = str(ipaddress.ip_address(raw_ip.strip()))
+        except ValueError:
+            continue
+        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+            continue
+        if not isinstance(raw_time, str) or not raw_time.strip():
+            continue
+        try:
+            checked = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=timezone.utc)
+            checked = checked.astimezone(timezone.utc)
+        except ValueError:
+            continue
+        grouped.setdefault(address, []).append(
+            (checked, score, str(item.get("risk_level") or "Unclassified"))
+        )
+
+    changes: list[dict[str, Any]] = []
+    counts = {"increased": 0, "decreased": 0, "unchanged": 0}
+    for address, samples in grouped.items():
+        if len(samples) < 2:
+            continue
+        samples.sort(key=lambda sample: sample[0])
+        first_time, first_score, _ = samples[0]
+        latest_time, latest_score, latest_level = samples[-1]
+        delta = latest_score - first_score
+        direction = "Increased" if delta > 0 else "Decreased" if delta < 0 else "Unchanged"
+        counts[direction.casefold()] += 1
+        changes.append({
+            "ip": address,
+            "first_checked": first_time.isoformat(timespec="seconds"),
+            "latest_checked": latest_time.isoformat(timespec="seconds"),
+            "first_score": first_score,
+            "latest_score": latest_score,
+            "change": delta,
+            "direction": direction,
+            "latest_level": latest_level,
+            "samples": len(samples),
+        })
+    changes.sort(key=lambda item: (abs(item["change"]), item["latest_checked"]), reverse=True)
+    return {
+        "tracked_ips": len(changes),
+        **counts,
+        "events": changes[:100],
+    }
+
+
 def summarize_dashboard_ip_risk(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Build evidence-only daily score averages and severity counts from saved lookups."""
     from datetime import datetime
@@ -893,6 +955,48 @@ class MainWindow(QMainWindow):
         self.dashboard_security_events.setMinimumHeight(240)
         layout.addWidget(self.dashboard_security_events)
 
+        change_heading = QLabel("IP risk changes & timeline")
+        change_heading.setObjectName("sectionTitle")
+        change_caption = QLabel("Compares the earliest and latest valid saved score for each IP in the selected range. At least two observations are required.")
+        change_caption.setObjectName("muted")
+        change_caption.setWordWrap(True)
+        layout.addWidget(change_heading)
+        layout.addWidget(change_caption)
+
+        change_metrics = QHBoxLayout()
+        self.dashboard_change_metrics: dict[str, QLabel] = {}
+        for key, title in (
+            ("tracked_ips", "IPS WITH HISTORY"),
+            ("increased", "RISK INCREASED"),
+            ("decreased", "RISK DECREASED"),
+            ("unchanged", "UNCHANGED"),
+        ):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            value = QLabel("0")
+            value.setObjectName("metricValueSmall")
+            name = QLabel(title)
+            name.setObjectName("muted")
+            panel_layout.addWidget(value)
+            panel_layout.addWidget(name)
+            change_metrics.addWidget(panel)
+            self.dashboard_change_metrics[key] = value
+        layout.addLayout(change_metrics)
+
+        self.dashboard_risk_changes = QTableWidget(0, 8)
+        self.dashboard_risk_changes.setHorizontalHeaderLabels([
+            "IP ADDRESS", "EARLIER SCORE", "LATEST SCORE", "CHANGE",
+            "DIRECTION", "LATEST SEVERITY", "OBSERVATIONS", "LAST CHECKED",
+        ])
+        self.dashboard_risk_changes.setAlternatingRowColors(True)
+        self.dashboard_risk_changes.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.dashboard_risk_changes.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.dashboard_risk_changes.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.dashboard_risk_changes.horizontalHeader().setStretchLastSection(True)
+        self.dashboard_risk_changes.setMinimumHeight(230)
+        layout.addWidget(self.dashboard_risk_changes)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -975,6 +1079,27 @@ class MainWindow(QMainWindow):
                     )
             self.dashboard_security_events.setToolTip(
                 f"Showing {len(event_rows)} prioritized records from saved lookup history."
+            )
+            change_summary = summarize_dashboard_risk_changes(lookup_rows)
+            for key, label in self.dashboard_change_metrics.items():
+                label.setText(f"{change_summary.get(key, 0):,}")
+            change_rows = change_summary["events"]
+            self.dashboard_risk_changes.setRowCount(len(change_rows))
+            for row_index, change in enumerate(change_rows):
+                delta = change["change"]
+                values = [
+                    change["ip"], f'{change["first_score"]}/100',
+                    f'{change["latest_score"]}/100',
+                    f'{delta:+d}' if delta else "0",
+                    change["direction"], change["latest_level"],
+                    str(change["samples"]), change["latest_checked"],
+                ]
+                for column, value in enumerate(values):
+                    self.dashboard_risk_changes.setItem(
+                        row_index, column, QTableWidgetItem(str(value)),
+                    )
+            self.dashboard_risk_changes.setToolTip(
+                f'{len(change_rows)} IPs with at least two valid saved risk observations.'
             )
             rows = snapshot["recent_activity"]
             self.dashboard_activity.setRowCount(len(rows))
