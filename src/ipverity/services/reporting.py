@@ -50,7 +50,7 @@ def _csv_safe_row(row: dict[str, Any]) -> dict[str, Any]:
             safe[key] = value
             continue
         probe = value.lstrip()
-        dangerous = probe.startswith(("=", "+", "@", "\\t", "\\r"))
+        dangerous = probe.startswith(("=", "+", "@", "\t", "\r"))
         if probe.startswith("-"):
             try:
                 float(probe)
