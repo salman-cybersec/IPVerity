@@ -192,10 +192,10 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
     monkeypatch.setattr(app, "check_proxy_batch", fake_check)
     monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
 
-    worker = app.ProxyBatchWorker("192.0.2.10:8080\\n192.0.2.11:8080", 2)
+    worker = app.ProxyBatchWorker("192.0.2.10:8080\n192.0.2.11:8080", 2)
     completed = []
     worker.finished.connect(lambda results, errors: completed.append((results, errors)))
     worker.run()
 
-    assert captured["text"] == "192.0.2.10:8080\\n192.0.2.11:8080"
+    assert captured["text"] == "192.0.2.10:8080\n192.0.2.11:8080"
     assert completed == [([], [])]
