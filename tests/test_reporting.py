@@ -57,7 +57,9 @@ def test_proxy_pdf_uses_the_red_location_pin_brand_mark():
     assert 'colors.HexColor("#dc2626")' in proxy_pdf
     assert "brand_header = Table(" in proxy_pdf
 
-from ipverity.services.reporting import (\n    export_ip_lookup_csv, export_ip_lookup_pdf, _safe_reputation_report_samples,\n)
+from ipverity.services.reporting import (
+    export_ip_lookup_csv, export_ip_lookup_pdf, _safe_reputation_report_samples,
+)
 
 
 def _sample_ip_lookup():
@@ -71,7 +73,12 @@ def _sample_ip_lookup():
             "last_reported_at": "2026-11-20T00:00:00Z",
             "queried_at": "2026-11-27T10:00:00Z",
             "attribution": "AbuseIPDB", "source_url": "https://docs.abuseipdb.com/",
-            "api_key": "secret-api-key", "raw_payload": {"secret": "must-not-export"},\n            "reports": [{\n                "reported_at": "2026-11-20T00:00:00Z", "categories": [15],\n                "reporter_country_name": "United States", "reporterId": 987654,\n                "comment": "Historical automated abuse report",\n            }],
+            "api_key": "secret-api-key", "raw_payload": {"secret": "must-not-export"},
+            "reports": [{
+                "reported_at": "2026-11-20T00:00:00Z", "categories": [15],
+                "reporter_country_name": "United States", "reporterId": 987654,
+                "comment": "Historical automated abuse report",
+            }],
         },
         "api_key": "secret-api-key",
         "provider_results": {"raw": "must-not-export"},
