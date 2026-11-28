@@ -1623,8 +1623,12 @@ class MainWindow(QMainWindow):
         worker = self._worker
         if isinstance(worker, ProxyBatchWorker):
             worker.cancel()
-            self.proxy_cancel_button.setEnabled(False)
-            self.proxy_status.setText("Cancellation requested — stopping active requests…")
+            if hasattr(self, "auth_proxy_cancel") and self.auth_proxy_cancel.isEnabled():
+                self.auth_proxy_cancel.setEnabled(False)
+                self.auth_proxy_status.setText("Cancellation requested — stopping active requests…")
+            else:
+                self.proxy_cancel_button.setEnabled(False)
+                self.proxy_status.setText("Cancellation requested — stopping active requests…")
 
     def show_proxy_cancelled(self) -> None:
         self.proxy_start_button.setEnabled(True)
