@@ -75,9 +75,32 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether,
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, Flowable,
     )
     from xml.sax.saxutils import escape
+
+    class LocationPinMark(Flowable):
+        """Minimal red map pin on a white background for every branded PDF."""
+        def __init__(self) -> None:
+            super().__init__()
+            self.width = 15 * mm
+            self.height = 18 * mm
+
+        def draw(self) -> None:
+            canvas = self.canv
+            canvas.saveState()
+            canvas.setFillColor(colors.HexColor("#dc2626"))
+            path = canvas.beginPath()
+            path.moveTo(7.5 * mm, 0)
+            path.curveTo(5.7 * mm, 3.0 * mm, 1.2 * mm, 8.0 * mm, 1.2 * mm, 11.2 * mm)
+            path.curveTo(1.2 * mm, 16.5 * mm, 4.0 * mm, 18 * mm, 7.5 * mm, 18 * mm)
+            path.curveTo(11.0 * mm, 18 * mm, 13.8 * mm, 16.5 * mm, 13.8 * mm, 11.2 * mm)
+            path.curveTo(13.8 * mm, 8.0 * mm, 9.3 * mm, 3.0 * mm, 7.5 * mm, 0)
+            path.close()
+            canvas.drawPath(path, fill=1, stroke=0)
+            canvas.setFillColor(colors.white)
+            canvas.circle(7.5 * mm, 11.5 * mm, 2.2 * mm, fill=1, stroke=0)
+            canvas.restoreState()
 
     rows = _safe_rows(results)
     summary = summarize_results(results)
@@ -99,9 +122,19 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
         name="CellSmall", parent=styles["Normal"], fontSize=6.5, leading=8,
     ))
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    brand_header = Table(
+        [[LocationPinMark(), Paragraph("<b>IPVerity</b><br/><font size='8' color='#64748b'>IP INTELLIGENCE &amp; QUALITY ANALYSIS</font>", styles["Title"])]],
+        colWidths=[20 * mm, 150 * mm],
+    )
+    brand_header.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ]))
     story = [
-        Paragraph("IPVerity", styles["Title"]),
-        Paragraph("IP INTELLIGENCE & QUALITY ANALYSIS", styles["ReportSubtitle"]),
+        brand_header,
         Paragraph("Proxy Assessment Report", styles["Heading2"]),
         Paragraph(f"Generated: {generated}", styles["Normal"]),
         Spacer(1, 5 * mm),
