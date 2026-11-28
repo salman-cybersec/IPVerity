@@ -1657,7 +1657,7 @@ class MainWindow(QMainWindow):
             "This compares saved observations, not a live recheck."
         )
 
-    def _dashboard_investigation_export_payload(self) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    def _dashboard_investigation_export_payload(self) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
         """Collect only locally saved investigation and comparison observations for export."""
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
