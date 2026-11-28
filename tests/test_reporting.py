@@ -40,12 +40,23 @@ def test_csv_export_contains_only_allowlisted_fields(tmp_path):
     assert "raw_proxy_url" not in content
 
 
-def test_pdf_export_creates_readable_pdf_without_credentials(tmp_path):
+def test_pdf_export_creates_branded_readable_pdf_without_credentials(tmp_path):
     path = tmp_path / "report.pdf"
     assert export_pdf(_sample_results(), path) == 2
     content = path.read_bytes()
     assert content.startswith(b"%PDF-")
+    assert b"IPVerity" in content
     assert b"must-not-export" not in content
+
+
+def test_proxy_pdf_uses_the_red_location_pin_brand_mark():
+    from pathlib import Path
+
+    source = Path("src/ipverity/services/reporting.py").read_text(encoding="utf-8")
+    proxy_pdf = source.split("def export_pdf", 1)[1].split("def export_ip_lookup_csv", 1)[0]
+    assert "class LocationPinMark(Flowable)" in proxy_pdf
+    assert 'colors.HexColor("#dc2626")' in proxy_pdf
+    assert "brand_header = Table(" in proxy_pdf
 
 from ipverity.services.reporting import export_ip_lookup_csv, export_ip_lookup_pdf
 
