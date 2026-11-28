@@ -626,3 +626,42 @@ def test_dashboard_investigation_exports_include_selected_ip_case_notes():
     assert "case = get_investigation_case(str(selected_ip))" in source
     assert "export_dashboard_investigation_csv(investigation, comparison, path, case)" in source
     assert "export_dashboard_investigation_pdf(investigation, comparison, path, case)" in source
+
+
+
+def test_ip_quality_lookup_uses_requested_quality_bands():
+    from ipverity.app import ip_quality_band
+
+    assert ip_quality_band(0)[0] == "Excellent"
+    assert ip_quality_band(1)[0] == "Good"
+    assert ip_quality_band(20)[0] == "Good"
+    assert ip_quality_band(21)[0] == "Normal"
+    assert ip_quality_band(50)[0] == "Normal"
+    assert ip_quality_band(51)[0] == "Critical"
+    assert ip_quality_band(100)[0] == "Critical"
+    assert ip_quality_band(None)[0] == "Not scored"
+
+
+def test_lookup_button_is_reenabled_after_successful_result():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def show_result", 1)[1].split("def export_ip_lookup_csv_report", 1)[0]
+    assert "self.lookup_button.setEnabled(True)" in renderer
+
+
+def test_community_report_table_does_not_claim_unavailable_reporter_identity():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_community_reputation_evidence", 1)[1].split("def _add_provider_comparison", 1)[0]
+    assert "REPORTER IDENTITY" in renderer
+    assert "Not available from this provider" in renderer
+    assert '"not_configured": "Not configured"' in renderer
+    assert "Not configured — API key required" not in renderer
+
+
+def test_windows_zip_includes_one_time_desktop_installer():
+    workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+    assert "Install-IPVerity.bat" in workflow
+    assert "Install-IPVerity.ps1" in workflow
+    installer = Path("scripts/Install-IPVerity.ps1").read_text(encoding="utf-8")
+    assert "Programs\\IPVerity" in installer
+    assert "IPVerity.lnk" in installer
+    assert "$Shortcut.TargetPath = $Executable" in installer
