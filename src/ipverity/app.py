@@ -1565,7 +1565,7 @@ class MainWindow(QMainWindow):
             f"@{host_value}:{self.auth_proxy_port.value()}"
         )
         existing = self.auth_proxy_input.toPlainText().rstrip()
-        self.auth_proxy_input.setPlainText((existing + "\\n" if existing else "") + entry)
+        self.auth_proxy_input.setPlainText((existing + "\n" if existing else "") + entry)
         self.auth_proxy_password.clear()
         self.auth_proxy_status.setText(
             "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
