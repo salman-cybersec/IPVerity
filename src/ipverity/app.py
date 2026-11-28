@@ -591,6 +591,7 @@ class ProxyBatchWorker(QObject):
     connectivity_ready = Signal(list, list)
     failed = Signal(str)
     progress = Signal(int, int)
+    stage = Signal(str)
     cancelled = Signal()
 
     def __init__(
@@ -622,14 +623,23 @@ class ProxyBatchWorker(QObject):
                     line for line in raw_lines
                     if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
                 ]
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
+            self.stage.emit("Parsing proxy entries…")
             endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
             parsed_count = len(endpoints)
+            self.stage.emit(f"Parsed {parsed_count:,} unique entries. Preparing checks…")
             endpoints = filter_proxy_endpoints(
                 endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
             )
             if parsed_count and not endpoints:
                 self.finished.emit([], parse_errors)
                 return
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+                return
+            self.stage.emit(f"Checking {len(endpoints):,} proxies with concurrency {self.concurrency}…")
             results = asyncio.run(check_proxy_batch(
                 endpoints,
                 concurrency=self.concurrency,
@@ -2261,6 +2271,7 @@ class MainWindow(QMainWindow):
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 100)
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
+        self.proxy_concurrency.setToolTip("Up to 100 concurrent checks. The input batch supports up to 5,000 proxies.")
         controls.addWidget(self.proxy_concurrency)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
@@ -2637,7 +2648,12 @@ class MainWindow(QMainWindow):
             worker.cancelled.connect(self._thread.quit)
         self._thread.finished.connect(self._thread.deleteLater)
         self._thread.finished.connect(worker.deleteLater)
+        self._thread.finished.connect(self._clear_worker_reference)
         self._thread.start()
+
+    def _clear_worker_reference(self) -> None:
+        self._worker = None
+        self._thread = None
 
     def start_lookup(self) -> None:
         address = self.ip_input.text().strip()
@@ -2678,13 +2694,23 @@ class MainWindow(QMainWindow):
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        dark = getattr(self, "_active_theme", "Light") == "Dark"
+        table_bg = "#101e32" if dark else "#ffffff"
+        table_alt = "#152943" if dark else "#f4f7fb"
+        table_text = "#e8f2ff" if dark else "#172033"
+        header_bg = "#1b385b" if dark else "#edf1f6"
+        header_text = "#e8f2ff" if dark else "#334155"
+        border = "#294665" if dark else "#d8dee8"
+        selection_bg = "#24476d" if dark else "#e8eef8"
         table.setStyleSheet(
-            "QTableWidget { border: 1px solid #d8dee8; border-radius: 7px; "
-            "alternate-background-color: #f4f7fb; background: #ffffff; "
-            "selection-background-color: #e8eef8; selection-color: #172033; }"
-            "QHeaderView::section { background: #edf1f6; color: #334155; "
-            "font-weight: 700; padding: 8px; border: 0; border-bottom: 1px solid #d8dee8; }"
+            f"QTableWidget {{ border: 1px solid {border}; border-radius: 7px; "
+            f"alternate-background-color: {table_alt}; background: {table_bg}; color: {table_text}; "
+            f"selection-background-color: {selection_bg}; selection-color: {table_text}; }}"
+            f"QHeaderView::section {{ background: {header_bg}; color: {header_text}; "
+            f"font-weight: 700; padding: 8px; border: 0; border-bottom: 1px solid {border}; }}"
         )
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.setSizeAdjustPolicy(QTableWidget.SizeAdjustPolicy.AdjustToContents)
         for row, (key, value) in enumerate(rows):
             if value in (None, ""):
                 display = "Not available"
@@ -3300,16 +3326,23 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setValue(0)
         self.proxy_progress.setFormat("Starting…")
         self.proxy_status.setText("Parsing entries and testing authorized proxies…")
+        # Use the configured cap; the UI and service both enforce a safe maximum of 100.
+        concurrency = min(100, max(50, self.proxy_concurrency.value()))
+        self.proxy_concurrency.setValue(concurrency)
         worker = ProxyBatchWorker(
-            raw, self.proxy_concurrency.value(),
+            raw, concurrency,
             protocol_filter=self.proxy_run_protocol_filter.currentText(),
             ip_version_filter=self.proxy_run_ip_version_filter.currentText(),
             format_filter=self.proxy_run_format_filter.currentText(),
         )
         worker.progress.connect(self.update_proxy_progress)
+        worker.stage.connect(self.update_proxy_stage)
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled.connect(self.show_proxy_cancelled)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
+
+    def update_proxy_stage(self, message: str) -> None:
+        self.proxy_status.setText(message)
 
     def update_proxy_progress(self, completed: int, total: int) -> None:
         percent = round((completed / total) * 100) if total else 100
