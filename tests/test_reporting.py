@@ -248,3 +248,39 @@ def test_ip_lookup_exports_all_detected_network_flags_and_provider_coverage(tmp_
     assert b"Provider verification &amp; coverage" in pdf_content
     assert b"Residential proxy" in pdf_content
     assert b"Anycast" in pdf_content
+
+
+
+def test_csv_exports_escape_spreadsheet_formulas_and_preserve_numeric_values(tmp_path):
+    from ipverity.services.reporting import _csv_safe_row, export_ip_lookup_csv
+
+    safe = _csv_safe_row({
+        "equals": "=HYPERLINK(\\"https://evil.example\\",\\"open\\")",
+        "plus": "+cmd|' /C calc'!A0",
+        "at": "@SUM(1,1)",
+        "minus_formula": "-2+3",
+        "negative_coordinate": "-73.9857",
+        "number": -73.9857,
+        "tab": "\\t=1+1",
+        "normal": "United States",
+    })
+    assert safe["equals"].startswith("'=")
+    assert safe["plus"].startswith("'+")
+    assert safe["at"].startswith("'@")
+    assert safe["minus_formula"].startswith("'-")
+    assert safe["negative_coordinate"] == "-73.9857"
+    assert safe["number"] == -73.9857
+    assert safe["tab"].startswith("'\\t")
+    assert safe["normal"] == "United States"
+
+    destination = tmp_path / "formula.csv"
+    result = {
+        "ip": "8.8.8.8",
+        "city": "=HYPERLINK(\\"https://evil.example\\",\\"click\\")",
+        "risk_score": 12,
+        "reputation": {"comment": "+malicious formula"},
+    }
+    export_ip_lookup_csv(result, destination)
+    exported = destination.read_text(encoding="utf-8-sig")
+    assert "'=HYPERLINK" in exported
+    assert "'+malicious formula" in exported
