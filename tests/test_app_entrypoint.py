@@ -287,3 +287,52 @@ def test_risk_scorecard_does_not_display_untrusted_contribution_points():
     renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
     assert 'isinstance(points, int) and not isinstance(points, bool) and points > 0' in renderer
     assert '"Not quantified"' in renderer
+
+
+def test_ip_risk_trend_compares_earliest_and_latest_valid_scores_per_ip():
+    from ipverity.app import summarize_ip_risk_trends
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00+00:00", "risk_score": 72, "risk_level": "High"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-28T11:00:00+00:00", "risk_score": 20, "risk_level": "Low"},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-20T12:00:00+00:00", "risk_score": 30, "risk_level": "Low"},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-24T12:00:00+00:00", "risk_score": 50, "risk_level": "Medium"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-20T11:00:00+00:00", "risk_score": 20, "risk_level": "Low"},
+    ]
+
+    trends = summarize_ip_risk_trends(rows)
+    assert len(trends) == 2
+    google = next(item for item in trends if item["ip"] == "8.8.8.8")
+    assert google["first_score"] == 30
+    assert google["latest_score"] == 72
+    assert google["change"] == 42
+    assert google["direction"] == "Increased"
+    assert google["samples"] == 3
+    unchanged = next(item for item in trends if item["ip"] == "1.1.1.1")
+    assert unchanged["change"] == 0
+    assert unchanged["direction"] == "Unchanged"
+
+
+def test_ip_risk_trend_excludes_single_sample_and_invalid_scores():
+    from ipverity.app import summarize_ip_risk_trends
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 40},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-27T12:00:00Z", "risk_score": True},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 120},
+        {"ip": "9.9.9.9", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 10},
+    ]
+    assert summarize_ip_risk_trends(rows) == []
+
+
+def test_previous_lookups_workspace_renders_per_ip_risk_trend_table():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    history = source.split("def _build_history_tab", 1)[1].split("def _build_proxy_tab", 1)[0]
+    refresh = source.split("def refresh_history", 1)[1].split("def export_lookup_history_csv", 1)[0]
+    assert "def summarize_ip_risk_trends" in source
+    assert '"IP RISK SCORE HISTORY & TREND"' in history
+    assert "self.lookup_risk_trend_table = QTableWidget(0, 8)" in history
+    assert "summarize_ip_risk_trends(rows)" in refresh
+    assert '"Earlier score"' in history
+    assert '"Latest score"' in history
+    assert '"Direction"' in history
