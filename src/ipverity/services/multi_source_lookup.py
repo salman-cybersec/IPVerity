@@ -50,22 +50,40 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
 
     start = payload.get("startAddress")
     end = payload.get("endAddress")
-    if start and end:
+    if (start is None) != (end is None):
+        raise IPLookupError("RDAP returned an incomplete IP range.")
+    if start is not None:
         try:
             first, last = ipaddress.ip_address(start), ipaddress.ip_address(end)
-            if first.version != address.version or last.version != address.version or not first <= address <= last:
+            if first.version != address.version or last.version != address.version or first > last:
+                raise IPLookupError("RDAP returned an invalid IP range.")
+            if not first <= address <= last:
                 raise IPLookupError("RDAP returned a network range that does not contain the requested IP.")
         except ValueError as exc:
             raise IPLookupError("RDAP returned an invalid IP range.") from exc
 
-    cidrs = []
-    for item in payload.get("cidr0_cidrs", []) if isinstance(payload.get("cidr0_cidrs"), list) else []:
+    cidrs: list[str] = []
+    raw_cidrs = payload.get("cidr0_cidrs", [])
+    if raw_cidrs is not None and not isinstance(raw_cidrs, list):
+        raise IPLookupError("RDAP returned an invalid CIDR collection.")
+    for item in raw_cidrs or []:
         if not isinstance(item, dict):
             continue
         prefix = item.get("v4prefix") or item.get("v6prefix")
         length = item.get("length")
-        if prefix is not None and length is not None:
-            cidrs.append(f"{prefix}/{length}")
+        if prefix is None and length is None:
+            continue
+        if prefix is None or not isinstance(length, int) or isinstance(length, bool):
+            raise IPLookupError("RDAP returned an incomplete CIDR entry.")
+        try:
+            network = ipaddress.ip_network(f"{prefix}/{length}", strict=False)
+        except ValueError as exc:
+            raise IPLookupError("RDAP returned an invalid CIDR entry.") from exc
+        if network.version != address.version:
+            raise IPLookupError("RDAP returned a CIDR for a different IP version.")
+        cidrs.append(str(network))
+    if cidrs and not any(address in ipaddress.ip_network(cidr) for cidr in cidrs):
+        raise IPLookupError("RDAP returned CIDR data that does not contain the requested IP.")
 
     owner = None
     entities = payload.get("entities")
