@@ -578,3 +578,14 @@ def test_dashboard_ip_comparison_workspace_is_connected_to_saved_history():
     assert "self.dashboard_comparison_table = QTableWidget(0, 4)" in source
     assert "self.refresh_dashboard_ip_comparison()" in source
     assert "summarize_dashboard_ip_comparison(" in source
+
+
+
+def test_dashboard_investigation_export_buttons_and_handlers_are_connected():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "self.dashboard_investigation_csv_button = QPushButton" in source
+    assert "self.dashboard_investigation_pdf_button = QPushButton" in source
+    assert "self.export_dashboard_investigation_csv" in source
+    assert "self.export_dashboard_investigation_pdf" in source
+    assert "export_dashboard_investigation_csv(investigation, comparison, path)" in source
+    assert "export_dashboard_investigation_pdf(investigation, comparison, path)" in source
