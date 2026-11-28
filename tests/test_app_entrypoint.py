@@ -603,3 +603,15 @@ def test_dashboard_ip_investigation_does_not_mutate_saved_lookup_rows():
     summarize_dashboard_ip_investigation(rows, "8.8.8.8")
     assert rows == original
     assert all("_investigation_sort" not in row for row in rows)
+
+
+def test_dashboard_investigation_case_notes_workspace_is_connected():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'QLabel("Investigation case notes")' in source
+    assert 'self.dashboard_case_notes = QTextEdit()' in source
+    assert 'self.dashboard_case_status = QComboBox()' in source
+    assert 'save_case_button.clicked.connect(self.save_dashboard_investigation_case)' in source
+    assert 'get_investigation_case(ip)' in source
+    assert 'save_investigation_case(' in source
+    assert 'self._refresh_dashboard_case_notes(str(selected_ip))' in source
+    assert 'Stored locally on this computer.' in source

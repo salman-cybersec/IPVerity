@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -36,7 +37,10 @@ from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
 )
 from ipverity.services.abuseipdb import lookup_abuseipdb
-from ipverity.storage import clear_history, dashboard_snapshot, proxy_quality_analytics, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
+from ipverity.storage import (
+    clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
+    recent_lookups, recent_proxy_checks, save_investigation_case, save_lookup, save_proxy_checks,
+)
 
 
 def _create_fallback_window_icon() -> QIcon:
@@ -1202,6 +1206,34 @@ class MainWindow(QMainWindow):
         self.dashboard_comparison_table.setMinimumHeight(300)
         layout.addWidget(self.dashboard_comparison_table)
 
+        case_heading = QLabel("Investigation case notes")
+        case_heading.setObjectName("sectionTitle")
+        case_caption = QLabel("Private local case tracking for the selected IP. Notes stay in this computer's IPVerity database and are not sent to lookup providers.")
+        case_caption.setObjectName("muted")
+        case_caption.setWordWrap(True)
+        layout.addWidget(case_heading)
+        layout.addWidget(case_caption)
+        case_controls = QHBoxLayout()
+        self.dashboard_case_status = QComboBox()
+        for case_status in ("New", "Investigating", "Escalated", "Resolved", "False Positive"):
+            self.dashboard_case_status.addItem(case_status, case_status)
+        case_controls.addWidget(QLabel("Case status"))
+        case_controls.addWidget(self.dashboard_case_status)
+        case_controls.addStretch()
+        save_case_button = QPushButton("Save case notes")
+        save_case_button.clicked.connect(self.save_dashboard_investigation_case)
+        case_controls.addWidget(save_case_button)
+        layout.addLayout(case_controls)
+        self.dashboard_case_notes = QTextEdit()
+        self.dashboard_case_notes.setPlaceholderText("Record investigation findings, validation steps, analyst observations, and follow-up actions…")
+        self.dashboard_case_notes.setMaximumHeight(130)
+        self.dashboard_case_notes.setAcceptRichText(False)
+        layout.addWidget(self.dashboard_case_notes)
+        self.dashboard_case_updated = QLabel("No case notes saved for this IP.")
+        self.dashboard_case_updated.setObjectName("muted")
+        self.dashboard_case_updated.setWordWrap(True)
+        layout.addWidget(self.dashboard_case_updated)
+
         export_controls = QHBoxLayout()
         export_note = QLabel("Export includes the selected IP's saved evidence and timeline; the current comparison pair is included when both records are available.")
         export_note.setObjectName("muted")
@@ -1384,10 +1416,12 @@ class MainWindow(QMainWindow):
             return
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
+            self._refresh_dashboard_case_notes(None)
             self.dashboard_investigation_summary.setText("No valid saved IP lookup records are available in this activity range.")
             self.dashboard_investigation_details.setRowCount(0)
             self.dashboard_investigation_history.setRowCount(0)
             return
+        self._refresh_dashboard_case_notes(str(selected_ip))
         investigation = summarize_dashboard_ip_investigation(
             getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
         )
@@ -1483,6 +1517,52 @@ class MainWindow(QMainWindow):
                     row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"),
                 )
 
+
+    def _refresh_dashboard_case_notes(self, ip: str | None) -> None:
+        """Load local case notes without changing the saved IP lookup evidence."""
+        if not hasattr(self, "dashboard_case_notes"):
+            return
+        self.dashboard_case_notes.blockSignals(True)
+        self.dashboard_case_notes.clear()
+        self.dashboard_case_status.setCurrentIndex(0)
+        if not ip:
+            self.dashboard_case_updated.setText("Select a saved IP address to manage its local case notes.")
+            self.dashboard_case_notes.blockSignals(False)
+            return
+        try:
+            case = get_investigation_case(ip)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.dashboard_case_updated.setText(f"Could not load local case notes: {exc}")
+            self.dashboard_case_notes.blockSignals(False)
+            return
+        if case:
+            index = self.dashboard_case_status.findData(case["status"])
+            if index >= 0:
+                self.dashboard_case_status.setCurrentIndex(index)
+            self.dashboard_case_notes.setPlainText(case["notes"])
+            self.dashboard_case_updated.setText(f'Last saved: {case["updated_at"]} · Stored locally on this computer.')
+        else:
+            self.dashboard_case_updated.setText("No case notes saved for this IP yet.")
+        self.dashboard_case_notes.blockSignals(False)
+
+    def save_dashboard_investigation_case(self) -> None:
+        """Save analyst notes and case status for the currently selected IP."""
+        selected_ip = self.dashboard_investigation_ip.currentData()
+        if not selected_ip:
+            QMessageBox.information(self, "Investigation case", "Select a saved IP address first.")
+            return
+        try:
+            case = save_investigation_case(
+                str(selected_ip),
+                str(self.dashboard_case_status.currentData()),
+                self.dashboard_case_notes.toPlainText(),
+            )
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "Case notes could not be saved", str(exc))
+            return
+        self.dashboard_case_updated.setText(
+            f'Case saved · {case["status"]} · {case["updated_at"]} · Stored locally on this computer.'
+        )
 
     def refresh_dashboard_ip_comparison(self, *_args: Any) -> None:
         """Render side-by-side latest saved intelligence for the chosen IP pair."""

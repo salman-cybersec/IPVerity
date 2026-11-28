@@ -179,3 +179,31 @@ def test_dashboard_snapshot_rejects_unknown_period(tmp_path):
 
     with pytest.raises(ValueError, match="period must be"):
         dashboard_snapshot(tmp_path / "dashboard-invalid-period.sqlite3", period="90d")
+
+
+def test_investigation_case_notes_persist_and_update_per_ip(tmp_path):
+    from ipverity.storage import get_investigation_case, save_investigation_case
+
+    db = tmp_path / "cases.sqlite3"
+    created = save_investigation_case("8.8.8.8", "Investigating", "Check ASN ownership", db)
+    assert created["ip"] == "8.8.8.8"
+    assert created["status"] == "Investigating"
+    assert get_investigation_case("8.8.8.8", db) == created
+
+    updated = save_investigation_case("8.8.8.8", "Resolved", "Validated as expected infrastructure", db)
+    assert updated["status"] == "Resolved"
+    assert get_investigation_case("8.8.8.8", db) == updated
+    assert get_investigation_case("1.1.1.1", db) is None
+
+
+def test_investigation_case_rejects_invalid_ip_status_and_oversized_notes(tmp_path):
+    import pytest
+    from ipverity.storage import save_investigation_case
+
+    db = tmp_path / "cases.sqlite3"
+    with pytest.raises(ValueError):
+        save_investigation_case("not-an-ip", "New", "notes", db)
+    with pytest.raises(ValueError):
+        save_investigation_case("8.8.8.8", "Unknown", "notes", db)
+    with pytest.raises(ValueError):
+        save_investigation_case("8.8.8.8", "New", "x" * 10001, db)

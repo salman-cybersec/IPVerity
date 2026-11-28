@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import sqlite3
@@ -50,6 +51,14 @@ def initialize_database(path: Path | None = None) -> Path:
             )"""
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_proxy_checks_checked_at ON proxy_checks(checked_at DESC)")
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS investigation_cases (
+                ip TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                notes TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
     return target
 
 
@@ -356,3 +365,54 @@ def dashboard_snapshot(
         "risk": risk,
         "recent_activity": activity[:10],
     }
+
+
+_INVESTIGATION_CASE_STATUSES = {
+    "New", "Investigating", "Escalated", "Resolved", "False Positive",
+}
+
+
+def save_investigation_case(
+    ip: str, status: str, notes: str, path: Path | None = None,
+) -> dict[str, str]:
+    """Persist a user's local case status and notes for a validated IP address."""
+    try:
+        normalized_ip = str(ipaddress.ip_address(str(ip).strip()))
+    except ValueError as exc:
+        raise ValueError("A valid IPv4 or IPv6 address is required.") from exc
+    if status not in _INVESTIGATION_CASE_STATUSES:
+        raise ValueError("Choose a valid investigation case status.")
+    if not isinstance(notes, str):
+        raise TypeError("Investigation notes must be text.")
+    if len(notes) > 10000:
+        raise ValueError("Investigation notes cannot exceed 10,000 characters.")
+    updated_at = datetime.now(timezone.utc).isoformat()
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """INSERT INTO investigation_cases (ip, status, notes, updated_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(ip) DO UPDATE SET
+                   status = excluded.status,
+                   notes = excluded.notes,
+                   updated_at = excluded.updated_at""",
+            (normalized_ip, status, notes, updated_at),
+        )
+    return {"ip": normalized_ip, "status": status, "notes": notes, "updated_at": updated_at}
+
+
+def get_investigation_case(ip: str, path: Path | None = None) -> dict[str, str] | None:
+    """Return a locally saved case record for a validated IP, if one exists."""
+    try:
+        normalized_ip = str(ipaddress.ip_address(str(ip).strip()))
+    except ValueError as exc:
+        raise ValueError("A valid IPv4 or IPv6 address is required.") from exc
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        row = connection.execute(
+            "SELECT ip, status, notes, updated_at FROM investigation_cases WHERE ip = ?",
+            (normalized_ip,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {"ip": row[0], "status": row[1], "notes": row[2], "updated_at": row[3]}
