@@ -336,3 +336,35 @@ def test_previous_lookups_workspace_renders_per_ip_risk_trend_table():
     assert '"Earlier score"' in history
     assert '"Latest score"' in history
     assert '"Direction"' in history
+
+
+def test_dashboard_ip_risk_summary_uses_only_valid_scores_and_daily_averages():
+    from ipverity.app import summarize_dashboard_ip_risk
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-27T10:00:00+00:00", "risk_score": 10, "risk_level": "Low"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-27T11:00:00+00:00", "risk_score": 30, "risk_level": "Guarded"},
+        {"ip": "8.8.4.4", "checked_at": "2026-11-28T10:00:00+00:00", "risk_score": 85, "risk_level": "Critical"},
+        {"ip": "invalid", "checked_at": "2026-11-28T11:00:00+00:00", "risk_score": True, "risk_level": "Critical"},
+        {"ip": "invalid", "checked_at": "not-a-date", "risk_score": 50, "risk_level": "Elevated"},
+    ]
+
+    summary = summarize_dashboard_ip_risk(rows)
+
+    assert summary["daily"] == [
+        {"date": "2026-11-27", "average": 20.0, "samples": 2},
+        {"date": "2026-11-28", "average": 85.0, "samples": 1},
+    ]
+    assert summary["distribution"] == {
+        "Low": 1, "Guarded": 1, "Elevated": 0, "High": 0, "Critical": 1,
+    }
+    assert summary["scored_lookups"] == 3
+
+
+def test_dashboard_risk_trend_widget_and_distribution_are_present():
+    from ipverity.app import RiskTrendChart, MainWindow
+
+    window = MainWindow()
+    assert isinstance(window.dashboard_ip_trend, RiskTrendChart)
+    assert set(window.dashboard_ip_distribution) == {"Low", "Guarded", "Elevated", "High", "Critical"}
+    window.close()

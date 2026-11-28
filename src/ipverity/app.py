@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QPoint
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
@@ -134,6 +134,88 @@ def summarize_ip_risk_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
             "latest_level": latest_level,
         })
     return sorted(trends, key=lambda item: (abs(item["change"]), item["latest_checked"]), reverse=True)
+
+
+def summarize_dashboard_ip_risk(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build evidence-only daily score averages and severity counts from saved lookups."""
+    from datetime import datetime
+
+    buckets: dict[str, list[int]] = {}
+    distribution = {"Low": 0, "Guarded": 0, "Elevated": 0, "High": 0, "Critical": 0}
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        score = item.get("risk_score")
+        checked_at = item.get("checked_at")
+        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+            continue
+        if not isinstance(checked_at, str):
+            continue
+        try:
+            day = datetime.fromisoformat(checked_at.replace("Z", "+00:00")).date().isoformat()
+        except ValueError:
+            continue
+        buckets.setdefault(day, []).append(score)
+        level = str(item.get("risk_level") or "").strip().title()
+        if level not in distribution:
+            level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low"
+        distribution[level] += 1
+    daily = [
+        {"date": day, "average": round(sum(scores) / len(scores), 1), "samples": len(scores)}
+        for day, scores in sorted(buckets.items())[-7:]
+    ]
+    return {"daily": daily, "distribution": distribution, "scored_lookups": sum(distribution.values())}
+
+
+class RiskTrendChart(QWidget):
+    """Small dependency-free dashboard chart for daily average IP risk scores."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._points: list[dict[str, Any]] = []
+        self.setMinimumHeight(210)
+        self.setMinimumWidth(360)
+
+    def set_data(self, points: list[dict[str, Any]]) -> None:
+        self._points = list(points)
+        self.update()
+
+    def paintEvent(self, event: Any) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect().adjusted(42, 18, -18, -32)
+        painter.setPen(QPen(QColor("#94a3b8"), 1))
+        for value in (0, 25, 50, 75, 100):
+            y = rect.bottom() - (value / 100) * rect.height()
+            painter.drawLine(int(rect.left()), int(y), int(rect.right()), int(y))
+            painter.drawText(5, int(y + 4), f"{value}")
+        if not self._points:
+            painter.setPen(QColor("#64748b"))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "No scored IP lookups yet")
+            painter.end()
+            return
+        count = len(self._points)
+        x_step = rect.width() / max(1, count - 1)
+        path = QPainterPath()
+        for index, item in enumerate(self._points):
+            x = rect.left() + index * x_step if count > 1 else rect.center().x()
+            y = rect.bottom() - (float(item["average"]) / 100) * rect.height()
+            if index == 0:
+                path.moveTo(x, y)
+            else:
+                path.lineTo(x, y)
+        painter.setPen(QPen(QColor("#dc2626"), 3))
+        painter.drawPath(path)
+        for index, item in enumerate(self._points):
+            x = rect.left() + index * x_step if count > 1 else rect.center().x()
+            y = rect.bottom() - (float(item["average"]) / 100) * rect.height()
+            painter.setBrush(QColor("#dc2626"))
+            painter.setPen(QPen(QColor("#ffffff"), 2))
+            painter.drawEllipse(QPoint(int(x), int(y)), 5, 5)
+            painter.setPen(QColor("#475569"))
+            painter.drawText(int(x) - 25, int(rect.bottom() + 20), str(item["date"])[5:])
+            painter.drawText(int(x) - 14, int(y) - 12, f'{item["average"]:.0f}')
+        painter.end()
 
 
 class LookupWorker(QObject):
@@ -514,6 +596,51 @@ class MainWindow(QMainWindow):
             self.dashboard_risk_values[key] = value
         layout.addLayout(risk_row)
 
+        ip_analytics_row = QHBoxLayout()
+        trend_panel = QFrame()
+        trend_panel.setObjectName("panel")
+        trend_layout = QVBoxLayout(trend_panel)
+        trend_title = QLabel("IP risk score trend — daily average")
+        trend_title.setObjectName("sectionTitle")
+        trend_note = QLabel("Based on saved, valid IP risk scores in the selected activity range.")
+        trend_note.setObjectName("muted")
+        self.dashboard_ip_trend = RiskTrendChart()
+        trend_layout.addWidget(trend_title)
+        trend_layout.addWidget(trend_note)
+        trend_layout.addWidget(self.dashboard_ip_trend)
+        ip_analytics_row.addWidget(trend_panel, 2)
+
+        distribution_panel = QFrame()
+        distribution_panel.setObjectName("panel")
+        distribution_layout = QVBoxLayout(distribution_panel)
+        distribution_title = QLabel("IP risk-level distribution")
+        distribution_title.setObjectName("sectionTitle")
+        distribution_note = QLabel("Only scored lookups are counted.")
+        distribution_note.setObjectName("muted")
+        distribution_layout.addWidget(distribution_title)
+        distribution_layout.addWidget(distribution_note)
+        self.dashboard_ip_distribution: dict[str, tuple[QLabel, QProgressBar]] = {}
+        for level in ("Low", "Guarded", "Elevated", "High", "Critical"):
+            line = QHBoxLayout()
+            name = QLabel(level)
+            count = QLabel("0")
+            count.setMinimumWidth(28)
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setValue(0)
+            bar.setTextVisible(False)
+            bar.setFixedHeight(10)
+            line.addWidget(name)
+            line.addWidget(bar, 1)
+            line.addWidget(count)
+            distribution_layout.addLayout(line)
+            self.dashboard_ip_distribution[level] = (count, bar)
+        self.dashboard_ip_distribution_total = QLabel("0 scored lookups")
+        self.dashboard_ip_distribution_total.setObjectName("muted")
+        distribution_layout.addWidget(self.dashboard_ip_distribution_total)
+        ip_analytics_row.addWidget(distribution_panel, 1)
+        layout.addLayout(ip_analytics_row)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -543,6 +670,16 @@ class MainWindow(QMainWindow):
                 label.setText(f"{snapshot[key]:,}")
             for key, label in self.dashboard_risk_values.items():
                 label.setText(f"{snapshot['risk'].get(key, 0):,}")
+            rows = snapshot["recent_activity"]
+            lookup_rows = recent_lookups(limit=500)
+            analytics = summarize_dashboard_ip_risk(lookup_rows)
+            self.dashboard_ip_trend.set_data(analytics["daily"])
+            total_scored = analytics["scored_lookups"]
+            for level, (count_label, bar) in self.dashboard_ip_distribution.items():
+                count = analytics["distribution"].get(level, 0)
+                count_label.setText(f"{count:,}")
+                bar.setValue(round((count / total_scored) * 100) if total_scored else 0)
+            self.dashboard_ip_distribution_total.setText(f"{total_scored:,} scored lookups")
             rows = snapshot["recent_activity"]
             self.dashboard_activity.setRowCount(len(rows))
             for row_index, item in enumerate(rows):
