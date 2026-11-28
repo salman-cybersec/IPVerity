@@ -2844,7 +2844,9 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(group)
         status = QLabel(str(result.get("comparison_status") or "Comparison status unavailable"))
         status.setWordWrap(True)
-        status.setStyleSheet("font-weight: 700; color: #26364a; padding: 5px 2px;")
+        dark = getattr(self, "_active_theme", "Light") == "Dark"
+        status_color = "#e8f2ff" if dark else "#26364a"
+        status.setStyleSheet(f"font-weight: 700; color: {status_color}; padding: 5px 2px;")
         layout.addWidget(status)
 
         coverage_table = QTableWidget(len(providers), 3)
