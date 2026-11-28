@@ -1149,6 +1149,14 @@ class MainWindow(QMainWindow):
         self.auth_proxy_cancel.setEnabled(False)
         self.auth_proxy_cancel.clicked.connect(self.cancel_proxy_check)
         actions.addWidget(self.auth_proxy_cancel)
+        self.auth_proxy_export = QPushButton("Export CSV")
+        self.auth_proxy_export.setEnabled(False)
+        self.auth_proxy_export.clicked.connect(self.export_auth_proxy_csv)
+        actions.addWidget(self.auth_proxy_export)
+        self.auth_proxy_pdf = QPushButton("Export PDF")
+        self.auth_proxy_pdf.setEnabled(False)
+        self.auth_proxy_pdf.clicked.connect(self.export_auth_proxy_pdf)
+        actions.addWidget(self.auth_proxy_pdf)
         layout.addLayout(actions)
 
         self.auth_proxy_input = QTextEdit()
@@ -1228,6 +1236,8 @@ class MainWindow(QMainWindow):
     def show_auth_proxy_connectivity(self, results: list[dict[str, Any]], parse_errors) -> None:
         self._auth_proxy_results = results
         self.apply_auth_proxy_filters()
+        self.auth_proxy_export.setEnabled(bool(results))
+        self.auth_proxy_pdf.setEnabled(bool(results))
         working = sum(item.get("status") == "working" for item in results)
         self.auth_proxy_status.setText(
             f"Connectivity complete: {len(results)} endpoints · {working} working · "
@@ -1244,6 +1254,8 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.auth_proxy_status.setText(f"Results ready; local history could not be saved: {exc}")
         self.apply_auth_proxy_filters()
+        self.auth_proxy_export.setEnabled(bool(results))
+        self.auth_proxy_pdf.setEnabled(bool(results))
         working = sum(item.get("status") == "working" for item in results)
         self.auth_proxy_start.setEnabled(True)
         self.auth_proxy_cancel.setEnabled(False)
@@ -1253,6 +1265,40 @@ class MainWindow(QMainWindow):
             f"Completed: {len(results)} endpoints · {working} working · "
             f"{len(results) - working} failed · {len(parse_errors)} invalid lines"
         )
+
+    def export_auth_proxy_csv(self) -> None:
+        if not self._auth_proxy_results:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export authenticated proxy results",
+            "ipverity-auth-proxy-report.csv", "CSV files (*.csv)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        try:
+            count = write_proxy_csv(self._auth_proxy_results, path)
+            self.auth_proxy_status.setText(f"Authenticated proxy CSV exported: {count} records")
+        except OSError as exc:
+            QMessageBox.critical(self, "CSV export failed", str(exc))
+
+    def export_auth_proxy_pdf(self) -> None:
+        if not self._auth_proxy_results:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export authenticated proxy report",
+            "ipverity-auth-proxy-report.pdf", "PDF files (*.pdf)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            count = write_proxy_pdf(self._auth_proxy_results, path)
+            self.auth_proxy_status.setText(f"Authenticated proxy PDF exported: {count} records")
+        except (OSError, ImportError) as exc:
+            QMessageBox.critical(self, "PDF export failed", str(exc))
 
     def show_auth_proxy_cancelled(self) -> None:
         self.auth_proxy_start.setEnabled(True)
