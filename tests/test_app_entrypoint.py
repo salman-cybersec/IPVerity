@@ -653,7 +653,7 @@ def test_community_report_table_does_not_claim_unavailable_reporter_identity():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     renderer = source.split("def _add_community_reputation_evidence", 1)[1].split("def _add_provider_comparison", 1)[0]
     assert "REPORTER IDENTITY" in renderer
-    assert "Not available from this provider" in renderer
+    assert "Identity unavailable; only country-level attribution is shown" in renderer
     assert '"not_configured": "Not configured"' in renderer
     assert "Not configured — API key required" not in renderer
 
