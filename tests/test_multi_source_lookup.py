@@ -305,3 +305,55 @@ def test_ipapi_rejects_invalid_or_mismatched_returned_ip(monkeypatch):
 
         with pytest.raises(IPLookupError, match="different or invalid IP"):
             service._lookup_ipapi("8.8.8.8", 5)
+
+
+
+def test_single_provider_is_not_reported_as_provider_agreement(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": ip, "country": "United States", "city": None,
+        "is_proxy": False, "source": "ipwho.is",
+    })
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("secondary source unavailable")
+
+    monkeypatch.setattr(service.httpx, "get", fail)
+    monkeypatch.setattr(service, "_lookup_rdap", fail)
+
+    result = lookup_ip_multi_source("8.8.8.8")
+
+    assert result["provider_count"] == 1
+    assert result["comparison_status"].startswith("Not comparable")
+    assert result["source_differences"].startswith("Not comparable")
+    assert result["provider_field_coverage"]["ipwho.is"]["available_count"] == 2
+    assert result["provider_field_coverage"]["ipwho.is"]["total_fields"] > 2
+    assert "missing_fields" in result["provider_field_coverage"]["ipwho.is"]
+    assert "1 of 2 IP intelligence providers" in result["verification_coverage"]
+
+
+def test_two_providers_report_field_level_coverage_without_inventing_missing_flags(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": ip, "country": "United States", "is_proxy": False,
+    })
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "ip": "8.8.8.8", "country_name": "United States",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available",
+    })
+
+    result = lookup_ip_multi_source("8.8.8.8")
+
+    assert result["comparison_status"] == "Providers agree on shared fields"
+    assert result["provider_field_coverage"]["ipwho.is"]["available_count"] == 2
+    assert result["provider_field_coverage"]["ipapi.co"]["available_count"] == 1
+    assert result["provider_field_coverage"]["ipapi.co"]["coverage_percent"] < 100
+    assert result["is_proxy"] is False
+    assert "is_proxy" in result["provider_field_coverage"]["ipapi.co"]["missing_fields"]
