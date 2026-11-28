@@ -440,8 +440,8 @@ def test_dashboard_security_events_aggregate_only_valid_saved_evidence():
     assert summary["high_risk"] == 2
     assert summary["critical"] == 1
     assert summary["reputation_supported"] == 1
-    assert summary["suspicious_network"] == 2
-    assert [event["ip"] for event in summary["events"]] == ["8.8.8.8", "1.1.1.1"]
+    assert summary["suspicious_network"] == 3
+    assert [event["ip"] for event in summary["events"]] == ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
     assert summary["events"][0]["network_signals"] == "Tor, Hosting"
     assert summary["events"][0]["reputation"] == "88/100 · 4 reports"
 
