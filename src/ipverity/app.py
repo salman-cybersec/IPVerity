@@ -28,7 +28,7 @@ from ipverity.services.reporting import (
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch
-from ipverity.services.risk_score import calculate_risk
+from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
@@ -1462,6 +1462,83 @@ class MainWindow(QMainWindow):
         layout.addWidget(table)
         self.result_layout.addWidget(group)
 
+    def _add_community_reputation_evidence(self, reputation: dict[str, Any]) -> None:
+        """Show source-attributed community evidence without exposing reporter identities."""
+        status = str(reputation.get("status") or "unavailable")
+        status_labels = {
+            "available": "Available",
+            "not_configured": "Not configured — API key required",
+            "unavailable": "Unavailable",
+            "rate_limited": "Temporarily rate limited",
+            "error": "Lookup error",
+        }
+        raw_categories = reputation.get("categories") or []
+        category_labels = sorted({
+            ABUSE_CATEGORIES.get(str(category), f"Other category ({category})")
+            for category in raw_categories
+        })
+        score = reputation.get("abuse_confidence_score")
+        self._add_result_section("COMMUNITY REPUTATION EVIDENCE", {
+            "Evidence check status": status_labels.get(status, status.replace("_", " ").title()),
+            "Abuse confidence score": f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) else None,
+            "Community report count": reputation.get("evidence_count"),
+            "Most recent report": reputation.get("last_reported_at"),
+            "Reported activity categories": ", ".join(category_labels) if category_labels else None,
+            "Evidence checked at": reputation.get("queried_at"),
+            "Evidence limitation": (
+                "Community reports are user-submitted allegations. They may be inaccurate, duplicated, "
+                "or disputed and do not prove current wrongdoing."
+                if status == "available" else
+                "No conclusion can be drawn from unavailable or unconfigured reputation data."
+            ),
+        })
+
+        reports = reputation.get("reports")
+        if not isinstance(reports, list) or not reports:
+            return
+        group = QGroupBox("INDIVIDUAL COMMUNITY REPORT SAMPLES")
+        layout = QVBoxLayout(group)
+        note = QLabel(
+            "Report samples are historical user submissions, not independently verified incidents. "
+            "Reporter identifiers are intentionally excluded."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        table = QTableWidget(min(len(reports), 100), 4)
+        table.setHorizontalHeaderLabels(["REPORTED AT", "CATEGORIES", "REPORTER COUNTRY", "COMMENT / DETAILS"])
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setAlternatingRowColors(True)
+        table.setWordWrap(True)
+        table.setShowGrid(False)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        for row, report in enumerate(reports[:100]):
+            if not isinstance(report, dict):
+                continue
+            categories = [
+                ABUSE_CATEGORIES.get(str(item), f"Other ({item})")
+                for item in (report.get("categories") or [])
+            ]
+            country = report.get("reporter_country_name") or report.get("reporter_country_code")
+            values = [
+                report.get("reported_at"),
+                ", ".join(categories) if categories else None,
+                country,
+                report.get("comment"),
+            ]
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value) if value not in (None, "") else "—")
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                table.setItem(row, column, item)
+        table.setMinimumHeight(min(620, max(150, min(len(reports), 100) * 48 + 42)))
+        table.resizeRowsToContents()
+        layout.addWidget(table)
+        self.result_layout.addWidget(group)
+
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result, result.get("reputation")))
         self._last_lookup_result = dict(result)
@@ -1519,6 +1596,9 @@ class MainWindow(QMainWindow):
             "Residential proxy detected": result.get("is_residential_proxy"),
             "Anycast": result.get("is_anycast"),
         })
+        reputation = result.get("reputation")
+        if isinstance(reputation, dict):
+            self._add_community_reputation_evidence(reputation)
         self._add_result_section("IPVERITY FINAL RISK ASSESSMENT", {
             "IPVerity risk score (0 low – 100 high)": result.get("risk_score"),
             "Risk classification": result.get("risk_level"),

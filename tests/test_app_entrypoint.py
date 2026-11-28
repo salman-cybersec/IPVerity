@@ -36,6 +36,20 @@ def test_ip_lookup_result_sections_use_readable_two_column_tables():
     assert "table.setWordWrap(True)" in renderer
 
 
+def test_lookup_result_includes_community_reputation_evidence_and_report_samples():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _add_community_reputation_evidence" in source
+    evidence = source.split("def _add_community_reputation_evidence", 1)[1].split("def show_result", 1)[0]
+    assert '"Abuse confidence score"' in evidence
+    assert '"Community report count"' in evidence
+    assert '"INDIVIDUAL COMMUNITY REPORT SAMPLES"' in evidence
+    assert '"REPORTER COUNTRY"' in evidence
+    assert "Reporter identifiers are intentionally excluded." in evidence
+    assert "user-submitted allegations" in evidence
+    assert "ABUSE_CATEGORIES.get" in evidence
+    assert 'self._add_community_reputation_evidence(reputation)' in source
+
+
 def test_lookup_history_filter_search_and_inclusive_date_range():
     from ipverity.app import filter_lookup_history
 
