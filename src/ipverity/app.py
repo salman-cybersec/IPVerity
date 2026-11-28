@@ -3164,7 +3164,7 @@ class MainWindow(QMainWindow):
         self._add_risk_scorecard(result)
         self._add_result_section("IPVERITY FINAL RISK ASSESSMENT", {
             "IPVerity risk score (0 low – 100 high)": result.get("risk_score"),
-            "Risk classification": result.get("risk_level"),
+            "IP quality classification": result.get("quality_level"),
             "Assessment summary": result.get("risk_summary"),
             "Assessment findings": " ".join(result.get("risk_reasons") or []),
             "Evidence limitations": " ".join(result.get("risk_evidence_notes") or []),
