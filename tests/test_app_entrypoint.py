@@ -158,7 +158,8 @@ def test_ip_lookup_renders_full_intelligence_and_abuse_report_evidence():
     assert "self.abuse_reports_table = QTableWidget(0, 5)" not in source
     assert "reporter_id" not in source
     assert "provider_status" not in source
-    assert "source_differences" not in source
+    assert '"Source differences"' in source
+    assert "source_differences" in source
     assert "self.result_layout.takeAt(0)" in source
 
 
@@ -588,8 +589,8 @@ def test_dashboard_investigation_export_buttons_and_handlers_are_connected():
     assert "self.dashboard_investigation_pdf_button = QPushButton" in source
     assert "self.export_dashboard_investigation_csv" in source
     assert "self.export_dashboard_investigation_pdf" in source
-    assert "export_dashboard_investigation_csv(investigation, comparison, path)" in source
-    assert "export_dashboard_investigation_pdf(investigation, comparison, path)" in source
+    assert "export_dashboard_investigation_csv(investigation, comparison, path, case)" in source
+    assert "export_dashboard_investigation_pdf(investigation, comparison, path, case)" in source
 
 
 
