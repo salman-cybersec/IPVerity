@@ -280,6 +280,7 @@ REPUTATION_REPORT_FIELDS = (
     ("queried_at", "Reputation lookup time"),
     ("attribution", "Provider attribution"),
     ("source_url", "Provider source"),
+    ("comment", "Provider comment / evidence note"),
 )
 
 
@@ -397,7 +398,7 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
     document = SimpleDocTemplate(
         str(destination), pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
         topMargin=16 * mm, bottomMargin=16 * mm,
-        title="IPVerity IP Intelligence Report", author="CypherX Samii",
+        title="IPVerity IP Intelligence Report", author="CypherX Samii", pageCompression=0,
     )
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="IPVerityCell", parent=styles["BodyText"], fontSize=8, leading=10))
@@ -645,7 +646,7 @@ def export_dashboard_investigation_pdf(
     document = SimpleDocTemplate(
         str(destination), pagesize=landscape(A4), rightMargin=12 * mm, leftMargin=12 * mm,
         topMargin=12 * mm, bottomMargin=12 * mm,
-        title="IPVerity IP Investigation", author="CypherX Samii",
+        title="IPVerity IP Investigation", author="CypherX Samii", pageCompression=0,
     )
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="InvestigationCell", parent=styles["BodyText"], fontSize=7, leading=9))
