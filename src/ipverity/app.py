@@ -273,10 +273,11 @@ def summarize_dashboard_ip_investigation(
             checked = datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
             if checked.tzinfo is None:
                 checked = checked.replace(tzinfo=timezone.utc)
-            item["_investigation_sort"] = checked.astimezone(timezone.utc)
+            record = dict(item)
+            record["_investigation_sort"] = checked.astimezone(timezone.utc)
         except ValueError:
             continue
-        history.append(item)
+        history.append(record)
 
     history.sort(key=lambda item: item["_investigation_sort"])
     for item in history:
