@@ -64,6 +64,19 @@ def _report_recency_factor(last_reported_at: Any) -> float:
     return 0.2
 
 
+def _category_labels(reputation: dict[str, Any]) -> list[str]:
+    """Return known category labels without trusting malformed provider payloads."""
+    categories = reputation.get("categories")
+    if not isinstance(categories, (list, tuple, set)):
+        return []
+    return sorted({
+        ABUSE_CATEGORIES[str(item)]
+        for item in categories
+        if isinstance(item, (str, int)) and not isinstance(item, bool)
+        and str(item) in ABUSE_CATEGORIES
+    })
+
+
 def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = None) -> dict[str, Any]:
     """Score observed reputation evidence on a 0-100 risk scale; missing data adds no safety credit."""
     reputation = reputation if isinstance(reputation, dict) else {}
@@ -71,6 +84,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     notes: list[str] = []
     components: dict[str, int] = {}
     observations = _all_observed_flags(result)
+    category_labels = _category_labels(reputation) if reputation.get("status") == "available" else []
 
     for key, (weight, label) in FLAG_WEIGHTS.items():
         values = observations[key]
@@ -93,7 +107,9 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     if reputation.get("status") == "available":
         abuse_score = reputation.get("abuse_confidence_score")
         count = reputation.get("evidence_count")
-        if isinstance(abuse_score, int) and not isinstance(abuse_score, bool) and 0 <= abuse_score <= 100 and isinstance(count, int) and count > 0:
+        valid_score = isinstance(abuse_score, int) and not isinstance(abuse_score, bool) and 0 <= abuse_score <= 100
+        valid_count = isinstance(count, int) and not isinstance(count, bool) and count > 0
+        if valid_score and valid_count:
             recency = _report_recency_factor(reputation.get("last_reported_at"))
             points = round(abuse_score * 0.45 * recency)
             if points:
@@ -101,12 +117,10 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
                 reasons.append("Community abuse reports indicate a history of potentially harmful activity.")
             if recency < 1:
                 notes.append("Older reports have reduced influence on the score because reputation evidence loses relevance over time.")
-            categories = reputation.get("categories") or []
-            category_labels = sorted({ABUSE_CATEGORIES[str(item)] for item in categories if str(item) in ABUSE_CATEGORIES})
             if category_labels:
                 reasons.append("Reported activity includes " + ", ".join(category_labels) + ".")
             notes.append("Community reports are user-submitted allegations; they may be inaccurate, duplicated, or disputed and are not proof of current wrongdoing.")
-        elif count == 0:
+        elif isinstance(count, int) and not isinstance(count, bool) and count == 0:
             notes.append("No community abuse reports were returned for the selected lookback period; this does not prove the IP is safe.")
         else:
             notes.append("Abuse reputation data was incomplete and did not contribute to the score.")
@@ -115,8 +129,6 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
 
     score = min(100, sum(components.values()))
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low"
-    categories = reputation.get("categories") or []
-    category_labels = sorted({ABUSE_CATEGORIES[str(item)] for item in categories if str(item) in ABUSE_CATEGORIES})
     report_count = reputation.get("evidence_count")
     if category_labels:
         summary = "The IP has reputation concerns associated with " + ", ".join(category_labels) + "."
@@ -132,7 +144,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         summary = "Limited risk indicators were detected; the available evidence does not establish malicious activity."
     else:
         summary = "No significant risk indicators were found in the available checks. This is not a guarantee that the IP is safe."
-    if isinstance(report_count, int) and report_count > 0 and not category_labels:
+    if isinstance(report_count, int) and not isinstance(report_count, bool) and report_count > 0 and not category_labels:
         summary += f" {report_count} community abuse reports were present in the selected lookback period."
     if not reasons:
         reasons.append("No positive risk indicators were returned by the configured checks.")
