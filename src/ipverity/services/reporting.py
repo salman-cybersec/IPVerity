@@ -210,9 +210,20 @@ IP_LOOKUP_REPORT_FIELDS = (
     ("last_network_update", "Last network record update"),
     ("rdap_status", "RDAP record status"),
     ("rdap_registry", "RDAP registry"),
+    ("provider_count", "Geolocation provider count"),
+    ("source", "Geolocation data sources"),
+    ("provider_status", "Provider availability"),
+    ("source_differences", "Provider field differences"),
+    ("verification_coverage", "Verification coverage"),
+    ("provider_errors", "Provider errors"),
+    ("rdap_error", "RDAP lookup error"),
     ("is_tor", "Tor"),
     ("is_proxy", "Proxy"),
     ("is_vpn", "VPN"),
+    ("is_relay", "Relay"),
+    ("is_hosting", "Hosting / datacenter"),
+    ("is_residential_proxy", "Residential proxy"),
+    ("is_anycast", "Anycast"),
     ("risk_score", "IPVerity heuristic risk score"),
     ("risk_level", "IPVerity heuristic risk level"),
     ("checked_at", "Lookup time"),
@@ -381,6 +392,11 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
         "last_network_update", "rdap_status", "rdap_registry",
     })
     add_section("IP details", identity_fields, safe)
+    provider_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
+        "provider_count", "source", "provider_status", "source_differences",
+        "verification_coverage", "provider_errors", "rdap_error",
+    })
+    add_section("Provider verification & coverage", provider_fields, safe)
     assessment_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
         "risk_score", "risk_level", "risk_summary", "risk_reasons", "risk_evidence_notes",
         "risk_method", "risk_disclaimer",
