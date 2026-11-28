@@ -316,6 +316,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")
         tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")
         tabs.addTab(self._scroll_page(self._build_proxy_tab()), "Bulk Proxy Checker")
+        tabs.addTab(self._scroll_page(self._build_auth_proxy_tab()), "Auth Proxy Extractor")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         self.main_tabs = tabs
@@ -1014,30 +1015,6 @@ class MainWindow(QMainWindow):
         self.proxy_input.setMinimumHeight(130)
         layout.addWidget(self.proxy_input)
 
-        auth_group = QGroupBox("Authenticated proxy entry")
-        auth_form = QFormLayout(auth_group)
-        self.proxy_host_input = QLineEdit()
-        self.proxy_host_input.setPlaceholderText("Proxy server IP address")
-        self.proxy_port_input = QSpinBox()
-        self.proxy_port_input.setRange(1, 65535)
-        self.proxy_port_input.setValue(8080)
-        self.proxy_username_input = QLineEdit()
-        self.proxy_username_input.setPlaceholderText("Provider username")
-        self.proxy_password_input = QLineEdit()
-        self.proxy_password_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.proxy_password_input.setPlaceholderText("Provider password")
-        self.proxy_entry_protocol = QComboBox()
-        self.proxy_entry_protocol.addItems(["HTTP", "HTTPS", "SOCKS5", "SOCKS4"])
-        auth_form.addRow("Host / IP", self.proxy_host_input)
-        auth_form.addRow("Port", self.proxy_port_input)
-        auth_form.addRow("Username", self.proxy_username_input)
-        auth_form.addRow("Password", self.proxy_password_input)
-        auth_form.addRow("Required proxy type", self.proxy_entry_protocol)
-        add_auth_button = QPushButton("Add authenticated proxy")
-        add_auth_button.clicked.connect(self.add_authenticated_proxy)
-        auth_form.addRow(add_auth_button)
-        layout.addWidget(auth_group)
-
         controls.addWidget(QLabel("Concurrency"))
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 100)
@@ -1118,6 +1095,201 @@ class MainWindow(QMainWindow):
         self.proxy_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
         return tab
+
+    def _build_auth_proxy_tab(self) -> QWidget:
+        """Dedicated workspace for building and checking authenticated proxies."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        title = QLabel("Authenticated proxy extractor")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        note = QLabel(
+            "Build authenticated proxy endpoints in a separate workspace. Credentials are masked in results "
+            "and are not added to the Bulk Proxy Checker."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+        form_group = QGroupBox("Proxy credentials")
+        form = QFormLayout(form_group)
+        self.auth_proxy_host = QLineEdit()
+        self.auth_proxy_host.setPlaceholderText("Proxy hostname or IP address")
+        self.auth_proxy_port = QSpinBox()
+        self.auth_proxy_port.setRange(1, 65535)
+        self.auth_proxy_port.setValue(8080)
+        self.auth_proxy_username = QLineEdit()
+        self.auth_proxy_username.setPlaceholderText("Provider username")
+        self.auth_proxy_password = QLineEdit()
+        self.auth_proxy_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.auth_proxy_password.setPlaceholderText("Provider password")
+        self.auth_proxy_protocol = QComboBox()
+        self.auth_proxy_protocol.addItems(["HTTP", "HTTPS", "SOCKS5", "SOCKS4"])
+        form.addRow("Host / IP", self.auth_proxy_host)
+        form.addRow("Port", self.auth_proxy_port)
+        form.addRow("Username", self.auth_proxy_username)
+        form.addRow("Password", self.auth_proxy_password)
+        form.addRow("Protocol", self.auth_proxy_protocol)
+        layout.addWidget(form_group)
+
+        actions = QHBoxLayout()
+        add_button = QPushButton("Add to authenticated list")
+        add_button.clicked.connect(self.add_authenticated_proxy)
+        actions.addWidget(add_button)
+        actions.addStretch()
+        self.auth_proxy_concurrency = QSpinBox()
+        self.auth_proxy_concurrency.setRange(1, 100)
+        self.auth_proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
+        actions.addWidget(QLabel("Concurrency"))
+        actions.addWidget(self.auth_proxy_concurrency)
+        self.auth_proxy_start = QPushButton("Check authenticated proxies")
+        self.auth_proxy_start.clicked.connect(self.start_auth_proxy_check)
+        actions.addWidget(self.auth_proxy_start)
+        self.auth_proxy_cancel = QPushButton("Cancel")
+        self.auth_proxy_cancel.setEnabled(False)
+        self.auth_proxy_cancel.clicked.connect(self.cancel_proxy_check)
+        actions.addWidget(self.auth_proxy_cancel)
+        layout.addLayout(actions)
+
+        self.auth_proxy_input = QTextEdit()
+        self.auth_proxy_input.setPlaceholderText(
+            "Authenticated proxy endpoints appear here. You can also paste your own authorized endpoints."
+        )
+        self.auth_proxy_input.setMinimumHeight(110)
+        layout.addWidget(self.auth_proxy_input)
+        self.auth_proxy_status = QLabel("Ready — credentials stay in this workspace.")
+        self.auth_proxy_status.setObjectName("muted")
+        layout.addWidget(self.auth_proxy_status)
+        self.auth_proxy_progress = QProgressBar()
+        self.auth_proxy_progress.setRange(0, 100)
+        self.auth_proxy_progress.setFormat("Ready")
+        layout.addWidget(self.auth_proxy_progress)
+
+        filters = QHBoxLayout()
+        self.auth_proxy_search = QLineEdit()
+        self.auth_proxy_search.setPlaceholderText("Search endpoint, exit IP, country or ISP…")
+        self.auth_proxy_search.textChanged.connect(self.apply_auth_proxy_filters)
+        filters.addWidget(self.auth_proxy_search, 2)
+        self.auth_proxy_status_filter = QComboBox()
+        self.auth_proxy_status_filter.addItems(["All statuses", "Working", "Failed"])
+        self.auth_proxy_status_filter.currentIndexChanged.connect(self.apply_auth_proxy_filters)
+        filters.addWidget(self.auth_proxy_status_filter)
+        self.auth_proxy_max_risk = QSpinBox()
+        self.auth_proxy_max_risk.setRange(0, 100)
+        self.auth_proxy_max_risk.setValue(100)
+        self.auth_proxy_max_risk.valueChanged.connect(self.apply_auth_proxy_filters)
+        filters.addWidget(QLabel("Max risk"))
+        filters.addWidget(self.auth_proxy_max_risk)
+        layout.addLayout(filters)
+
+        self.auth_proxy_table = QTableWidget(0, 8)
+        self.auth_proxy_table.setHorizontalHeaderLabels([
+            "Authenticated endpoint", "Protocol", "Status", "Exit IP",
+            "Country", "ISP / Organization", "Latency (ms)", "Risk",
+        ])
+        self.auth_proxy_table.setAlternatingRowColors(True)
+        self.auth_proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.auth_proxy_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.auth_proxy_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.auth_proxy_table, 1)
+        self._auth_proxy_results: list[dict[str, Any]] = []
+        return tab
+
+    def start_auth_proxy_check(self) -> None:
+        raw = self.auth_proxy_input.toPlainText()
+        if not raw.strip():
+            self.auth_proxy_status.setText("Add or paste at least one authenticated proxy first.")
+            return
+        self.auth_proxy_start.setEnabled(False)
+        self.auth_proxy_cancel.setEnabled(True)
+        self.auth_proxy_progress.setValue(0)
+        self.auth_proxy_progress.setFormat("Starting…")
+        self.auth_proxy_status.setText("Testing authenticated proxies…")
+        worker = ProxyBatchWorker(raw, self.auth_proxy_concurrency.value())
+        worker.progress.connect(self.update_auth_proxy_progress)
+        worker.connectivity_ready.connect(self.show_auth_proxy_connectivity)
+        worker.cancelled.connect(self.show_auth_proxy_cancelled)
+        self._start_thread(worker, self.show_auth_proxy_results, self.show_auth_proxy_error)
+
+    def update_auth_proxy_progress(self, completed: int, total: int) -> None:
+        percent = round(completed / total * 100) if total else 100
+        self.auth_proxy_progress.setValue(percent)
+        self.auth_proxy_progress.setFormat(f"{completed} / {total} checked ({percent}%)")
+
+    def show_auth_proxy_connectivity(self, results: list[dict[str, Any]], parse_errors) -> None:
+        self._auth_proxy_results = results
+        self.apply_auth_proxy_filters()
+        working = sum(item.get("status") == "working" for item in results)
+        self.auth_proxy_status.setText(
+            f"Connectivity complete: {len(results)} endpoints · {working} working · "
+            f"{len(results) - working} failed. Exit-IP intelligence is loading."
+        )
+
+    def show_auth_proxy_results(self, results: list[dict[str, Any]], parse_errors) -> None:
+        self._auth_proxy_results = results
+        try:
+            save_proxy_checks(results)
+            self.refresh_dashboard()
+            self.refresh_history()
+        except Exception as exc:
+            self.auth_proxy_status.setText(f"Results ready; local history could not be saved: {exc}")
+        self.apply_auth_proxy_filters()
+        working = sum(item.get("status") == "working" for item in results)
+        self.auth_proxy_start.setEnabled(True)
+        self.auth_proxy_cancel.setEnabled(False)
+        self.auth_proxy_progress.setValue(100)
+        self.auth_proxy_progress.setFormat(f"Complete — {len(results)} endpoints")
+        self.auth_proxy_status.setText(
+            f"Completed: {len(results)} endpoints · {working} working · "
+            f"{len(results) - working} failed · {len(parse_errors)} invalid lines"
+        )
+
+    def show_auth_proxy_cancelled(self) -> None:
+        self.auth_proxy_start.setEnabled(True)
+        self.auth_proxy_cancel.setEnabled(False)
+        self.auth_proxy_progress.setFormat("Cancelled")
+        self.auth_proxy_status.setText("Authenticated proxy check cancelled.")
+
+    def show_auth_proxy_error(self, message: str) -> None:
+        self.auth_proxy_start.setEnabled(True)
+        self.auth_proxy_cancel.setEnabled(False)
+        self.auth_proxy_status.setText(f"Check failed: {message}")
+
+    def apply_auth_proxy_filters(self) -> None:
+        if not hasattr(self, "auth_proxy_table"):
+            return
+        query = self.auth_proxy_search.text().strip().casefold()
+        status = self.auth_proxy_status_filter.currentText().casefold()
+        max_risk = self.auth_proxy_max_risk.value()
+        filtered = []
+        for item in self._auth_proxy_results:
+            if status != "all statuses" and str(item.get("status", "")).casefold() != status:
+                continue
+            risk = item.get("risk_score")
+            if risk is not None:
+                try:
+                    if int(risk) > max_risk:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            searchable = " ".join(str(item.get(key) or "") for key in (
+                "proxy", "exit_ip", "country", "isp", "organization", "asn",
+            )).casefold()
+            if query and query not in searchable:
+                continue
+            filtered.append(item)
+        self.auth_proxy_table.setRowCount(len(filtered))
+        for row, item in enumerate(filtered):
+            values = [
+                item.get("proxy"), item.get("protocol"), item.get("status"), item.get("exit_ip"),
+                item.get("country"), item.get("isp") or item.get("organization"),
+                item.get("latency_ms"), item.get("risk_score"),
+            ]
+            for column, value in enumerate(values):
+                self.auth_proxy_table.setItem(
+                    row, column, QTableWidgetItem(str(value) if value is not None else "—"),
+                )
+        self.auth_proxy_table.setToolTip(f"Showing {len(filtered)} of {len(self._auth_proxy_results)} results")
 
     @staticmethod
     def _placeholder_tab(message: str) -> QWidget:
@@ -1376,20 +1548,28 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "History export failed", str(exc))
 
     def add_authenticated_proxy(self) -> None:
-        host = self.proxy_host_input.text().strip()
-        username = self.proxy_username_input.text()
-        password = self.proxy_password_input.text()
+        host = self.auth_proxy_host.text().strip()
+        username = self.auth_proxy_username.text()
+        password = self.auth_proxy_password.text()
         if not host or not username or not password:
-            QMessageBox.warning(self, "Missing proxy details", "Host, username and password are required. Port and protocol are selected above.")
+            QMessageBox.warning(
+                self, "Missing proxy details",
+                "Host, username and password are required. Port and protocol are selected above.",
+            )
             return
         from urllib.parse import quote
-        scheme = self.proxy_entry_protocol.currentText().lower()
+        scheme = self.auth_proxy_protocol.currentText().lower()
         host_value = f"[{host}]" if ":" in host and not host.startswith("[") else host
-        entry = f"{scheme}://{quote(username, safe='')}:{quote(password, safe='')}@{host_value}:{self.proxy_port_input.value()}"
-        existing = self.proxy_input.toPlainText().rstrip()
-        self.proxy_input.setPlainText((existing + "\n" if existing else "") + entry)
-        self.proxy_password_input.clear()
-        self.proxy_status.setText("Authenticated proxy added. Credentials will remain masked in results and exports.")
+        entry = (
+            f"{scheme}://{quote(username, safe='')}:{quote(password, safe='')}"
+            f"@{host_value}:{self.auth_proxy_port.value()}"
+        )
+        existing = self.auth_proxy_input.toPlainText().rstrip()
+        self.auth_proxy_input.setPlainText((existing + "\\n" if existing else "") + entry)
+        self.auth_proxy_password.clear()
+        self.auth_proxy_status.setText(
+            "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
+        )
 
     def start_proxy_check(self) -> None:
         raw = self.proxy_input.toPlainText()
