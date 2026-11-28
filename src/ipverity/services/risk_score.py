@@ -144,7 +144,13 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         summary = "Limited risk indicators were detected; the available evidence does not establish malicious activity."
     else:
         summary = "No significant risk indicators were found in the available checks. This is not a guarantee that the IP is safe."
-    if isinstance(report_count, int) and not isinstance(report_count, bool) and report_count > 0 and not category_labels:
+    if (
+        reputation.get("status") == "available"
+        and isinstance(report_count, int)
+        and not isinstance(report_count, bool)
+        and report_count > 0
+        and not category_labels
+    ):
         summary += f" {report_count} community abuse reports were present in the selected lookback period."
     if not reasons:
         reasons.append("No positive risk indicators were returned by the configured checks.")
