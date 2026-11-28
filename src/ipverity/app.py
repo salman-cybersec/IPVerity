@@ -1677,12 +1677,17 @@ class MainWindow(QMainWindow):
                 )
                 if candidate.get("first") is not None and candidate.get("second") is not None:
                     comparison = candidate
-        return investigation, comparison
+        case = None
+        try:
+            case = get_investigation_case(str(selected_ip))
+        except (OSError, sqlite3.Error, ValueError):
+            case = None
+        return investigation, comparison, case
 
     def export_dashboard_investigation_csv(self) -> None:
         """Export selected IP evidence, saved timeline and available comparison as CSV."""
         try:
-            investigation, comparison = self._dashboard_investigation_export_payload()
+            investigation, comparison, case = self._dashboard_investigation_export_payload()
         except ValueError as exc:
             QMessageBox.information(self, "Investigation export", str(exc))
             return
@@ -1695,7 +1700,7 @@ class MainWindow(QMainWindow):
         if not path.casefold().endswith(".csv"):
             path += ".csv"
         try:
-            count = export_dashboard_investigation_csv(investigation, comparison, path)
+            count = export_dashboard_investigation_csv(investigation, comparison, path, case)
             self.dashboard_investigation_summary.setText(
                 f'Investigation CSV exported: {count} evidence rows · {path}'
             )
@@ -1718,7 +1723,7 @@ class MainWindow(QMainWindow):
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
         try:
-            export_dashboard_investigation_pdf(investigation, comparison, path)
+            export_dashboard_investigation_pdf(investigation, comparison, path, case)
             self.dashboard_investigation_summary.setText(
                 f'Investigation PDF exported · {path}'
             )

@@ -615,3 +615,10 @@ def test_dashboard_investigation_case_notes_workspace_is_connected():
     assert 'save_investigation_case(' in source
     assert 'self._refresh_dashboard_case_notes(str(selected_ip))' in source
     assert 'Stored locally on this computer.' in source
+
+
+def test_dashboard_investigation_exports_include_selected_ip_case_notes():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "case = get_investigation_case(str(selected_ip))" in source
+    assert "export_dashboard_investigation_csv(investigation, comparison, path, case)" in source
+    assert "export_dashboard_investigation_pdf(investigation, comparison, path, case)" in source

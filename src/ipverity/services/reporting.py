@@ -546,11 +546,36 @@ def _dashboard_investigation_export_data(
     return latest, history, compared
 
 
+def _safe_investigation_case(case: dict[str, Any] | None, expected_ip: str) -> dict[str, str] | None:
+    """Allowlist local analyst notes and bind them to the exported investigation IP."""
+    if not isinstance(case, dict):
+        return None
+    try:
+        import ipaddress
+        case_ip = str(ipaddress.ip_address(str(case.get("ip") or "").strip()))
+        target_ip = str(ipaddress.ip_address(str(expected_ip).strip()))
+    except ValueError:
+        return None
+    statuses = {"New", "Investigating", "Escalated", "Resolved", "False Positive"}
+    status = case.get("status")
+    notes = case.get("notes")
+    updated_at = case.get("updated_at")
+    if case_ip != target_ip or status not in statuses or not isinstance(notes, str):
+        return None
+    if len(notes) > 10000:
+        notes = notes[:10000]
+    if not isinstance(updated_at, str):
+        updated_at = ""
+    return {"ip": target_ip, "status": status, "notes": notes, "updated_at": updated_at[:100]}
+
+
 def export_dashboard_investigation_csv(
     investigation: dict[str, Any], comparison: dict[str, Any] | None, path: str | Path,
+    case: dict[str, Any] | None = None,
 ) -> int:
-    """Export the latest investigation, full saved timeline and optional IP comparison."""
+    """Export saved evidence, timeline, comparison and optional local analyst case notes."""
     latest, history, compared = _dashboard_investigation_export_data(investigation, comparison)
+    safe_case = _safe_investigation_case(case, str(latest.get("ip") or ""))
     fields = ("section", "ip", "checked_at", "field", "value")
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -585,6 +610,10 @@ def export_dashboard_investigation_csv(
                 **{key: record.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS},
                 **{f"reputation_{key}": record["reputation"].get(key) for key, _ in REPUTATION_REPORT_FIELDS},
             })
+        if safe_case:
+            write("analyst_case_notes", safe_case["ip"], safe_case["updated_at"], {
+                "case_status": safe_case["status"], "analyst_notes": safe_case["notes"],
+            })
         raw_reputation = investigation["latest"].get("reputation")
         samples = _safe_reputation_report_samples(raw_reputation if isinstance(raw_reputation, dict) else {})
         for index, sample in enumerate(samples, 1):
@@ -599,6 +628,7 @@ def export_dashboard_investigation_csv(
 
 def export_dashboard_investigation_pdf(
     investigation: dict[str, Any], comparison: dict[str, Any] | None, path: str | Path,
+    case: dict[str, Any] | None = None,
 ) -> int:
     """Create a branded PDF with allowlisted latest evidence, saved timeline and comparison."""
     from reportlab.lib import colors
@@ -609,6 +639,7 @@ def export_dashboard_investigation_pdf(
     from xml.sax.saxutils import escape
 
     latest, history, compared = _dashboard_investigation_export_data(investigation, comparison)
+    safe_case = _safe_investigation_case(case, str(latest.get("ip") or ""))
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     document = SimpleDocTemplate(
@@ -702,6 +733,18 @@ def export_dashboard_investigation_pdf(
         value = latest["reputation"].get(key)
         detail_rows.append([f"Reputation · {label}", value if value not in (None, "") else "Not available"])
     add_table("Latest saved IP intelligence", ["Field", "Observed value"], detail_rows, [65 * mm, 200 * mm])
+
+    if safe_case:
+        add_table(
+            "Analyst investigation case notes",
+            ["Case field", "Saved value"],
+            [
+                ["Case status", safe_case["status"]],
+                ["Last updated", safe_case["updated_at"] or "Not recorded"],
+                ["Analyst notes", safe_case["notes"] or "No notes recorded"],
+            ],
+            [55 * mm, 210 * mm],
+        )
 
     raw_reputation = investigation["latest"].get("reputation")
     samples = _safe_reputation_report_samples(raw_reputation if isinstance(raw_reputation, dict) else {})

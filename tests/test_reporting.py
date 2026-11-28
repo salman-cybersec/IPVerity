@@ -408,3 +408,52 @@ def test_dashboard_investigation_pdf_includes_timeline_comparison_and_excludes_s
     assert b"must-never-export" not in content
     assert b"secret-api-key" not in content
     assert b"must-not-export" not in content
+
+
+def test_dashboard_investigation_exports_include_safe_local_case_notes(tmp_path):
+    from ipverity.services.reporting import (
+        export_dashboard_investigation_csv,
+        export_dashboard_investigation_pdf,
+    )
+
+    latest = _sample_ip_lookup()
+    investigation = {"ip": "8.8.8.8", "latest": latest, "history": [latest]}
+    case = {
+        "ip": "8.8.8.8",
+        "status": "Investigating",
+        "notes": "Reviewed ASN ownership and confirmed provider records.",
+        "updated_at": "2026-11-28T12:00:00+00:00",
+        "api_key": "never-export-this",
+    }
+
+    csv_path = tmp_path / "case-investigation.csv"
+    export_dashboard_investigation_csv(investigation, None, csv_path, case)
+    csv_text = csv_path.read_text(encoding="utf-8-sig")
+    assert "analyst_case_notes" in csv_text
+    assert "Investigating" in csv_text
+    assert "Reviewed ASN ownership" in csv_text
+    assert "never-export-this" not in csv_text
+
+    pdf_path = tmp_path / "case-investigation.pdf"
+    export_dashboard_investigation_pdf(investigation, None, pdf_path, case)
+    pdf_bytes = pdf_path.read_bytes()
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert b"Analyst investigation case notes" in pdf_bytes
+    assert b"Reviewed ASN ownership" in pdf_bytes
+
+
+def test_dashboard_investigation_export_ignores_case_notes_for_another_ip(tmp_path):
+    from ipverity.services.reporting import export_dashboard_investigation_csv
+
+    latest = _sample_ip_lookup()
+    investigation = {"ip": "8.8.8.8", "latest": latest, "history": [latest]}
+    other_case = {
+        "ip": "1.1.1.1", "status": "Investigating",
+        "notes": "This belongs to another IP and must not be exported.",
+        "updated_at": "2026-11-28T12:00:00Z",
+    }
+    path = tmp_path / "wrong-case.csv"
+    export_dashboard_investigation_csv(investigation, None, path, other_case)
+    content = path.read_text(encoding="utf-8-sig")
+    assert "another IP" not in content
+    assert "analyst_case_notes" not in content
