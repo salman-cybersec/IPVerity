@@ -150,6 +150,9 @@ def test_bulk_proxy_checker_and_authenticated_proxy_extractor_are_separate():
     assert "self.auth_proxy_password = QLineEdit()" in auth
     assert "self.auth_proxy_input = QTextEdit()" in auth
     assert "self.auth_proxy_table = QTableWidget(0, 8)" in auth
+    assert "self.auth_proxy_protocol_filter" in auth
+    assert "self.auth_proxy_country_filter" in auth
+    assert "self.auth_proxy_max_risk" in auth
     assert "def start_auth_proxy_check(self)" in source
     assert "def apply_auth_proxy_filters(self)" in source
     add_method = source.split("def add_authenticated_proxy", 1)[1].split("def start_proxy_check", 1)[0]
