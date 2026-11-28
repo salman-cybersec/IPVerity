@@ -30,6 +30,12 @@ def test_multi_source_lookup_reports_provider_agreement(monkeypatch):
     assert result["source"] == "ipwho.is + ipapi.co"
     assert result["source_differences"] == "No differences in shared fields"
     assert "ipapi.co: Available" in result["provider_status"]
+    # Missing primary-provider fields are filled from the second live source.
+    assert result["region"] == "Virginia"
+    assert result["asn"] == "AS15169"
+    assert result["network"] == "8.8.8.0/24"
+    assert result["isp"] == "Example ISP"
+    assert result["is_proxy"] is False
 
 
 def test_multi_source_lookup_reports_conflicting_fields(monkeypatch):
