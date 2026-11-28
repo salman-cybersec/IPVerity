@@ -1,10 +1,7 @@
 name: Tests
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  # Run verification manually when the developer is ready to spend hosted-runner minutes.
   workflow_dispatch:
 
 permissions:
