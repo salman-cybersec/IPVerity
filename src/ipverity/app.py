@@ -1715,6 +1715,48 @@ class MainWindow(QMainWindow):
         summary.setStyleSheet("font-size: 10pt; color: #26364a; padding: 5px 2px;")
         layout.addWidget(summary)
 
+        contributions = result.get("risk_contributions")
+        if isinstance(contributions, list) and contributions:
+            contribution_title = QLabel("RISK FACTOR CONTRIBUTIONS")
+            contribution_title.setStyleSheet("font-weight: 700; color: #334155; padding-top: 7px;")
+            layout.addWidget(contribution_title)
+            contribution_table = QTableWidget(len(contributions), 3)
+            contribution_table.setHorizontalHeaderLabels(["RISK FACTOR", "WEIGHTED POINTS", "OBSERVED EVIDENCE"])
+            contribution_table.setAlternatingRowColors(True)
+            contribution_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            contribution_table.setWordWrap(True)
+            contribution_table.verticalHeader().setVisible(False)
+            contribution_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            contribution_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+            contribution_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            for row, item in enumerate(contributions[:20]):
+                if not isinstance(item, dict):
+                    continue
+                factor = str(item.get("factor") or "Unspecified factor")[:120]
+                points = item.get("points")
+                valid_points = isinstance(points, int) and not isinstance(points, bool) and points > 0
+                evidence = str(item.get("evidence") or "Evidence details unavailable")[:500]
+                contribution_table.setItem(row, 0, QTableWidgetItem(factor))
+                contribution_table.setItem(row, 1, QTableWidgetItem(f"+{points}" if valid_points else "Not quantified"))
+                contribution_table.setItem(row, 2, QTableWidgetItem(evidence))
+            contribution_table.resizeRowsToContents()
+            layout.addWidget(contribution_table)
+            uncapped = result.get("risk_uncapped_points")
+            if isinstance(uncapped, int) and not isinstance(uncapped, bool) and uncapped > 100:
+                cap_note = QLabel(
+                    f"Weighted evidence totals {uncapped} points before the model's 100-point score cap."
+                )
+                cap_note.setWordWrap(True)
+                cap_note.setStyleSheet("color: #64748b; font-size: 9pt;")
+                layout.addWidget(cap_note)
+        else:
+            no_factors = QLabel(
+                "No positive, score-contributing factors were returned. Missing or unavailable checks do not count as clean evidence."
+            )
+            no_factors.setWordWrap(True)
+            no_factors.setStyleSheet("color: #64748b; padding: 4px 2px;")
+            layout.addWidget(no_factors)
+
         reasons = result.get("risk_reasons")
         if isinstance(reasons, list) and reasons:
             findings_title = QLabel("ASSESSMENT FINDINGS")
