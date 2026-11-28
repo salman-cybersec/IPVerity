@@ -513,6 +513,219 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
     return 1
 
 
+def _dashboard_investigation_export_data(
+    investigation: dict[str, Any], comparison: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[tuple[str, dict[str, Any]]]]:
+    """Validate and reduce dashboard investigation data to report-safe allowlisted fields."""
+    if not isinstance(investigation, dict) or not isinstance(investigation.get("latest"), dict):
+        raise TypeError("Investigation export requires a latest saved observation")
+    latest = _safe_ip_lookup_report(investigation["latest"])
+    history = []
+    for item in investigation.get("history", [])[:1000]:
+        if not isinstance(item, dict):
+            continue
+        safe = _safe_ip_lookup_report(item)
+        history.append({
+            "ip": safe.get("ip"),
+            "checked_at": safe.get("checked_at"),
+            "risk_score": safe.get("risk_score"),
+            "risk_level": safe.get("risk_level"),
+            "country": safe.get("country"),
+            "network_owner": safe.get("network_owner") or safe.get("network_name") or safe.get("isp"),
+            "reputation_status": safe["reputation"].get("status"),
+            "reputation_confidence": safe["reputation"].get("abuse_confidence_score"),
+            "reputation_reports": safe["reputation"].get("evidence_count"),
+            "provider_count": safe.get("provider_count"),
+        })
+    compared = []
+    if isinstance(comparison, dict):
+        for label, key in (("IP A", "first"), ("IP B", "second")):
+            record = comparison.get(key)
+            if isinstance(record, dict):
+                compared.append((label, _safe_ip_lookup_report(record)))
+    return latest, history, compared
+
+
+def export_dashboard_investigation_csv(
+    investigation: dict[str, Any], comparison: dict[str, Any] | None, path: str | Path,
+) -> int:
+    """Export the latest investigation, full saved timeline and optional IP comparison."""
+    latest, history, compared = _dashboard_investigation_export_data(investigation, comparison)
+    fields = ("section", "ip", "checked_at", "field", "value")
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with destination.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+
+        def write(section: str, ip: Any, checked_at: Any, values: dict[str, Any]) -> None:
+            nonlocal count
+            for key, value in values.items():
+                if value in (None, "", [], {}):
+                    continue
+                if isinstance(value, (dict, list, tuple)):
+                    value = str(value)
+                writer.writerow(_csv_safe_row({
+                    "section": section, "ip": ip, "checked_at": checked_at,
+                    "field": key, "value": str(value)[:4000],
+                }))
+                count += 1
+
+        write("latest_investigation", latest.get("ip"), latest.get("checked_at"), {
+            **{key: latest.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS},
+            **{f"reputation_{key}": latest["reputation"].get(key) for key, _ in REPUTATION_REPORT_FIELDS},
+        })
+        for index, item in enumerate(history, 1):
+            write(f"saved_timeline_{index}", item.get("ip"), item.get("checked_at"), {
+                key: value for key, value in item.items() if key not in {"ip", "checked_at"}
+            })
+        for label, record in compared:
+            write(f"comparison_{label.casefold().replace(' ', '_')}", record.get("ip"), record.get("checked_at"), {
+                **{key: record.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS},
+                **{f"reputation_{key}": record["reputation"].get(key) for key, _ in REPUTATION_REPORT_FIELDS},
+            })
+    return count
+
+
+def export_dashboard_investigation_pdf(
+    investigation: dict[str, Any], comparison: dict[str, Any] | None, path: str | Path,
+) -> int:
+    """Create a branded PDF with allowlisted latest evidence, saved timeline and comparison."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Flowable
+    from xml.sax.saxutils import escape
+
+    latest, history, compared = _dashboard_investigation_export_data(investigation, comparison)
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    document = SimpleDocTemplate(
+        str(destination), pagesize=landscape(A4), rightMargin=12 * mm, leftMargin=12 * mm,
+        topMargin=12 * mm, bottomMargin=12 * mm,
+        title="IPVerity IP Investigation", author="CypherX Samii",
+    )
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="InvestigationCell", parent=styles["BodyText"], fontSize=7, leading=9))
+    class LocationPinMark(Flowable):
+        def __init__(self) -> None:
+            super().__init__()
+            self.width, self.height = 15 * mm, 18 * mm
+        def draw(self) -> None:
+            canvas = self.canv
+            canvas.saveState()
+            canvas.setFillColor(colors.HexColor("#dc2626"))
+            path_obj = canvas.beginPath()
+            path_obj.moveTo(7.5 * mm, 0)
+            path_obj.curveTo(5.7 * mm, 3 * mm, 1.2 * mm, 8 * mm, 1.2 * mm, 11.2 * mm)
+            path_obj.curveTo(1.2 * mm, 16.5 * mm, 4 * mm, 18 * mm, 7.5 * mm, 18 * mm)
+            path_obj.curveTo(11 * mm, 18 * mm, 13.8 * mm, 16.5 * mm, 13.8 * mm, 11.2 * mm)
+            path_obj.curveTo(13.8 * mm, 8 * mm, 9.3 * mm, 3 * mm, 7.5 * mm, 0)
+            path_obj.close()
+            canvas.drawPath(path_obj, fill=1, stroke=0)
+            canvas.setFillColor(colors.white)
+            canvas.circle(7.5 * mm, 11.5 * mm, 2.2 * mm, fill=1, stroke=0)
+            canvas.restoreState()
+
+    def add_table(title: str, headers: list[str], rows: list[list[Any]], widths: list[float]) -> None:
+        story.append(Paragraph(escape(title), styles["Heading2"]))
+        data = [[Paragraph(f"<b>{escape(header)}</b>", styles["InvestigationCell"]) for header in headers]]
+        for row in rows:
+            data.append([
+                Paragraph(escape(str(value if value not in (None, "") else "Not available"))[:4000], styles["InvestigationCell"])
+                for value in row
+            ])
+        if len(data) == 1:
+            data.append([Paragraph("No saved data available", styles["InvestigationCell"])] + [
+                Paragraph("", styles["InvestigationCell"]) for _ in headers[1:]
+            ])
+        table = Table(data, colWidths=widths, repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203653")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")]),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.extend([table, Spacer(1, 4 * mm)])
+
+    brand = Table([[
+        LocationPinMark(),
+        Paragraph("<b>IPVerity</b><br/><font size='8' color='#64748b'>IP INTELLIGENCE &amp; QUALITY ANALYSIS</font>", styles["Title"]),
+    ]], colWidths=[20 * mm, 150 * mm])
+    brand.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                               ("RIGHTPADDING", (0, 0), (-1, -1), 4)]))
+    story = [
+        brand,
+        Paragraph("IP Investigation &amp; Evidence Timeline", styles["Heading1"]),
+        Paragraph(
+            f"Primary IP: {escape(str(latest.get('ip') or 'Not available'))} · "
+            f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+            styles["Normal"],
+        ),
+        Spacer(1, 4 * mm),
+    ]
+    identity_keys = {
+        "ip", "checked_at", "risk_score", "risk_level", "risk_summary", "country",
+        "country_code", "region", "city", "postal", "timezone", "latitude", "longitude",
+        "isp", "organization", "network", "network_owner", "network_name", "asn",
+        "asn_number", "hostname", "rdap_status", "rdap_name", "rdap_owner", "rdap_cidr",
+        "rdap_start_address", "rdap_end_address", "network_handle", "network_type",
+        "provider_count", "provider_status", "comparison_status", "source_differences",
+        "verification_coverage", "is_tor", "is_vpn", "is_proxy", "is_hosting", "is_relay",
+        "is_residential_proxy", "is_anycast", "risk_uncapped_points", "risk_contributions",
+        "risk_reasons", "risk_evidence_notes", "risk_disclaimer",
+    }
+    detail_rows = []
+    for key, label in IP_LOOKUP_REPORT_FIELDS:
+        if key not in identity_keys:
+            continue
+        value = latest.get(key)
+        detail_rows.append([label, value if value not in (None, "") else "Not available"])
+    for key, label in REPUTATION_REPORT_FIELDS:
+        value = latest["reputation"].get(key)
+        detail_rows.append([f"Reputation · {label}", value if value not in (None, "") else "Not available"])
+    add_table("Latest saved IP intelligence", ["Field", "Observed value"], detail_rows, [65 * mm, 200 * mm])
+
+    timeline_rows = [[
+        item.get("checked_at"), item.get("risk_score"), item.get("risk_level"),
+        item.get("country"), item.get("network_owner"), item.get("reputation_status"),
+        item.get("reputation_confidence"), item.get("reputation_reports"), item.get("provider_count"),
+    ] for item in history]
+    add_table("Complete saved risk & intelligence timeline",
+              ["Checked at", "Risk", "Severity", "Country", "Network owner", "Reputation", "Confidence", "Reports", "Sources"],
+              timeline_rows, [35 * mm, 14 * mm, 23 * mm, 30 * mm, 45 * mm, 25 * mm, 20 * mm, 16 * mm, 16 * mm])
+
+    if compared:
+        compare_rows = []
+        for label, record in compared:
+            compare_rows.append([
+                label, record.get("ip"), record.get("checked_at"), record.get("risk_score"),
+                record.get("risk_level"), record.get("country"), record.get("isp"),
+                record.get("network_owner") or record.get("network_name"),
+                record["reputation"].get("abuse_confidence_score"),
+            ])
+        add_table("Current IP intelligence comparison", 
+                  ["Side", "IP", "Checked at", "Risk", "Severity", "Country", "ISP", "Network owner", "Abuse confidence"],
+                  compare_rows, [15 * mm, 30 * mm, 35 * mm, 13 * mm, 22 * mm, 27 * mm, 38 * mm, 43 * mm, 22 * mm])
+
+    story.append(Paragraph(
+        "<b>Scope &amp; limitations:</b> This report contains locally saved observations only; it does not perform a live recheck. "
+        "Unavailable fields are not treated as clean evidence. Community reputation entries are user-submitted allegations, "
+        "not independently verified incidents. Reporter identifiers and API credentials are excluded.",
+        styles["BodyText"],
+    ))
+    document.build(story)
+    return 1
+
+
 def export_ip_lookup_history_csv(results: list[dict[str, Any]], path: str | Path) -> int:
     """Export multiple lookup records using the same credential-safe allowlist."""
     fields = list(IP_LOOKUP_REPORT_FIELDS) + [
