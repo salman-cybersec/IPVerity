@@ -219,6 +219,8 @@ def test_ip_lookup_exports_all_detected_network_flags_and_provider_coverage(tmp_
     result = _sample_ip_lookup()
     result.update({
         "provider_count": 2,
+        "comparison_status": "Providers agree on shared fields",
+        "provider_field_coverage_summary": "ipwho.is: 12/17 fields (71%) | ipapi.co: 9/17 fields (53%)",
         "provider_status": "ipwho.is: Available | ipapi.co: Available | RDAP: Available",
         "source_differences": "city: provider A vs provider B",
         "verification_coverage": "Two geolocation sources and RDAP checked",
@@ -236,9 +238,11 @@ def test_ip_lookup_exports_all_detected_network_flags_and_provider_coverage(tmp_
     assert export_ip_lookup_csv(result, csv_path) == 1
     csv_content = csv_path.read_text(encoding="utf-8-sig")
     for expected in (
-        "Provider availability", "Provider field differences", "Verification coverage",
+        "Provider availability", "Provider comparison status", "Provider field coverage",
+        "Provider field differences", "Verification coverage",
         "Relay", "Hosting / datacenter", "Residential proxy", "Anycast",
         "Two geolocation sources and RDAP checked",
+        "Providers agree on shared fields", "ipwho.is: 12/17 fields (71%)",
     ):
         assert expected in csv_content
 
