@@ -42,6 +42,24 @@ REPORT_FIELDS = (
 )
 REPORT_HEADERS = [label for _, label in REPORT_FIELDS]
 
+def _csv_safe_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Prevent spreadsheet formula execution while preserving numeric values."""
+    safe: dict[str, Any] = {}
+    for key, value in row.items():
+        if not isinstance(value, str):
+            safe[key] = value
+            continue
+        probe = value.lstrip()
+        dangerous = probe.startswith(("=", "+", "@", "\\t", "\\r"))
+        if probe.startswith("-"):
+            try:
+                float(probe)
+            except ValueError:
+                dangerous = True
+        safe[key] = "'" + value if dangerous else value
+    return safe
+
+
 
 def _safe_rows(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Copy only approved report fields; never export credentials or raw URLs."""
@@ -79,7 +97,7 @@ def export_csv(results: list[dict[str, Any]], path: str | Path) -> int:
     with destination.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=[key for key, _ in REPORT_FIELDS], extrasaction="ignore")
         writer.writerow({key: label for key, label in REPORT_FIELDS})
-        writer.writerows(rows)
+        writer.writerows(_csv_safe_row(row) for row in rows)
     return len(rows)
 
 
@@ -315,7 +333,7 @@ def export_ip_lookup_csv(result: dict[str, Any], path: str | Path) -> int:
         writer.writerow({key: label for key, label in fields})
         row = {key: safe.get(key) for key, _ in IP_LOOKUP_REPORT_FIELDS}
         row.update({f"reputation_{key}": safe["reputation"].get(key) for key, _ in REPUTATION_REPORT_FIELDS})
-        writer.writerow(row)
+        writer.writerow(_csv_safe_row(row))
     return 1
 
 
@@ -491,7 +509,7 @@ def export_ip_lookup_history_csv(results: list[dict[str, Any]], path: str | Path
                 f"reputation_{key}": safe["reputation"].get(key)
                 for key, _ in REPUTATION_REPORT_FIELDS
             })
-            writer.writerow(row)
+            writer.writerow(_csv_safe_row(row))
             count += 1
     return count
 
@@ -531,7 +549,7 @@ def export_proxy_quality_analytics_csv(report: dict[str, Any], path: str | Path)
     with destination.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=PROXY_ANALYTICS_FIELDS, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(_csv_safe_row(row) for row in rows)
     return len(rows)
 
 
