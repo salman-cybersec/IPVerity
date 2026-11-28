@@ -380,6 +380,7 @@ def test_dashboard_investigation_csv_exports_latest_timeline_and_comparison_with
     assert "123456" not in content
     assert "secret-api-key" not in content
     assert "must-not-export" not in content
+    assert "Historical automated abuse report" in content
 
 
 def test_dashboard_investigation_pdf_includes_timeline_comparison_and_excludes_secrets(tmp_path):
