@@ -163,3 +163,22 @@ def test_unavailable_reputation_does_not_claim_report_count_in_summary(status):
     )
     assert "12 community abuse reports" not in result["risk_summary"]
     assert "phishing" not in result["risk_summary"]
+
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        {"evidence_count": 0, "abuse_confidence_score": 80},
+        {"evidence_count": "5", "abuse_confidence_score": 80},
+        {"evidence_count": 5, "abuse_confidence_score": True},
+        {"evidence_count": 5, "abuse_confidence_score": 101},
+    ],
+)
+def test_categories_are_not_claimed_without_valid_reputation_evidence(evidence):
+    result = calculate_risk(
+        {},
+        {"status": "available", "categories": ["7"], **evidence},
+    )
+    assert "phishing" not in result["risk_summary"]
+    assert not any("Reported activity includes" in item for item in result["risk_reasons"])
