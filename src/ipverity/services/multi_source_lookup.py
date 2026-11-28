@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
@@ -152,8 +153,25 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
     }
 
 
-def _comparison_value(value: Any) -> str:
-    return " ".join(str(value).casefold().split())
+def _comparison_value(value: Any, field: str = "") -> str:
+    """Canonicalize equivalent provider representations before flagging conflicts."""
+    text = " ".join(str(value).casefold().split())
+    if field in {"latitude", "longitude"}:
+        try:
+            number = Decimal(text).quantize(Decimal("0.0001"))
+            return format(number, "f")
+        except (InvalidOperation, ValueError):
+            return text
+    if field == "asn":
+        return text.removeprefix("as").strip()
+    if field == "network":
+        try:
+            return str(ipaddress.ip_network(text, strict=False))
+        except ValueError:
+            return text
+    if field == "version":
+        return text.replace("ipv", "")
+    return text
 
 
 def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
@@ -163,7 +181,16 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
     failures: dict[str, str] = {}
 
     def fetch_ipwho() -> dict[str, Any]:
-        return lookup_ip(ip, timeout=timeout)
+        data = lookup_ip(ip, timeout=timeout)
+        returned_ip = data.get("ip")
+        if returned_ip not in (None, ""):
+            try:
+                matches = ipaddress.ip_address(str(returned_ip)) == ipaddress.ip_address(ip)
+            except ValueError:
+                matches = False
+            if not matches:
+                raise IPLookupError("ipwho.is returned data for a different or invalid IP address.")
+        return data
 
     def fetch_ipapi() -> dict[str, Any]:
         return _lookup_ipapi(ip, timeout)
@@ -201,7 +228,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             for name, data in results.items()
             if data.get(field) not in (None, "")
         ]
-        if len(values) > 1 and len({_comparison_value(value) for _, value in values}) > 1:
+        if len(values) > 1 and len({_comparison_value(value, field) for _, value in values}) > 1:
             differences.append(f"{field}: " + " vs ".join(f"{name}={value}" for name, value in values))
 
     source_status = [
