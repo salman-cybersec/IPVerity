@@ -84,7 +84,26 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     notes: list[str] = []
     components: dict[str, int] = {}
     observations = _all_observed_flags(result)
-    category_labels = _category_labels(reputation) if reputation.get("status") == "available" else []
+    reputation_count = reputation.get("evidence_count")
+    reputation_score = reputation.get("abuse_confidence_score")
+    valid_reputation_count = (
+        isinstance(reputation_count, int)
+        and not isinstance(reputation_count, bool)
+        and reputation_count > 0
+    )
+    valid_reputation_score = (
+        isinstance(reputation_score, int)
+        and not isinstance(reputation_score, bool)
+        and 0 <= reputation_score <= 100
+    )
+    # Categories are only attributable when the provider confirms a usable
+    # report count and confidence score; a status string alone is not evidence.
+    category_labels = (
+        _category_labels(reputation)
+        if reputation.get("status") == "available"
+        and valid_reputation_count and valid_reputation_score
+        else []
+    )
 
     for key, (weight, label) in FLAG_WEIGHTS.items():
         values = observations[key]
