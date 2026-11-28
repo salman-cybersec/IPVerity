@@ -26,6 +26,11 @@ jobs:
         run: python scripts/create_icon.py
       - name: Build Windows application folder
         run: pyinstaller --clean --noconfirm IPVerity.spec
+      - name: Add one-time installer and desktop shortcut scripts
+        shell: powershell
+        run: |
+          Copy-Item "scripts/Install-IPVerity.bat" "dist/IPVerity/Install-IPVerity.bat" -Force
+          Copy-Item "scripts/Install-IPVerity.ps1" "dist/IPVerity/Install-IPVerity.ps1" -Force
       - name: Verify executable and embedded product metadata
         shell: powershell
         run: |
