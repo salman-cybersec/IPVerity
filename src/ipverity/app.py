@@ -2812,7 +2812,7 @@ class MainWindow(QMainWindow):
             values = [
                 report.get("reported_at"),
                 ", ".join(categories) if categories else None,
-                reporter or "Not available from this provider",
+                reporter or "Identity unavailable; only country-level attribution is shown",
                 country,
                 report.get("comment"),
             ]
