@@ -490,3 +490,52 @@ def test_dashboard_risk_change_timeline_is_connected_to_selected_history():
     assert "self.dashboard_change_metrics" in source
     assert "summarize_dashboard_risk_changes(lookup_rows)" in source
     assert "At least two observations are required." in source
+
+
+def test_dashboard_ip_investigation_filters_and_orders_selected_ip_history():
+    from ipverity.app import summarize_dashboard_ip_investigation
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-20T12:00:00Z", "risk_score": 22, "risk_level": "Guarded"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 12},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 71, "risk_level": "High",
+         "country": "United States", "reputation": {"status": "available", "evidence_count": 3, "abuse_confidence_score": 75}},
+        {"ip": "8.8.8.8", "checked_at": "bad-date", "risk_score": 99},
+        {"ip": "invalid", "checked_at": "2026-11-29T12:00:00Z", "risk_score": 100},
+    ]
+
+    result = summarize_dashboard_ip_investigation(rows, "8.8.8.8")
+    assert result["ip"] == "8.8.8.8"
+    assert len(result["history"]) == 2
+    assert result["latest"]["country"] == "United States"
+    assert result["risk_change"] == {
+        "first_score": 22, "latest_score": 71, "change": 49,
+        "direction": "Increased", "first_checked": "2026-11-20T12:00:00Z",
+        "latest_checked": "2026-11-28T12:00:00Z", "observations": 2,
+    }
+
+
+def test_dashboard_ip_investigation_handles_invalid_or_unscored_history():
+    from ipverity.app import summarize_dashboard_ip_investigation
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00Z", "risk_score": True},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-27T12:00:00Z", "risk_score": 101},
+    ]
+    result = summarize_dashboard_ip_investigation(rows, "8.8.8.8")
+    assert result["latest"]["risk_score"] is True
+    assert result["risk_change"] is None
+    assert summarize_dashboard_ip_investigation(rows, "not-an-ip") == {
+        "ip": None, "latest": None, "history": [], "risk_change": None,
+    }
+
+
+def test_dashboard_ip_investigation_workspace_is_connected_to_saved_lookup_history():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert '"IP investigation drill-down"' in source
+    assert "self.dashboard_investigation_ip = QComboBox()" in source
+    assert "self.dashboard_investigation_details = QTableWidget(0, 2)" in source
+    assert "self.dashboard_investigation_history = QTableWidget(0, 7)" in source
+    assert "self._refresh_dashboard_investigation_choices()" in source
+    assert "summarize_dashboard_ip_investigation(" in source
+    assert "self.dashboard_investigation_ip.currentIndexChanged.connect(self.refresh_dashboard_ip_investigation)" in source
