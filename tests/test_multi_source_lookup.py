@@ -214,3 +214,64 @@ def test_rdap_rejects_reversed_address_range(monkeypatch):
 
     with pytest.raises(IPLookupError, match="invalid IP range"):
         service._lookup_rdap("8.8.8.8", 5)
+
+
+
+def test_provider_comparison_normalizes_equivalent_asn_network_and_coordinates():
+    from ipverity.services.multi_source_lookup import _comparison_value
+
+    assert _comparison_value("AS15169", "asn") == _comparison_value(15169, "asn")
+    assert _comparison_value("8.8.8.0/24", "network") == _comparison_value(
+        "8.8.8.0/255.255.255.0", "network"
+    )
+    assert _comparison_value(37.422, "latitude") == _comparison_value(
+        "37.4220000", "latitude"
+    )
+    assert _comparison_value("IPv4", "version") == _comparison_value("4", "version")
+
+
+def test_multi_source_lookup_rejects_ipwho_result_for_a_different_ip(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": "1.1.1.1", "country": "Australia", "source": "ipwho.is",
+    })
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "ip": "8.8.8.8", "country_name": "United States",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available",
+    })
+
+    result = lookup_ip_multi_source("8.8.8.8")
+
+    assert result["provider_count"] == 1
+    assert result["source"] == "ipapi.co"
+    assert "different or invalid IP address" in result["provider_errors"]
+    assert result["country"] == "United States"
+
+
+def test_multi_source_lookup_does_not_flag_equivalent_provider_values(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": ip, "asn": "AS15169", "latitude": 37.422,
+        "network": "8.8.8.0/24", "version": "IPv4",
+    })
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "ip": "8.8.8.8", "asn": 15169, "latitude": "37.4220000",
+        "network": "8.8.8.0/255.255.255.0", "version": 4,
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available",
+    })
+
+    result = lookup_ip_multi_source("8.8.8.8")
+
+    assert result["source_differences"] == "No differences in shared fields"
