@@ -589,3 +589,17 @@ def test_dashboard_investigation_export_buttons_and_handlers_are_connected():
     assert "self.export_dashboard_investigation_pdf" in source
     assert "export_dashboard_investigation_csv(investigation, comparison, path)" in source
     assert "export_dashboard_investigation_pdf(investigation, comparison, path)" in source
+
+
+
+def test_dashboard_ip_investigation_does_not_mutate_saved_lookup_rows():
+    from ipverity.app import summarize_dashboard_ip_investigation
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-20T12:00:00Z", "risk_score": 20},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 70},
+    ]
+    original = [dict(row) for row in rows]
+    summarize_dashboard_ip_investigation(rows, "8.8.8.8")
+    assert rows == original
+    assert all("_investigation_sort" not in row for row in rows)
