@@ -228,3 +228,24 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
 
     assert captured["text"] == "192.0.2.10:8080\n192.0.2.11:8080"
     assert completed == [([], [])]
+
+def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_provider_comparison", 1)[1].split("def show_result", 1)[0]
+    assert 'QGroupBox("PROVIDER VERIFICATION & FIELD COVERAGE")' in renderer
+    assert '["INTELLIGENCE SOURCE", "FIELDS AVAILABLE", "COVERAGE"]' in renderer
+    assert '["FIELD", "SOURCE A", "SOURCE B", "COMPARISON"]' in renderer
+    assert '"Values differ"' in renderer
+    assert '"Partial data"' in renderer
+    assert '"Not available"' in renderer
+    assert "missing values are not treated as negative findings" in renderer
+    assert "self._add_provider_comparison(result)" in source
+
+
+def test_provider_comparison_does_not_expose_raw_provider_names_in_ui():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_provider_comparison", 1)[1].split("def show_result", 1)[0]
+    assert 'label = f"Source {\'A\' if row == 0 else \'B\'}"' in renderer
+    assert '"ipwho.is"' not in renderer
+    assert '"ipapi.co"' not in renderer
+
