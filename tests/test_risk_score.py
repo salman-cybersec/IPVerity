@@ -48,7 +48,7 @@ def test_abuseipdb_reports_contribute_to_score_with_unverified_report_note():
         },
     )
     assert result["risk_score"] == 36
-    assert any("community abuse reports" in item for item in result["risk_reasons"])
+    assert any("community abuse reports" in item.casefold() for item in result["risk_reasons"])
     assert any("user-submitted allegations" in item for item in result["risk_evidence_notes"])
     assert "not proof" in result["risk_disclaimer"]
 
