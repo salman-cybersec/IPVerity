@@ -158,6 +158,11 @@ def test_bulk_proxy_checker_and_authenticated_proxy_extractor_are_separate():
     assert "def export_auth_proxy_csv(self)" in source
     assert "def export_auth_proxy_pdf(self)" in source
     assert "def start_auth_proxy_check(self)" in source
+    start_method = source.split("def start_auth_proxy_check", 1)[1].split("def update_auth_proxy_progress", 1)[0]
+    assert "self._auth_proxy_results = []" in start_method
+    assert "self.auth_proxy_table.setRowCount(0)" in start_method
+    assert "self.auth_proxy_export.setEnabled(False)" in start_method
+    assert "self.auth_proxy_pdf.setEnabled(False)" in start_method
     assert "def apply_auth_proxy_filters(self)" in source
     add_method = source.split("def add_authenticated_proxy", 1)[1].split("def start_proxy_check", 1)[0]
     assert "self.auth_proxy_input.setPlainText" in add_method

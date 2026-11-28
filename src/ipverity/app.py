@@ -1217,6 +1217,11 @@ class MainWindow(QMainWindow):
         if not raw.strip():
             self.auth_proxy_status.setText("Add or paste at least one authenticated proxy first.")
             return
+        # A new run must never leave stale rows or export buttons from a previous run.
+        self._auth_proxy_results = []
+        self.auth_proxy_table.setRowCount(0)
+        self.auth_proxy_export.setEnabled(False)
+        self.auth_proxy_pdf.setEnabled(False)
         self.auth_proxy_start.setEnabled(False)
         self.auth_proxy_cancel.setEnabled(True)
         self.auth_proxy_progress.setValue(0)
@@ -1309,6 +1314,7 @@ class MainWindow(QMainWindow):
     def show_auth_proxy_error(self, message: str) -> None:
         self.auth_proxy_start.setEnabled(True)
         self.auth_proxy_cancel.setEnabled(False)
+        self.auth_proxy_progress.setFormat("Failed")
         self.auth_proxy_status.setText(f"Check failed: {message}")
 
     def apply_auth_proxy_filters(self) -> None:
