@@ -270,6 +270,10 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
     else:
         comparison_status = "Providers agree on shared fields"
         difference_summary = "No differences in shared fields"
+    field_coverage_summary = " | ".join(
+        f"{name}: {coverage['available_count']}/{coverage['total_fields']} fields ({coverage['coverage_percent']}%)"
+        for name, coverage in provider_field_coverage.items()
+    ) or "No provider field data available"
 
     def merged(field: str, *fallback_fields: str) -> Any:
         """Prefer primary values and fill missing fields from other providers."""
@@ -327,6 +331,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         },
         "provider_field_coverage": provider_field_coverage,
         "comparison_status": comparison_status,
+        "provider_field_coverage_summary": field_coverage_summary,
         "verification_coverage": (
             "Live lookup completed against: " + ", ".join(results) + ". "
             + f"{len(results)} of 2 IP intelligence providers returned data. "
