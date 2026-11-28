@@ -1183,6 +1183,7 @@ class MainWindow(QMainWindow):
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
         save_lookup(result)
+        self.refresh_dashboard()
         while self.result_layout.count():
             item = self.result_layout.takeAt(0)
             widget = item.widget()
@@ -1461,6 +1462,7 @@ class MainWindow(QMainWindow):
             self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())
         try:
             saved_count = save_proxy_checks(results)
+            self.refresh_dashboard()
         except Exception as exc:
             saved_count = 0
             QMessageBox.warning(self, "History save failed", f"Proxy results could not be saved locally: {exc}")
