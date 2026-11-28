@@ -152,3 +152,14 @@ def test_boolean_abuse_confidence_is_not_accepted_as_numeric_score():
     )
     assert result["risk_score"] == 0
     assert any("incomplete" in item.casefold() for item in result["risk_evidence_notes"])
+
+
+
+@pytest.mark.parametrize("status", ["unavailable", "error", "rate_limited", "not_configured"])
+def test_unavailable_reputation_does_not_claim_report_count_in_summary(status):
+    result = calculate_risk(
+        {},
+        {"status": status, "evidence_count": 12, "categories": ["7"]},
+    )
+    assert "12 community abuse reports" not in result["risk_summary"]
+    assert "phishing" not in result["risk_summary"]
