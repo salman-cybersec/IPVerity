@@ -71,6 +71,19 @@ def _create_window_icon() -> QIcon:
     return _create_fallback_window_icon()
 
 
+def ip_quality_band(score: Any) -> tuple[str, str]:
+    """Map a validated 0-100 risk score to the user-facing IP quality band and accent."""
+    if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+        return "Not scored", "#64748b"
+    if score == 0:
+        return "Excellent", "#15803d"
+    if score <= 20:
+        return "Good", "#16a34a"
+    if score <= 50:
+        return "Normal", "#d97706"
+    return "Critical", "#dc2626"
+
+
 def filter_lookup_history(
     rows: list[dict[str, Any]],
     query: str = "",
@@ -2931,20 +2944,19 @@ class MainWindow(QMainWindow):
         """Show the calculated risk score, severity and evidence as a compact visual card."""
         score = result.get("risk_score")
         valid_score = isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
-        level = str(result.get("risk_level") or "Unclassified").strip()
+        level, accent = ip_quality_band(score)
         normalized_level = level.casefold()
-        if normalized_level in {"critical", "high"}:
-            accent = "#dc2626"
-            severity_text = "Elevated risk"
-        elif normalized_level in {"medium", "moderate"}:
-            accent = "#d97706"
-            severity_text = "Review recommended"
-        elif normalized_level in {"low", "minimal"}:
-            accent = "#15803d"
-            severity_text = "Lower observed risk"
-        else:
-            accent = "#64748b"
-            severity_text = "Insufficient classification"
+        severity_text = {
+            "excellent": "No weighted risk indicators detected",
+            "good": "Low observed risk indicators",
+            "normal": "Review the available evidence",
+            "critical": "Elevated risk indicators detected",
+            "not scored": "Insufficient evidence to classify",
+        }.get(normalized_level, "Insufficient evidence to classify")
+        dark = getattr(self, "_active_theme", "Light") == "Dark"
+        primary_text = "#e8f2ff" if dark else "#26364a"
+        secondary_text = "#a9bfd8" if dark else "#64748b"
+        table_bg = "#111f34" if dark else "#e8edf3"
 
         group = QGroupBox("IPVERITY RISK SCORECARD")
         layout = QVBoxLayout(group)
@@ -2957,14 +2969,17 @@ class MainWindow(QMainWindow):
         classification = QLabel(level.title())
         classification.setStyleSheet(f"font-size: 15pt; font-weight: 700; color: {accent};")
         severity = QLabel(severity_text)
-        severity.setStyleSheet("color: #64748b; font-weight: 600;")
+        severity.setStyleSheet(f"color: {secondary_text}; font-weight: 600;")
         details.addWidget(classification)
         details.addWidget(severity)
-        header.addWidget(score_label)
-        header.addLayout(details)
-        header.addStretch(1)
-        layout.addLayout(header)
-
+        score_column = QVBoxLayout()
+        score_column.addWidget(score_label)
+        score_caption = QLabel("IP QUALITY SCORE")
+        score_caption.setStyleSheet(f"color: {secondary_text}; font-size: 8pt; font-weight: 700;")
+        score_column.addWidget(score_caption)
+        header.addLayout(score_column)
+        header.addSpacing(18)
+        header.addLayout(details, 1)
         progress = QProgressBar()
         progress.setRange(0, 100)
         progress.setValue(score if valid_score else 0)
@@ -2972,21 +2987,24 @@ class MainWindow(QMainWindow):
         progress.setFormat("%p / 100")
         progress.setFixedHeight(16)
         progress.setStyleSheet(
-            "QProgressBar { border: 0; border-radius: 7px; background: #e8edf3; "
-            "color: #334155; text-align: center; font-size: 8pt; }"
+            f"QProgressBar {{ border: 0; border-radius: 7px; background: {table_bg}; "
+            f"color: {primary_text}; text-align: center; font-size: 8pt; }}"
             f"QProgressBar::chunk {{ background: {accent}; border-radius: 7px; }}"
         )
-        layout.addWidget(progress)
+        progress.setMinimumWidth(220)
+        progress.setMaximumWidth(300)
+        header.addWidget(progress, 1)
+        layout.addLayout(header)
 
         summary = QLabel(str(result.get("risk_summary") or "No assessment summary is available."))
         summary.setWordWrap(True)
-        summary.setStyleSheet("font-size: 10pt; color: #26364a; padding: 5px 2px;")
+        summary.setStyleSheet(f"font-size: 10pt; color: {primary_text}; padding: 5px 2px;")
         layout.addWidget(summary)
 
         contributions = result.get("risk_contributions")
         if isinstance(contributions, list) and contributions:
             contribution_title = QLabel("RISK FACTOR CONTRIBUTIONS")
-            contribution_title.setStyleSheet("font-weight: 700; color: #334155; padding-top: 7px;")
+            contribution_title.setStyleSheet(f"font-weight: 700; color: {primary_text}; padding-top: 7px;")
             layout.addWidget(contribution_title)
             contribution_table = QTableWidget(len(contributions), 3)
             contribution_table.setHorizontalHeaderLabels(["RISK FACTOR", "WEIGHTED POINTS", "OBSERVED EVIDENCE"])
@@ -3022,18 +3040,18 @@ class MainWindow(QMainWindow):
                 "No positive, score-contributing factors were returned. Missing or unavailable checks do not count as clean evidence."
             )
             no_factors.setWordWrap(True)
-            no_factors.setStyleSheet("color: #64748b; padding: 4px 2px;")
+            no_factors.setStyleSheet(f"color: {secondary_text}; padding: 4px 2px;")
             layout.addWidget(no_factors)
 
         reasons = result.get("risk_reasons")
         if isinstance(reasons, list) and reasons:
             findings_title = QLabel("ASSESSMENT FINDINGS")
-            findings_title.setStyleSheet("font-weight: 700; color: #334155; padding-top: 5px;")
+            findings_title.setStyleSheet(f"font-weight: 700; color: {primary_text}; padding-top: 5px;")
             layout.addWidget(findings_title)
             for reason in reasons[:12]:
                 finding = QLabel(f"•  {str(reason)}")
                 finding.setWordWrap(True)
-                finding.setStyleSheet("color: #475569; padding: 2px 4px;")
+                finding.setStyleSheet(f"color: {primary_text}; padding: 2px 4px;")
                 layout.addWidget(finding)
 
         limitations = result.get("risk_evidence_notes")
@@ -3041,7 +3059,8 @@ class MainWindow(QMainWindow):
             note = QLabel("Evidence limitations: " + " ".join(str(item) for item in limitations[:8]))
             note.setWordWrap(True)
             note.setStyleSheet(
-                "color: #7c5b16; background: #fff8e6; border: 1px solid #f2dfad; "
+                ("color: #f8dca0; background: #392f1b; border: 1px solid #7c6330; " if dark else
+                 "color: #7c5b16; background: #fff8e6; border: 1px solid #f2dfad; ") +
                 "border-radius: 6px; padding: 8px;"
             )
             layout.addWidget(note)
@@ -3050,12 +3069,15 @@ class MainWindow(QMainWindow):
         if disclaimer:
             note = QLabel(str(disclaimer))
             note.setWordWrap(True)
-            note.setStyleSheet("color: #64748b; font-size: 9pt; padding: 3px 2px;")
+            note.setStyleSheet(f"color: {secondary_text}; font-size: 9pt; padding: 3px 2px;")
             layout.addWidget(note)
         self.result_layout.addWidget(group)
 
     def show_result(self, result: dict[str, Any]) -> None:
+        self.lookup_button.setEnabled(True)
         result.update(calculate_risk(result, result.get("reputation")))
+        quality_level, _quality_accent = ip_quality_band(result.get("risk_score"))
+        result["quality_level"] = quality_level
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
@@ -3071,7 +3093,7 @@ class MainWindow(QMainWindow):
             "IP address": result.get("ip"),
             "IP version": result.get("version"),
             "IP risk score (0 low – 100 high)": result.get("risk_score"),
-            "Risk level": result.get("risk_level"),
+            "IP quality classification": result.get("quality_level"),
             
             "Checked at (UTC)": result.get("checked_at"),
         }
