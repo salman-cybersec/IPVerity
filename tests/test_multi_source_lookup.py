@@ -275,3 +275,33 @@ def test_multi_source_lookup_does_not_flag_equivalent_provider_values(monkeypatc
     result = lookup_ip_multi_source("8.8.8.8")
 
     assert result["source_differences"] == "No differences in shared fields"
+
+
+
+def test_ipapi_accepts_equivalent_ipv6_address_notation(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "ip": "2001:4860:4860:0:0:0:0:8888",
+        "country_name": "United States",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_ipapi("2001:4860:4860::8888", 5)
+
+    assert result["ip"] == "2001:4860:4860:0:0:0:0:8888"
+
+
+def test_ipapi_rejects_invalid_or_mismatched_returned_ip(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    for returned_ip in ("1.1.1.1", "not-an-ip"):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"ip": returned_ip}
+        monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+        with pytest.raises(IPLookupError, match="different or invalid IP"):
+            service._lookup_ipapi("8.8.8.8", 5)
