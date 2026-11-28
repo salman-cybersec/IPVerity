@@ -44,24 +44,26 @@ jobs:
         run: Compress-Archive -Path dist/IPVerity -DestinationPath dist/IPVerity-Windows-x64.zip
       - name: Install Inno Setup
         shell: powershell
-        run: choco install innosetup --no-progress --yes
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP "innosetup-setup.exe"
+          Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $installer
+          $process = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Inno Setup installer exited with code $($process.ExitCode)." }
+          $compilerPaths = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          )
+          $compiler = $compilerPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $compiler) { throw "Inno Setup installation completed but ISCC.exe was not found." }
+          Write-Host "Installed Inno Setup compiler: $compiler"
       - name: Build Windows installer
         shell: powershell
         run: |
-          $compilerCommand = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-          $compiler = if ($compilerCommand) { $compilerCommand.Source } else { $null }
-          if (-not $compiler) {
-            $candidatePaths = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-              "${env:ChocolateyInstall}\lib\innosetup\tools\Inno Setup 6\ISCC.exe"
-            )
-            $compiler = $candidatePaths | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-          }
-          if (-not $compiler) {
-            $found = Get-ChildItem -Path "${env:ProgramFiles(x86)}", "${env:ProgramFiles}", "${env:ChocolateyInstall}\lib\innosetup" -Filter "ISCC.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) { $compiler = $found.FullName }
-          }
+          $candidatePaths = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          )
+          $compiler = $candidatePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $compiler) { throw "Inno Setup compiler ISCC.exe was not found." }
           Write-Host "Using Inno Setup compiler: $compiler"
           & $compiler "installer/IPVerity.iss"
