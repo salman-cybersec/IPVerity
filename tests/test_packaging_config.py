@@ -39,3 +39,12 @@ def test_windows_workflow_builds_and_uploads_portable_zip_only():
     assert "Install Inno Setup" not in workflow
     assert "Build Windows installer" not in workflow
     assert "Publish versioned GitHub release" not in workflow
+
+
+
+def test_windows_icon_generator_embeds_multiple_standard_sizes():
+    source = Path("scripts/create_icon.py").read_text(encoding="utf-8")
+    assert "sizes = (16, 24, 32, 48, 64, 128, 256)" in source
+    assert "def _write_multisize_ico" in source
+    assert "len(sizes)" in source
+    assert "QBuffer" in source
