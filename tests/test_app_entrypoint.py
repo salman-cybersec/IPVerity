@@ -414,3 +414,43 @@ def test_dashboard_network_intelligence_widgets_are_connected_to_saved_lookup_da
     assert 'self.dashboard_owner_table = QTableWidget(0, 2)' in source
     assert "summarize_dashboard_network_intelligence(lookup_rows)" in source
     assert '"Network intelligence overview"' in source
+
+
+def test_dashboard_security_events_aggregate_only_valid_saved_evidence():
+    from ipverity.app import summarize_dashboard_security_events
+
+    rows = [
+        {
+            "ip": "8.8.8.8", "checked_at": "2026-11-28T10:00:00Z",
+            "risk_score": 91, "risk_level": "Critical", "is_tor": True,
+            "is_vpn": False, "is_hosting": True,
+            "reputation": {"status": "available", "evidence_count": 4, "abuse_confidence_score": 88},
+        },
+        {
+            "ip": "1.1.1.1", "checked_at": "2026-11-28T09:00:00Z",
+            "risk_score": 65, "risk_level": "High", "is_proxy": True,
+            "reputation": {"status": "not_configured", "evidence_count": None, "abuse_confidence_score": None},
+        },
+        {"ip": "9.9.9.9", "risk_score": True, "is_vpn": True},
+        {"ip": "not-an-ip", "risk_score": 100, "is_tor": True},
+        {"ip": "4.4.4.4", "risk_score": 10, "reputation": {"status": "available", "evidence_count": 0, "abuse_confidence_score": 0}},
+    ]
+
+    summary = summarize_dashboard_security_events(rows)
+    assert summary["high_risk"] == 2
+    assert summary["critical"] == 1
+    assert summary["reputation_supported"] == 1
+    assert summary["suspicious_network"] == 2
+    assert [event["ip"] for event in summary["events"]] == ["8.8.8.8", "1.1.1.1"]
+    assert summary["events"][0]["network_signals"] == "Tor, Hosting"
+    assert summary["events"][0]["reputation"] == "88/100 · 4 reports"
+
+
+def test_dashboard_security_events_workspace_is_connected_to_selected_period_history():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def summarize_dashboard_security_events" in source
+    assert 'self.dashboard_security_events = QTableWidget(0, 6)' in source
+    assert "self.dashboard_security_metrics" in source
+    assert "summarize_dashboard_security_events(lookup_rows)" in source
+    assert '"OBSERVED NETWORK SIGNALS"' in source
+    assert "community reports are observations, not proof of malicious activity" in source

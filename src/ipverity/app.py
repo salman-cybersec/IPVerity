@@ -231,6 +231,92 @@ def summarize_dashboard_network_intelligence(rows: list[dict[str, Any]]) -> dict
     }
 
 
+def summarize_dashboard_security_events(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize high-risk IPs and observed threat signals from saved lookup evidence."""
+    import ipaddress
+
+    high_risk = 0
+    critical = 0
+    reputation_supported = 0
+    suspicious_network = 0
+    events: list[dict[str, Any]] = []
+    flag_labels = (
+        ("is_tor", "Tor"),
+        ("is_vpn", "VPN"),
+        ("is_proxy", "Proxy"),
+        ("is_hosting", "Hosting"),
+        ("is_relay", "Relay"),
+        ("is_residential_proxy", "Residential proxy"),
+    )
+
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        raw_ip = item.get("ip")
+        if not isinstance(raw_ip, str):
+            continue
+        try:
+            address = str(ipaddress.ip_address(raw_ip.strip()))
+        except ValueError:
+            continue
+
+        score = item.get("risk_score")
+        valid_score = isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
+        level = str(item.get("risk_level") or "").strip().casefold()
+        if level not in {"critical", "high", "elevated", "medium", "moderate", "guarded", "low", "minimal"}:
+            level = ("critical" if valid_score and score >= 80 else
+                     "high" if valid_score and score >= 60 else
+                     "elevated" if valid_score and score >= 40 else
+                     "guarded" if valid_score and score >= 20 else "low" if valid_score else "unclassified")
+        is_critical = level == "critical" or (valid_score and score >= 80)
+        is_high = is_critical or level == "high" or (valid_score and score >= 60)
+        flags = [label for field, label in flag_labels if item.get(field) is True]
+        if is_high:
+            high_risk += 1
+        if is_critical:
+            critical += 1
+        if flags:
+            suspicious_network += 1
+
+        reputation = item.get("reputation")
+        reputation = reputation if isinstance(reputation, dict) else {}
+        evidence_count = reputation.get("evidence_count")
+        confidence = reputation.get("abuse_confidence_score")
+        reputation_valid = (
+            str(reputation.get("status") or "").casefold() == "available"
+            and isinstance(evidence_count, int) and not isinstance(evidence_count, bool) and evidence_count > 0
+            and isinstance(confidence, int) and not isinstance(confidence, bool) and 0 <= confidence <= 100
+        )
+        if reputation_valid:
+            reputation_supported += 1
+
+        if not (is_high or flags or reputation_valid):
+            continue
+        events.append({
+            "ip": address,
+            "checked_at": str(item.get("checked_at") or "—"),
+            "risk_score": score if valid_score else None,
+            "risk_level": level.title() if level != "unclassified" else "Unclassified",
+            "network_signals": ", ".join(flags) if flags else "None observed",
+            "reputation": (
+                f'{confidence}/100 · {evidence_count} reports' if reputation_valid
+                else "No verified reputation evidence"
+            ),
+            "_priority": (3 if is_critical else 2 if is_high else 1 if reputation_valid else 0,
+                          score if valid_score else -1, str(item.get("checked_at") or "")),
+        })
+    events.sort(key=lambda row: row["_priority"], reverse=True)
+    for event in events:
+        event.pop("_priority", None)
+    return {
+        "high_risk": high_risk,
+        "critical": critical,
+        "reputation_supported": reputation_supported,
+        "suspicious_network": suspicious_network,
+        "events": events[:100],
+    }
+
+
 class RiskTrendChart(QWidget):
     """Small dependency-free dashboard chart for daily average IP risk scores."""
 
@@ -765,6 +851,48 @@ class MainWindow(QMainWindow):
             rankings.addWidget(panel, 1)
         layout.addLayout(rankings)
 
+        security_heading = QLabel("Security events & threat intelligence activity")
+        security_heading.setObjectName("sectionTitle")
+        security_caption = QLabel("Prioritized from saved IP lookup evidence only. Flags and community reports are observations, not proof of malicious activity.")
+        security_caption.setObjectName("muted")
+        security_caption.setWordWrap(True)
+        layout.addWidget(security_heading)
+        layout.addWidget(security_caption)
+
+        security_metrics = QHBoxLayout()
+        self.dashboard_security_metrics: dict[str, QLabel] = {}
+        for key, title in (
+            ("high_risk", "HIGH-RISK IP RECORDS"),
+            ("critical", "CRITICAL RECORDS"),
+            ("reputation_supported", "REPUTATION-SUPPORTED"),
+            ("suspicious_network", "NETWORK FLAGS OBSERVED"),
+        ):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            value = QLabel("0")
+            value.setObjectName("metricValueSmall")
+            name = QLabel(title)
+            name.setObjectName("muted")
+            panel_layout.addWidget(value)
+            panel_layout.addWidget(name)
+            security_metrics.addWidget(panel)
+            self.dashboard_security_metrics[key] = value
+        layout.addLayout(security_metrics)
+
+        self.dashboard_security_events = QTableWidget(0, 6)
+        self.dashboard_security_events.setHorizontalHeaderLabels([
+            "LAST CHECKED", "IP ADDRESS", "RISK SCORE", "SEVERITY",
+            "OBSERVED NETWORK SIGNALS", "REPUTATION EVIDENCE",
+        ])
+        self.dashboard_security_events.setAlternatingRowColors(True)
+        self.dashboard_security_events.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.dashboard_security_events.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.dashboard_security_events.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.dashboard_security_events.horizontalHeader().setStretchLastSection(True)
+        self.dashboard_security_events.setMinimumHeight(240)
+        layout.addWidget(self.dashboard_security_events)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -830,6 +958,24 @@ class MainWindow(QMainWindow):
                 for row_index, entry in enumerate(ranked):
                     table.setItem(row_index, 0, QTableWidgetItem(str(entry["name"])))
                     table.setItem(row_index, 1, QTableWidgetItem(f'{entry["count"]:,}'))
+            security_summary = summarize_dashboard_security_events(lookup_rows)
+            for key, label in self.dashboard_security_metrics.items():
+                label.setText(f"{security_summary.get(key, 0):,}")
+            event_rows = security_summary["events"]
+            self.dashboard_security_events.setRowCount(len(event_rows))
+            for row_index, event in enumerate(event_rows):
+                values = [
+                    event["checked_at"], event["ip"],
+                    f'{event["risk_score"]}/100' if event["risk_score"] is not None else "Not scored",
+                    event["risk_level"], event["network_signals"], event["reputation"],
+                ]
+                for column, value in enumerate(values):
+                    self.dashboard_security_events.setItem(
+                        row_index, column, QTableWidgetItem(str(value)),
+                    )
+            self.dashboard_security_events.setToolTip(
+                f"Showing {len(event_rows)} prioritized records from saved lookup history."
+            )
             rows = snapshot["recent_activity"]
             self.dashboard_activity.setRowCount(len(rows))
             for row_index, item in enumerate(rows):
