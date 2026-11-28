@@ -539,3 +539,42 @@ def test_dashboard_ip_investigation_workspace_is_connected_to_saved_lookup_histo
     assert "self._refresh_dashboard_investigation_choices()" in source
     assert "summarize_dashboard_ip_investigation(" in source
     assert "self.dashboard_investigation_ip.currentIndexChanged.connect(self.refresh_dashboard_ip_investigation)" in source
+
+
+def test_dashboard_ip_comparison_uses_latest_valid_observation_per_ip():
+    from ipverity.app import summarize_dashboard_ip_comparison
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-11-20T12:00:00Z", "risk_score": 20, "country": "US"},
+        {"ip": "1.1.1.1", "checked_at": "2026-11-21T12:00:00Z", "risk_score": 30, "country": "AU"},
+        {"ip": "8.8.8.8", "checked_at": "2026-11-28T12:00:00Z", "risk_score": 80, "country": "US"},
+        {"ip": "1.1.1.1", "checked_at": "bad-date", "risk_score": 99, "country": "Invalid"},
+        {"ip": "invalid", "checked_at": "2026-11-29T12:00:00Z", "risk_score": 99},
+    ]
+    result = summarize_dashboard_ip_comparison(rows, "8.8.8.8", "1.1.1.1")
+    assert result["first"]["risk_score"] == 80
+    assert result["first"]["country"] == "US"
+    assert result["second"]["risk_score"] == 30
+    assert result["second"]["country"] == "AU"
+    assert result["first_ip"] == "8.8.8.8"
+    assert result["second_ip"] == "1.1.1.1"
+
+
+def test_dashboard_ip_comparison_rejects_same_or_invalid_ip_pair():
+    from ipverity.app import summarize_dashboard_ip_comparison
+
+    same = summarize_dashboard_ip_comparison([], "8.8.8.8", "8.8.8.8")
+    assert same["first_ip"] == same["second_ip"] == "8.8.8.8"
+    assert same["first"] is None and same["second"] is None
+    invalid = summarize_dashboard_ip_comparison([], "bad", "1.1.1.1")
+    assert invalid == {"first_ip": None, "second_ip": None, "first": None, "second": None}
+
+
+def test_dashboard_ip_comparison_workspace_is_connected_to_saved_history():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert '"IP intelligence comparison"' in source
+    assert "self.dashboard_compare_first = QComboBox()" in source
+    assert "self.dashboard_compare_second = QComboBox()" in source
+    assert "self.dashboard_comparison_table = QTableWidget(0, 4)" in source
+    assert "self.refresh_dashboard_ip_comparison()" in source
+    assert "summarize_dashboard_ip_comparison(" in source
