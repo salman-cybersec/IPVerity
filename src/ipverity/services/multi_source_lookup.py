@@ -92,35 +92,54 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         f"{name}: {'Available' if name in results else 'Unavailable'}"
         for name in ("ipwho.is", "ipapi.co")
     ]
+
+    def merged(field: str, *fallback_fields: str) -> Any:
+        """Prefer primary values and fill missing fields from other providers."""
+        ordered = [primary, *(data for data in results.values() if data is not primary)]
+        for data in ordered:
+            for candidate in (field, *fallback_fields):
+                value = data.get(candidate)
+                if value not in (None, ""):
+                    return value
+        return None
+
+    def merged_flag(field: str) -> bool | None:
+        observations = [data.get(field) for data in results.values() if isinstance(data.get(field), bool)]
+        if any(value is True for value in observations):
+            return True
+        if observations and all(value is False for value in observations):
+            return False
+        return None
+
     return {
         "ip": ip,
-        "version": primary.get("version", "IPv4" if ":" not in ip else "IPv6"),
-        "country": primary.get("country"),
-        "region": primary.get("region"),
-        "city": primary.get("city"),
-        "country_code": primary.get("country_code"),
-        "region_code": primary.get("region_code"),
-        "flag": primary.get("flag"),
-        "capital": primary.get("capital"),
-        "calling_code": primary.get("calling_code"),
-        "postal": primary.get("postal"),
-        "latitude": primary.get("latitude"),
-        "longitude": primary.get("longitude"),
-        "network": primary.get("network"),
-        "ip_range": primary.get("range"),
-        "domain": primary.get("domain"),
-        "version": primary.get("version", "IPv4" if ":" not in ip else "IPv6"),
-        "continent": primary.get("continent"),
-        "timezone": primary.get("timezone"),
-        "isp": primary.get("isp"),
-        "organization": primary.get("organization") or primary.get("isp"),
-        "asn": primary.get("asn"),
-        "is_proxy": primary.get("is_proxy"),
-        "is_vpn": primary.get("is_vpn"),
-        "is_tor": primary.get("is_tor"),
-        "is_relay": primary.get("is_relay"),
-        "is_hosting": primary.get("is_hosting"),
-        "is_residential_proxy": primary.get("is_residential_proxy"),
+        "version": merged("version") or ("IPv4" if ":" not in ip else "IPv6"),
+        "country": merged("country"),
+        "region": merged("region"),
+        "city": merged("city"),
+        "country_code": merged("country_code"),
+        "region_code": merged("region_code"),
+        "flag": merged("flag"),
+        "capital": merged("capital"),
+        "calling_code": merged("calling_code"),
+        "postal": merged("postal"),
+        "latitude": merged("latitude"),
+        "longitude": merged("longitude"),
+        "network": merged("network", "range"),
+        "ip_range": merged("range", "network"),
+        "domain": merged("domain"),
+        "continent": merged("continent"),
+        "timezone": merged("timezone"),
+        "isp": merged("isp", "organization"),
+        "organization": merged("organization", "isp"),
+        "asn": merged("asn", "asn_number"),
+        "asn_number": merged("asn_number", "asn"),
+        "is_proxy": merged_flag("is_proxy"),
+        "is_vpn": merged_flag("is_vpn"),
+        "is_tor": merged_flag("is_tor"),
+        "is_relay": merged_flag("is_relay"),
+        "is_hosting": merged_flag("is_hosting"),
+        "is_residential_proxy": merged_flag("is_residential_proxy"),
         "source": " + ".join(results),
         "provider_count": len(results),
         "provider_results": {
