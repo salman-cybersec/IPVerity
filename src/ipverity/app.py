@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QPoint
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
