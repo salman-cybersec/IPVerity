@@ -249,7 +249,7 @@ def test_ip_lookup_exports_all_detected_network_flags_and_provider_coverage(tmp_
     pdf_path = tmp_path / "coverage.pdf"
     assert export_ip_lookup_pdf(result, pdf_path) == 1
     pdf_content = pdf_path.read_bytes()
-    assert b"Provider verification &amp; coverage" in pdf_content
+    assert b"Provider verification & coverage" in pdf_content
     assert b"Residential proxy" in pdf_content
     assert b"Anycast" in pdf_content
 
