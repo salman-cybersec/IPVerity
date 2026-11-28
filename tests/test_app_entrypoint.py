@@ -254,9 +254,10 @@ def test_ip_lookup_renders_visual_risk_scorecard_with_severity_and_evidence():
     renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
     assert 'QGroupBox("IPVERITY RISK SCORECARD")' in renderer
     assert 'QProgressBar()' in renderer
-    assert '"Elevated risk"' in renderer
-    assert '"Review recommended"' in renderer
-    assert '"Lower observed risk"' in renderer
+    assert '"excellent": "No weighted risk indicators detected"' in renderer
+    assert '"good": "Low observed risk indicators"' in renderer
+    assert '"normal": "Review the available evidence"' in renderer
+    assert '"critical": "Elevated risk indicators detected"' in renderer
     assert '"ASSESSMENT FINDINGS"' in renderer
     assert '"Evidence limitations: "' in renderer
     assert "0 <= score <= 100" in renderer
