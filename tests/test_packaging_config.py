@@ -29,17 +29,13 @@ def test_version_metadata_matches_project_version():
     assert "ProductVersion', '0.1.0.0'" in version_info
 
 
-def test_windows_installer_configuration_is_included():
+def test_windows_workflow_builds_and_uploads_portable_zip_only():
     workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
-    installer = Path("installer/IPVerity.iss").read_text(encoding="utf-8")
-    readme = Path("README.md").read_text(encoding="utf-8")
 
-    assert "choco install innosetup" in workflow
-    assert "IPVerity-Setup-Windows-x64.exe" in workflow
-    assert "PrivilegesRequired=lowest" in installer
-    assert "DefaultDirName={localappdata}" in installer
-    assert "Tasks: desktopicon" in installer
-    assert "SetupIconFile=" in installer
-    icon_script = Path("scripts/create_icon.py").read_text(encoding="utf-8")
-    assert "ipverity.ico" in icon_script
-    assert "unsigned" in readme.lower()
+    assert "Create portable ZIP" in workflow
+    assert "IPVerity-Windows-x64.zip" in workflow
+    assert "Upload portable ZIP artifact" in workflow
+    assert "actions/upload-artifact@v4" in workflow
+    assert "Install Inno Setup" not in workflow
+    assert "Build Windows installer" not in workflow
+    assert "Publish versioned GitHub release" not in workflow
