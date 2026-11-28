@@ -249,3 +249,24 @@ def test_provider_comparison_does_not_expose_raw_provider_names_in_ui():
     assert '"ipwho.is"' not in renderer
     assert '"ipapi.co"' not in renderer
 
+def test_ip_lookup_renders_visual_risk_scorecard_with_severity_and_evidence():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
+    assert 'QGroupBox("IPVERITY RISK SCORECARD")' in renderer
+    assert 'QProgressBar()' in renderer
+    assert '"Elevated risk"' in renderer
+    assert '"Review recommended"' in renderer
+    assert '"Lower observed risk"' in renderer
+    assert '"ASSESSMENT FINDINGS"' in renderer
+    assert '"Evidence limitations: "' in renderer
+    assert "0 <= score <= 100" in renderer
+    assert "self._add_risk_scorecard(result)" in source
+
+
+def test_risk_scorecard_does_not_treat_invalid_score_as_a_real_score():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
+    assert 'valid_score = isinstance(score, int) and not isinstance(score, bool)' in renderer
+    assert 'score_label = QLabel(f"{score}/100" if valid_score else "Not scored")' in renderer
+    assert 'progress.setValue(score if valid_score else 0)' in renderer
+
