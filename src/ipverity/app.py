@@ -199,6 +199,67 @@ def summarize_dashboard_risk_changes(rows: list[dict[str, Any]]) -> dict[str, An
     }
 
 
+
+def summarize_dashboard_ip_investigation(
+    rows: list[dict[str, Any]], selected_ip: str,
+) -> dict[str, Any]:
+    """Return validated saved observations and latest evidence for one IP."""
+    import ipaddress
+
+    try:
+        target = str(ipaddress.ip_address(selected_ip.strip()))
+    except (AttributeError, ValueError):
+        return {"ip": None, "latest": None, "history": [], "risk_change": None}
+
+    history: list[dict[str, Any]] = []
+    for item in rows:
+        if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
+            continue
+        try:
+            address = str(ipaddress.ip_address(item["ip"].strip()))
+        except ValueError:
+            continue
+        if address != target:
+            continue
+        checked_at = item.get("checked_at")
+        if not isinstance(checked_at, str) or not checked_at.strip():
+            continue
+        try:
+            checked = datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=timezone.utc)
+            item["_investigation_sort"] = checked.astimezone(timezone.utc)
+        except ValueError:
+            continue
+        history.append(item)
+
+    history.sort(key=lambda item: item["_investigation_sort"])
+    for item in history:
+        item.pop("_investigation_sort", None)
+    if not history:
+        return {"ip": target, "latest": None, "history": [], "risk_change": None}
+
+    scored = [
+        item for item in history
+        if isinstance(item.get("risk_score"), int)
+        and not isinstance(item.get("risk_score"), bool)
+        and 0 <= item["risk_score"] <= 100
+    ]
+    risk_change = None
+    if len(scored) >= 2:
+        first, latest = scored[0], scored[-1]
+        delta = latest["risk_score"] - first["risk_score"]
+        risk_change = {
+            "first_score": first["risk_score"],
+            "latest_score": latest["risk_score"],
+            "change": delta,
+            "direction": "Increased" if delta > 0 else "Decreased" if delta < 0 else "Unchanged",
+            "first_checked": first.get("checked_at"),
+            "latest_checked": latest.get("checked_at"),
+            "observations": len(scored),
+        }
+    return {"ip": target, "latest": history[-1], "history": history, "risk_change": risk_change}
+
 def summarize_dashboard_ip_risk(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Build evidence-only daily score averages and severity counts from saved lookups."""
     from datetime import datetime
@@ -997,6 +1058,65 @@ class MainWindow(QMainWindow):
         self.dashboard_risk_changes.setMinimumHeight(230)
         layout.addWidget(self.dashboard_risk_changes)
 
+        
+        investigation_heading = QLabel("IP investigation drill-down")
+        investigation_heading.setObjectName("sectionTitle")
+        investigation_caption = QLabel("Select an IP from locally saved lookups to inspect its latest network evidence, reputation data and complete saved score timeline.")
+        investigation_caption.setObjectName("muted")
+        investigation_caption.setWordWrap(True)
+        layout.addWidget(investigation_heading)
+        layout.addWidget(investigation_caption)
+
+        investigation_controls = QHBoxLayout()
+        self.dashboard_investigation_ip = QComboBox()
+        self.dashboard_investigation_ip.setMinimumWidth(260)
+        self.dashboard_investigation_ip.currentIndexChanged.connect(self.refresh_dashboard_ip_investigation)
+        investigation_controls.addWidget(QLabel("Saved IP address"))
+        investigation_controls.addWidget(self.dashboard_investigation_ip, 1)
+        inspect_button = QPushButton("Inspect selected IP")
+        inspect_button.clicked.connect(self.refresh_dashboard_ip_investigation)
+        investigation_controls.addWidget(inspect_button)
+        layout.addLayout(investigation_controls)
+
+        self.dashboard_investigation_summary = QLabel("No saved IP selected.")
+        self.dashboard_investigation_summary.setObjectName("muted")
+        self.dashboard_investigation_summary.setWordWrap(True)
+        layout.addWidget(self.dashboard_investigation_summary)
+
+        investigation_tables = QHBoxLayout()
+        self.dashboard_investigation_details = QTableWidget(0, 2)
+        self.dashboard_investigation_details.setHorizontalHeaderLabels(["LATEST INTELLIGENCE FIELD", "SAVED VALUE"])
+        self.dashboard_investigation_history = QTableWidget(0, 7)
+        self.dashboard_investigation_history.setHorizontalHeaderLabels([
+            "CHECKED AT", "RISK SCORE", "SEVERITY", "NETWORK OWNER",
+            "COUNTRY", "REPUTATION", "SOURCE COVERAGE",
+        ])
+        for table in (self.dashboard_investigation_details, self.dashboard_investigation_history):
+            table.setAlternatingRowColors(True)
+            table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+            table.verticalHeader().setVisible(False)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setStretchLastSection(True)
+            table.setMinimumHeight(250)
+        details_panel = QFrame()
+        details_panel.setObjectName("panel")
+        details_layout = QVBoxLayout(details_panel)
+        details_title = QLabel("LATEST NETWORK & REPUTATION EVIDENCE")
+        details_title.setObjectName("sectionTitle")
+        details_layout.addWidget(details_title)
+        details_layout.addWidget(self.dashboard_investigation_details)
+        history_panel = QFrame()
+        history_panel.setObjectName("panel")
+        history_layout = QVBoxLayout(history_panel)
+        history_title = QLabel("SAVED LOOKUP TIMELINE")
+        history_title.setObjectName("sectionTitle")
+        history_layout.addWidget(history_title)
+        history_layout.addWidget(self.dashboard_investigation_history)
+        investigation_tables.addWidget(details_panel, 1)
+        investigation_tables.addWidget(history_panel, 2)
+        layout.addLayout(investigation_tables)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -1041,6 +1161,8 @@ class MainWindow(QMainWindow):
                     except ValueError:
                         continue
                 lookup_rows = filtered_lookups
+            self._dashboard_investigation_rows = lookup_rows
+            self._refresh_dashboard_investigation_choices()
             analytics = summarize_dashboard_ip_risk(lookup_rows)
             self.dashboard_ip_trend.set_data(analytics["daily"])
             total_scored = analytics["scored_lookups"]
@@ -1116,6 +1238,138 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Dashboard refreshed — {range_label}")
         except Exception as exc:
             self.statusBar().showMessage(f"Dashboard data unavailable: {exc}")
+
+
+    def _refresh_dashboard_investigation_choices(self) -> None:
+        """Populate the IP selector from saved records without losing a valid selection."""
+        rows = getattr(self, "_dashboard_investigation_rows", [])
+        latest_by_ip: dict[str, str] = {}
+        import ipaddress
+        for item in rows:
+            if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
+                continue
+            try:
+                address = str(ipaddress.ip_address(item["ip"].strip()))
+            except ValueError:
+                continue
+            checked = str(item.get("checked_at") or "")
+            if checked > latest_by_ip.get(address, ""):
+                latest_by_ip[address] = checked
+        selected = self.dashboard_investigation_ip.currentData()
+        ordered = sorted(latest_by_ip, key=lambda address: latest_by_ip[address], reverse=True)
+        self.dashboard_investigation_ip.blockSignals(True)
+        self.dashboard_investigation_ip.clear()
+        for address in ordered:
+            self.dashboard_investigation_ip.addItem(address, address)
+        if selected in ordered:
+            self.dashboard_investigation_ip.setCurrentIndex(ordered.index(selected))
+        self.dashboard_investigation_ip.blockSignals(False)
+        self.refresh_dashboard_ip_investigation()
+
+    def refresh_dashboard_ip_investigation(self, *_args: Any) -> None:
+        """Render the selected IP's saved network evidence and lookup history."""
+        if not hasattr(self, "dashboard_investigation_details"):
+            return
+        selected_ip = self.dashboard_investigation_ip.currentData()
+        if not selected_ip:
+            self.dashboard_investigation_summary.setText("No valid saved IP lookup records are available in this activity range.")
+            self.dashboard_investigation_details.setRowCount(0)
+            self.dashboard_investigation_history.setRowCount(0)
+            return
+        investigation = summarize_dashboard_ip_investigation(
+            getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
+        )
+        latest = investigation["latest"]
+        history = investigation["history"]
+        if not latest:
+            self.dashboard_investigation_summary.setText("No valid saved observations found for this IP.")
+            self.dashboard_investigation_details.setRowCount(0)
+            self.dashboard_investigation_history.setRowCount(0)
+            return
+
+        risk_change = investigation["risk_change"]
+        if risk_change:
+            change_text = (
+                f'{risk_change["direction"]} {risk_change["change"]:+d} points '
+                f'({risk_change["first_score"]}/100 → {risk_change["latest_score"]}/100; '
+                f'{risk_change["observations"]} scored observations)'
+            )
+        else:
+            change_text = "Not enough valid scored observations to calculate a risk change."
+        self.dashboard_investigation_summary.setText(
+            f'{investigation["ip"]} · {len(history)} saved lookup(s) · Risk timeline: {change_text}'
+        )
+
+        reputation = latest.get("reputation")
+        reputation = reputation if isinstance(reputation, dict) else {}
+        reputation_status = str(reputation.get("status") or "Not saved").replace("_", " ").title()
+        reputation_score = reputation.get("abuse_confidence_score")
+        reputation_count = reputation.get("evidence_count")
+        reputation_text = reputation_status
+        if isinstance(reputation_score, int) and not isinstance(reputation_score, bool) and 0 <= reputation_score <= 100:
+            reputation_text += f" · {reputation_score}/100 confidence"
+        if isinstance(reputation_count, int) and not isinstance(reputation_count, bool) and reputation_count >= 0:
+            reputation_text += f" · {reputation_count} reports"
+
+        asn = latest.get("asn")
+        if isinstance(asn, dict):
+            asn = asn.get("asn") or asn.get("number") or asn.get("name")
+        detail_fields = [
+            ("IP address", investigation["ip"]),
+            ("Last checked", latest.get("checked_at")),
+            ("Risk score", f'{latest["risk_score"]}/100' if isinstance(latest.get("risk_score"), int) and not isinstance(latest.get("risk_score"), bool) else None),
+            ("Risk severity", latest.get("risk_level")),
+            ("Risk summary", latest.get("risk_summary")),
+            ("Country / region / city", " / ".join(str(value) for value in (latest.get("country"), latest.get("region"), latest.get("city")) if value)),
+            ("ISP", latest.get("isp")),
+            ("Organization", latest.get("organization")),
+            ("Network owner", latest.get("network_owner") or latest.get("network_name")),
+            ("ASN", asn),
+            ("Hostname", latest.get("hostname")),
+            ("RDAP status", latest.get("rdap_status")),
+            ("Registered network", latest.get("rdap_name")),
+            ("Registered network owner", latest.get("rdap_owner")),
+            ("Network CIDR", latest.get("rdap_cidr")),
+            ("Tor / VPN / Proxy", " / ".join(
+                f'{label}: {"Detected" if latest.get(field) is True else "Not detected" if latest.get(field) is False else "Not available"}'
+                for field, label in (("is_tor", "Tor"), ("is_vpn", "VPN"), ("is_proxy", "Proxy"))
+            )),
+            ("Hosting / Relay", " / ".join(
+                f'{label}: {"Detected" if latest.get(field) is True else "Not detected" if latest.get(field) is False else "Not available"}'
+                for field, label in (("is_hosting", "Hosting"), ("is_relay", "Relay"))
+            )),
+            ("Reputation evidence", reputation_text),
+            ("Provider coverage", latest.get("provider_count")),
+            ("Source differences", latest.get("source_differences")),
+        ]
+        visible = [(label, value) for label, value in detail_fields if value not in (None, "", [], {})]
+        self.dashboard_investigation_details.setRowCount(len(visible))
+        for row_index, (label, value) in enumerate(visible):
+            if isinstance(value, (dict, list, tuple)):
+                value = str(value)
+            self.dashboard_investigation_details.setItem(row_index, 0, QTableWidgetItem(label))
+            self.dashboard_investigation_details.setItem(row_index, 1, QTableWidgetItem(str(value)))
+
+        self.dashboard_investigation_history.setRowCount(len(history))
+        for row_index, item in enumerate(reversed(history)):
+            reputation_item = item.get("reputation")
+            reputation_item = reputation_item if isinstance(reputation_item, dict) else {}
+            rep_status = str(reputation_item.get("status") or "Not checked").replace("_", " ").title()
+            rep_score = reputation_item.get("abuse_confidence_score")
+            if isinstance(rep_score, int) and not isinstance(rep_score, bool) and 0 <= rep_score <= 100:
+                rep_status += f" · {rep_score}%"
+            score = item.get("risk_score")
+            score_text = f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100 else "Not scored"
+            values = [
+                item.get("checked_at"), score_text, item.get("risk_level") or "Unclassified",
+                item.get("network_owner") or item.get("network_name") or item.get("isp") or "Not available",
+                item.get("country") or "Not available", rep_status,
+                f'{item.get("provider_count")} source(s)' if isinstance(item.get("provider_count"), int) and not isinstance(item.get("provider_count"), bool) else "Not recorded",
+            ]
+            for column, value in enumerate(values):
+                self.dashboard_investigation_history.setItem(
+                    row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"),
+                )
 
     def _build_proxy_quality_tab(self) -> QWidget:
         tab = QWidget()
