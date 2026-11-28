@@ -25,6 +25,7 @@ from ipverity.services.reporting import (
     export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,
     export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv,
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
+    export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
 )
 from ipverity.services.proxy_checker import check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
@@ -1200,6 +1201,19 @@ class MainWindow(QMainWindow):
         self.dashboard_comparison_table.setMinimumHeight(300)
         layout.addWidget(self.dashboard_comparison_table)
 
+        export_controls = QHBoxLayout()
+        export_note = QLabel("Export includes the selected IP's saved evidence and timeline; the current comparison pair is included when both records are available.")
+        export_note.setObjectName("muted")
+        export_note.setWordWrap(True)
+        export_controls.addWidget(export_note, 1)
+        self.dashboard_investigation_csv_button = QPushButton("Export investigation CSV")
+        self.dashboard_investigation_csv_button.clicked.connect(self.export_dashboard_investigation_csv)
+        export_controls.addWidget(self.dashboard_investigation_csv_button)
+        self.dashboard_investigation_pdf_button = QPushButton("Export investigation PDF")
+        self.dashboard_investigation_pdf_button.clicked.connect(self.export_dashboard_investigation_pdf)
+        export_controls.addWidget(self.dashboard_investigation_pdf_button)
+        layout.addLayout(export_controls)
+
         activity_heading = QLabel("Recent activity")
         activity_heading.setObjectName("sectionTitle")
         layout.addWidget(activity_heading)
@@ -1561,6 +1575,74 @@ class MainWindow(QMainWindow):
             f'{comparison["first_ip"]} vs {comparison["second_ip"]} · {score_note} '
             "This compares saved observations, not a live recheck."
         )
+
+    def _dashboard_investigation_export_payload(self) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Collect only locally saved investigation and comparison observations for export."""
+        selected_ip = self.dashboard_investigation_ip.currentData()
+        if not selected_ip:
+            raise ValueError("Select a saved IP address before exporting an investigation.")
+        investigation = summarize_dashboard_ip_investigation(
+            getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
+        )
+        if not investigation.get("latest"):
+            raise ValueError("No valid saved observations are available for the selected IP.")
+        comparison = None
+        if hasattr(self, "dashboard_compare_first") and hasattr(self, "dashboard_compare_second"):
+            first_ip = self.dashboard_compare_first.currentData()
+            second_ip = self.dashboard_compare_second.currentData()
+            if first_ip and second_ip and first_ip != second_ip:
+                candidate = summarize_dashboard_ip_comparison(
+                    getattr(self, "_dashboard_investigation_rows", []), str(first_ip), str(second_ip),
+                )
+                if candidate.get("first") is not None and candidate.get("second") is not None:
+                    comparison = candidate
+        return investigation, comparison
+
+    def export_dashboard_investigation_csv(self) -> None:
+        """Export selected IP evidence, saved timeline and available comparison as CSV."""
+        try:
+            investigation, comparison = self._dashboard_investigation_export_payload()
+        except ValueError as exc:
+            QMessageBox.information(self, "Investigation export", str(exc))
+            return
+        default_name = f'ipverity-investigation-{investigation["ip"].replace(":", "-")}.csv'
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export IP investigation CSV", default_name, "CSV files (*.csv)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        try:
+            count = export_dashboard_investigation_csv(investigation, comparison, path)
+            self.dashboard_investigation_summary.setText(
+                f'Investigation CSV exported: {count} evidence rows · {path}'
+            )
+        except (OSError, ImportError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "CSV export failed", str(exc))
+
+    def export_dashboard_investigation_pdf(self) -> None:
+        """Export selected IP evidence, saved timeline and available comparison as PDF."""
+        try:
+            investigation, comparison = self._dashboard_investigation_export_payload()
+        except ValueError as exc:
+            QMessageBox.information(self, "Investigation export", str(exc))
+            return
+        default_name = f'ipverity-investigation-{investigation["ip"].replace(":", "-")}.pdf'
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export IP investigation PDF", default_name, "PDF files (*.pdf)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            export_dashboard_investigation_pdf(investigation, comparison, path)
+            self.dashboard_investigation_summary.setText(
+                f'Investigation PDF exported · {path}'
+            )
+        except (OSError, ImportError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "PDF export failed", str(exc))
 
     def _build_proxy_quality_tab(self) -> QWidget:
         tab = QWidget()
