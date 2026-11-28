@@ -182,3 +182,56 @@ def test_categories_are_not_claimed_without_valid_reputation_evidence(evidence):
     )
     assert "phishing" not in result["risk_summary"]
     assert not any("Reported activity includes" in item for item in result["risk_reasons"])
+
+
+def test_risk_contributions_explain_each_weighted_factor_without_changing_score():
+    result = calculate_risk(
+        {
+            "provider_results": {
+                "one": {"is_tor": True, "is_proxy": True},
+                "two": {"is_tor": True, "is_proxy": False},
+            },
+            "isp": "Example Cloud Hosting",
+        },
+        {
+            "status": "available",
+            "abuse_confidence_score": 80,
+            "evidence_count": 4,
+            "last_reported_at": "2026-11-27T00:00:00+00:00",
+        },
+    )
+    contributions = {item["factor"]: item for item in result["risk_contributions"]}
+    assert result["risk_score"] == min(100, result["risk_uncapped_points"])
+    assert contributions["Tor exit activity"]["points"] == 36
+    assert "2 positive" in contributions["Tor exit activity"]["evidence"]
+    assert "conflicting negative" in contributions["Proxy infrastructure"]["evidence"]
+    assert contributions["Hosting/datacenter network context"]["points"] == 5
+    assert "Example Cloud Hosting" in contributions["Hosting/datacenter network context"]["evidence"]
+    assert contributions["Community abuse reputation"]["points"] > 0
+    assert "Confidence 80/100" in contributions["Community abuse reputation"]["evidence"]
+
+
+def test_unavailable_reputation_and_missing_flags_create_no_risk_contributions():
+    result = calculate_risk(
+        {"is_proxy": None},
+        {"status": "not_configured", "evidence_count": 10},
+    )
+    assert result["risk_score"] == 0
+    assert result["risk_contributions"] == []
+    assert result["risk_uncapped_points"] == 0
+
+
+def test_risk_contributions_preserve_weighted_points_before_score_cap():
+    result = calculate_risk({
+        "is_tor": True,
+        "is_proxy": True,
+        "is_residential_proxy": True,
+        "is_vpn": True,
+        "is_hosting": True,
+        "is_relay": True,
+    })
+    assert result["risk_uncapped_points"] == sum(
+        item["points"] for item in result["risk_contributions"]
+    )
+    assert result["risk_score"] == 100
+    assert result["risk_uncapped_points"] >= 100
