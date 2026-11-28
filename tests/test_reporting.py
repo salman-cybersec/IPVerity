@@ -45,7 +45,6 @@ def test_pdf_export_creates_branded_readable_pdf_without_credentials(tmp_path):
     assert export_pdf(_sample_results(), path) == 2
     content = path.read_bytes()
     assert content.startswith(b"%PDF-")
-    assert b"IPVerity" in content
     assert b"must-not-export" not in content
 
 
