@@ -289,3 +289,65 @@ def test_csv_exports_escape_spreadsheet_formulas_and_preserve_numeric_values(tmp
     exported = destination.read_text(encoding="utf-8-sig")
     assert "'=HYPERLINK" in exported
     assert "'+malicious formula" in exported
+
+
+
+def test_ip_lookup_report_exports_structured_risk_contributions_to_csv_and_pdf(tmp_path):
+    from ipverity.services.reporting import (
+        _safe_ip_lookup_report,
+        export_ip_lookup_csv,
+        export_ip_lookup_pdf,
+    )
+
+    result = _sample_ip_lookup()
+    result.update({
+        "risk_score": 62,
+        "risk_uncapped_points": 62,
+        "risk_level": "High",
+        "risk_contributions": [
+            {
+                "factor": "Tor exit activity",
+                "points": 30,
+                "evidence": "2 positive provider indicators",
+            },
+            {
+                "factor": "Community abuse reputation",
+                "points": 32,
+                "evidence": "Confidence 80/100 across 4 reports",
+            },
+        ],
+    })
+    safe = _safe_ip_lookup_report(result)
+    assert "Tor exit activity (+30)" in safe["risk_contributions"]
+    assert "Confidence 80/100" in safe["risk_contributions"]
+
+    csv_path = tmp_path / "risk-breakdown.csv"
+    assert export_ip_lookup_csv(result, csv_path) == 1
+    csv_content = csv_path.read_text(encoding="utf-8-sig")
+    assert "Risk factor contribution breakdown" in csv_content
+    assert "Tor exit activity (+30)" in csv_content
+    assert "Weighted risk points before cap" in csv_content
+
+    pdf_path = tmp_path / "risk-breakdown.pdf"
+    assert export_ip_lookup_pdf(result, pdf_path) == 1
+    pdf_content = pdf_path.read_bytes()
+    assert pdf_content.startswith(b"%PDF-")
+    assert b"Risk factor contribution breakdown" in pdf_content
+    assert b"Tor exit activity (+30)" in pdf_content
+
+
+def test_ip_lookup_report_ignores_malformed_risk_contribution_entries():
+    from ipverity.services.reporting import _safe_ip_lookup_report
+
+    result = {
+        "risk_contributions": [
+            None,
+            {"factor": "", "points": 20, "evidence": "invalid factor"},
+            {"factor": "Boolean score", "points": True, "evidence": "not numeric"},
+            {"factor": "Valid factor", "points": 5, "evidence": "confirmed indicator"},
+        ],
+    }
+    safe = _safe_ip_lookup_report(result)
+    assert "invalid factor" not in safe["risk_contributions"]
+    assert "Boolean score (not quantified)" in safe["risk_contributions"]
+    assert "Valid factor (+5)" in safe["risk_contributions"]
