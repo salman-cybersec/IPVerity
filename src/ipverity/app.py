@@ -1659,6 +1659,91 @@ class MainWindow(QMainWindow):
         layout.addWidget(summary)
         self.result_layout.addWidget(group)
 
+    def _add_risk_scorecard(self, result: dict[str, Any]) -> None:
+        """Show the calculated risk score, severity and evidence as a compact visual card."""
+        score = result.get("risk_score")
+        valid_score = isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
+        level = str(result.get("risk_level") or "Unclassified").strip()
+        normalized_level = level.casefold()
+        if normalized_level in {"critical", "high"}:
+            accent = "#dc2626"
+            severity_text = "Elevated risk"
+        elif normalized_level in {"medium", "moderate"}:
+            accent = "#d97706"
+            severity_text = "Review recommended"
+        elif normalized_level in {"low", "minimal"}:
+            accent = "#15803d"
+            severity_text = "Lower observed risk"
+        else:
+            accent = "#64748b"
+            severity_text = "Insufficient classification"
+
+        group = QGroupBox("IPVERITY RISK SCORECARD")
+        layout = QVBoxLayout(group)
+        header = QHBoxLayout()
+        score_label = QLabel(f"{score}/100" if valid_score else "Not scored")
+        score_label.setStyleSheet(
+            f"font-size: 27pt; font-weight: 800; color: {accent}; padding: 2px 8px;"
+        )
+        details = QVBoxLayout()
+        classification = QLabel(level.title())
+        classification.setStyleSheet(f"font-size: 15pt; font-weight: 700; color: {accent};")
+        severity = QLabel(severity_text)
+        severity.setStyleSheet("color: #64748b; font-weight: 600;")
+        details.addWidget(classification)
+        details.addWidget(severity)
+        header.addWidget(score_label)
+        header.addLayout(details)
+        header.addStretch(1)
+        layout.addLayout(header)
+
+        progress = QProgressBar()
+        progress.setRange(0, 100)
+        progress.setValue(score if valid_score else 0)
+        progress.setTextVisible(valid_score)
+        progress.setFormat("%p / 100")
+        progress.setFixedHeight(16)
+        progress.setStyleSheet(
+            "QProgressBar { border: 0; border-radius: 7px; background: #e8edf3; "
+            "color: #334155; text-align: center; font-size: 8pt; }"
+            f"QProgressBar::chunk {{ background: {accent}; border-radius: 7px; }}"
+        )
+        layout.addWidget(progress)
+
+        summary = QLabel(str(result.get("risk_summary") or "No assessment summary is available."))
+        summary.setWordWrap(True)
+        summary.setStyleSheet("font-size: 10pt; color: #26364a; padding: 5px 2px;")
+        layout.addWidget(summary)
+
+        reasons = result.get("risk_reasons")
+        if isinstance(reasons, list) and reasons:
+            findings_title = QLabel("ASSESSMENT FINDINGS")
+            findings_title.setStyleSheet("font-weight: 700; color: #334155; padding-top: 5px;")
+            layout.addWidget(findings_title)
+            for reason in reasons[:12]:
+                finding = QLabel(f"•  {str(reason)}")
+                finding.setWordWrap(True)
+                finding.setStyleSheet("color: #475569; padding: 2px 4px;")
+                layout.addWidget(finding)
+
+        limitations = result.get("risk_evidence_notes")
+        if isinstance(limitations, list) and limitations:
+            note = QLabel("Evidence limitations: " + " ".join(str(item) for item in limitations[:8]))
+            note.setWordWrap(True)
+            note.setStyleSheet(
+                "color: #7c5b16; background: #fff8e6; border: 1px solid #f2dfad; "
+                "border-radius: 6px; padding: 8px;"
+            )
+            layout.addWidget(note)
+
+        disclaimer = result.get("risk_disclaimer")
+        if disclaimer:
+            note = QLabel(str(disclaimer))
+            note.setWordWrap(True)
+            note.setStyleSheet("color: #64748b; font-size: 9pt; padding: 3px 2px;")
+            layout.addWidget(note)
+        self.result_layout.addWidget(group)
+
     def show_result(self, result: dict[str, Any]) -> None:
         result.update(calculate_risk(result, result.get("reputation")))
         self._last_lookup_result = dict(result)
@@ -1732,6 +1817,7 @@ class MainWindow(QMainWindow):
         reputation = result.get("reputation")
         if isinstance(reputation, dict):
             self._add_community_reputation_evidence(reputation)
+        self._add_risk_scorecard(result)
         self._add_result_section("IPVERITY FINAL RISK ASSESSMENT", {
             "IPVerity risk score (0 low – 100 high)": result.get("risk_score"),
             "Risk classification": result.get("risk_level"),
