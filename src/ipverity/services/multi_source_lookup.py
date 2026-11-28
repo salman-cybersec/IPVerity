@@ -133,8 +133,14 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
     if not isinstance(payload, dict) or payload.get("error"):
         message = payload.get("reason") or payload.get("error_message") if isinstance(payload, dict) else None
         raise IPLookupError(str(message or "ipapi.co returned an unsuccessful response."))
-    if payload.get("ip") and payload["ip"] != ip:
-        raise IPLookupError("ipapi.co returned data for a different IP address.")
+    returned_ip = payload.get("ip")
+    if returned_ip not in (None, ""):
+        try:
+            matches = ipaddress.ip_address(str(returned_ip)) == ipaddress.ip_address(ip)
+        except ValueError:
+            matches = False
+        if not matches:
+            raise IPLookupError("ipapi.co returned data for a different or invalid IP address.")
     return {
         "ip": payload.get("ip", ip),
         "country": payload.get("country_name"),
