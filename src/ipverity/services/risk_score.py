@@ -83,6 +83,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     reasons: list[str] = []
     notes: list[str] = []
     components: dict[str, int] = {}
+    contributions: list[dict[str, Any]] = []
     observations = _all_observed_flags(result)
     reputation_count = reputation.get("evidence_count")
     reputation_score = reputation.get("abuse_confidence_score")
@@ -114,6 +115,10 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
             # corroboration adds a small capped increment, not a full duplicate.
             points = min(weight + round(weight * 0.2 * (positives - 1)), round(weight * 1.4))
             components[label] = points
+            evidence_text = f"{positives} positive provider indicator(s)"
+            if negatives:
+                evidence_text += f"; {negatives} provider indicator(s) returned a conflicting negative"
+            contributions.append({"factor": label, "points": points, "evidence": evidence_text})
             reasons.append(f"{label} indicators were detected.")
         if positives and negatives:
             notes.append(f"Conflicting indicators were observed for {label.lower()}; confidence is reduced.")
@@ -121,6 +126,12 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     organization = " ".join(str(result.get(key) or "") for key in ("isp", "organization")).casefold()
     if not observations["is_hosting"] and any(term in organization for term in ("hosting", "cloud", "datacenter", "data center", "vps", "server")):
         components["Hosting/datacenter network context"] = 5
+        network_context = " ".join(str(result.get(key) or "") for key in ("isp", "organization")).strip()
+        contributions.append({
+            "factor": "Hosting/datacenter network context",
+            "points": 5,
+            "evidence": f"ISP / organization text: {network_context[:240]}",
+        })
         reasons.append("The network appears to be hosted in a datacenter environment.")
 
     if reputation.get("status") == "available":
@@ -133,6 +144,18 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
             points = round(abuse_score * 0.45 * recency)
             if points:
                 components["Community abuse reputation"] = points
+                last_reported = reputation.get("last_reported_at")
+                evidence_text = (
+                    f"Confidence {abuse_score}/100 across {count} report(s); "
+                    f"recency weighting {recency:.2f}"
+                )
+                if isinstance(last_reported, str) and last_reported:
+                    evidence_text += f"; most recent report: {last_reported[:40]}"
+                contributions.append({
+                    "factor": "Community abuse reputation",
+                    "points": points,
+                    "evidence": evidence_text,
+                })
                 reasons.append("Community abuse reports indicate a history of potentially harmful activity.")
             if recency < 1:
                 notes.append("Older reports have reduced influence on the score because reputation evidence loses relevance over time.")
@@ -176,6 +199,8 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     return {
         "risk_score": score,
         "risk_level": level,
+        "risk_contributions": contributions,
+        "risk_uncapped_points": sum(components.values()),
         "risk_reasons": reasons,
         "risk_evidence_notes": notes,
         "risk_summary": summary,
