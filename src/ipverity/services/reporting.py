@@ -454,6 +454,11 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
         "last_network_update", "rdap_status", "rdap_registry",
     })
     add_section("IP details", identity_fields, safe)
+    network_flags = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
+        "is_tor", "is_proxy", "is_vpn", "is_relay", "is_hosting",
+        "is_residential_proxy", "is_anycast",
+    })
+    add_section("Network flags", network_flags, safe)
     provider_fields = tuple((key, label) for key, label in IP_LOOKUP_REPORT_FIELDS if key in {
         "provider_count", "comparison_status", "provider_field_coverage_summary",
         "source", "provider_status", "source_differences",
