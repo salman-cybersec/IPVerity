@@ -266,3 +266,21 @@ def test_batch_cancellation_exposes_completed_results_and_count():
 
     with patch("ipverity.services.proxy_checker.httpx.AsyncClient", QuickClient):
         asyncio.run(run())
+
+
+def test_failure_results_include_actionable_guidance(monkeypatch):
+    class TimeoutClient(FakeClient):
+        async def get(self, url):
+            raise httpx.ReadTimeout("hidden timeout detail")
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", TimeoutClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["failure_category"] == "network_timeout"
+    assert "retry" in result["recommendation"].lower()
+    assert "hidden timeout detail" not in str(result)
+
+
+def test_success_result_has_no_failure_guidance(monkeypatch):
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", FakeClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["failure_category"] is None
+    assert result["recommendation"] is None
