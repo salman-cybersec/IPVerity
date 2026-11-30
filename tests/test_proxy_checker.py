@@ -206,3 +206,31 @@ def test_batch_progress_callback_exception_does_not_abort_checks():
         results = asyncio.run(check_proxy_batch(endpoints, progress_callback=broken_callback))
     assert len(results) == 2
     assert all(result["status"] == "working" for result in results)
+
+
+def test_batch_cancellation_interrupts_active_request_promptly():
+    import threading
+    import time
+    from unittest.mock import patch
+
+    endpoints = [parse_proxy("192.0.2.10:8080")]
+    event = threading.Event()
+
+    class VerySlowClient(FakeClient):
+        async def get(self, url):
+            await asyncio.sleep(10)
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    async def run():
+        task = asyncio.create_task(check_proxy_batch(
+            endpoints, concurrency=1, timeout=20, cancel_event=event
+        ))
+        await asyncio.sleep(0.1)
+        event.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    started = time.perf_counter()
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", VerySlowClient):
+        asyncio.run(run())
+    assert time.perf_counter() - started < 2
