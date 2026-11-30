@@ -284,3 +284,30 @@ def test_success_result_has_no_failure_guidance(monkeypatch):
     result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
     assert result["failure_category"] is None
     assert result["recommendation"] is None
+
+
+def test_batch_summary_reports_success_latency_failures_and_pending():
+    from ipverity.services.proxy_checker import summarize_proxy_results
+    results = [
+        {"status":"working", "protocol":"http", "latency_ms":20.0},
+        {"status":"working", "protocol":"socks5", "latency_ms":40.0},
+        {"status":"failed", "protocol":"http", "error_code":"timeout", "failure_category":"network_timeout"},
+        None,
+    ]
+    summary = summarize_proxy_results(results)
+    assert summary["total"] == 4 and summary["completed"] == 3 and summary["pending"] == 1
+    assert summary["working"] == 2 and summary["failed"] == 1
+    assert summary["success_rate_percent"] == 66.67
+    assert summary["average_latency_ms"] == 30.0
+    assert summary["fastest_latency_ms"] == 20.0 and summary["slowest_latency_ms"] == 40.0
+    assert summary["protocol_counts"] == {"http": 2, "socks5": 1}
+    assert summary["failure_counts"] == {"network_timeout": 1}
+
+
+def test_batch_summary_empty_and_no_success_latency():
+    from ipverity.services.proxy_checker import summarize_proxy_results
+    empty = summarize_proxy_results([])
+    assert empty["total"] == 0 and empty["success_rate_percent"] == 0.0
+    failed = summarize_proxy_results([{"status":"failed", "error_code":"timeout"}])
+    assert failed["average_latency_ms"] is None
+    assert failed["failure_counts"] == {"timeout": 1}
