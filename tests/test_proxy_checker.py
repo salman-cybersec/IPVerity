@@ -141,3 +141,11 @@ def test_batch_cancels_pending_work_when_event_is_set():
 
     with patch("ipverity.services.proxy_checker.httpx.AsyncClient", SlowClient):
         asyncio.run(run())
+
+
+def test_hostname_proxy_is_labelled_hostname_and_credentials_masked():
+    from ipverity.services.proxy_checker import _result_base
+    endpoint = parse_proxy("alice:secret@gw.example.net:1155")
+    result = _result_base(endpoint)
+    assert result["proxy_ip_version"] == "Hostname"
+    assert "secret" not in str(result)
