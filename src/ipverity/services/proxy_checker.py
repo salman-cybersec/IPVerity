@@ -43,7 +43,7 @@ def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
 async def check_proxy(
     endpoint: ProxyEndpoint,
     *,
-    timeout: float = 2.5,
+    timeout: float = 8.0,
 ) -> dict[str, Any]:
     """Check one proxy against the configured HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
@@ -54,7 +54,7 @@ async def check_proxy(
     try:
         async with httpx.AsyncClient(
             proxy=_proxy_url(endpoint),
-            timeout=httpx.Timeout(timeout, connect=min(timeout, 1.5), pool=1.0),
+            timeout=httpx.Timeout(timeout, connect=min(timeout, 4.5), pool=1.0),
             follow_redirects=False,
             headers={"User-Agent": "IPVerity/0.1.0"},
         ) as client:
@@ -99,7 +99,7 @@ async def check_proxy_batch(
     endpoints: list[ProxyEndpoint],
     *,
     concurrency: int = 100,
-    timeout: float = 2.5,
+    timeout: float = 8.0,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
