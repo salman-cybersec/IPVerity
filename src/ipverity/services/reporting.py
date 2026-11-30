@@ -175,6 +175,8 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
         Paragraph(f"Generated: {generated}", styles["Normal"]),
         Spacer(1, 5 * mm),
     ]
+    from ipverity.services.proxy_checker import summarize_proxy_results
+    batch = summarize_proxy_results(results)
     summary_data = [
         ["Total tested", "Working", "Failed", "Average risk score"],
         [str(summary["total"]), str(summary["working"]), str(summary["failed"]), str(summary["average_risk"])],
@@ -192,7 +194,30 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
         ("TOPPADDING", (0, 0), (-1, -1), 7),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
-    story.extend([summary_table, Spacer(1, 6 * mm), Paragraph("Detailed results", styles["Heading2"])])
+    batch_data = [
+        ["Batch success rate", "Completed", "Pending", "Average working latency (ms)", "Fastest (ms)", "Slowest (ms)"],
+        [f'{batch["success_rate_percent"]:.2f}%', str(batch["completed"]), str(batch["pending"]),
+         str(batch["average_latency_ms"] if batch["average_latency_ms"] is not None else "—"),
+         str(batch["fastest_latency_ms"] if batch["fastest_latency_ms"] is not None else "—"),
+         str(batch["slowest_latency_ms"] if batch["slowest_latency_ms"] is not None else "—")],
+    ]
+    batch_table = Table(batch_data, colWidths=[38 * mm, 25 * mm, 25 * mm, 48 * mm, 30 * mm, 30 * mm])
+    batch_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334e68")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#edf3fa")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#c5d1df")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#c5d1df")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    failure_summary = ", ".join(f"{key}: {value}" for key, value in sorted(batch["failure_counts"].items())) or "None"
+    story.extend([summary_table, Spacer(1, 3 * mm), batch_table,
+                  Spacer(1, 3 * mm), Paragraph(f"Failure categories: {escape(failure_summary)}", styles["Normal"]),
+                  Spacer(1, 6 * mm), Paragraph("Detailed results", styles["Heading2"])])
     columns = ["proxy", "protocol", "status", "exit_ip", "country", "isp", "latency_ms", "risk_score", "error_code"]
     labels = ["Proxy", "Protocol", "Status", "Exit IP", "Country", "ISP", "Latency", "Risk", "Error"]
     data = [[Paragraph(escape(label), styles["CellSmall"]) for label in labels]]
