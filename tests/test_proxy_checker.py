@@ -170,3 +170,24 @@ def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
     assert result["status"] == "failed"
     assert result["error_code"] == "non_global_exit_ip"
     assert result["exit_ip"] is None
+
+
+def test_proxy_connection_error_has_latency(monkeypatch):
+    class ConnectionFailureClient(FakeClient):
+        async def get(self, url):
+            raise httpx.ConnectError("private exception details")
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", ConnectionFailureClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["error_code"] == "connection_error"
+    assert isinstance(result["latency_ms"], (int, float))
+    assert result["latency_ms"] >= 0
+    assert "private exception details" not in str(result)
+
+
+def test_invalid_timeout_is_rejected_without_network(monkeypatch):
+    def fail_client(**kwargs):
+        raise AssertionError("network client must not be created")
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", fail_client)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080"), timeout=0))
+    assert result["error_code"] == "invalid_timeout"
+    assert result["latency_ms"] is None
