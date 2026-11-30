@@ -6,6 +6,7 @@ This module does not connect to or test a proxy.
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
@@ -28,10 +29,18 @@ class ProxyEndpoint:
 
 
 def _validate_host_port(host: str, port_text: str) -> tuple[str, int]:
+    candidate = host.strip().rstrip(".").lower()
     try:
-        normalized = str(ipaddress.ip_address(host.strip()))
-    except ValueError as exc:
-        raise ValueError("Proxy host must be a valid IPv4 or IPv6 address.") from exc
+        normalized = str(ipaddress.ip_address(candidate))
+    except ValueError:
+        # Proxy gateways commonly use DNS hostnames (e.g. rotating-proxy services).
+        labels = candidate.split(".")
+        if (not candidate or len(candidate) > 253 or
+            any(not label or len(label) > 63 or
+                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+                for label in labels)):
+            raise ValueError("Proxy host must be a valid IP address or DNS hostname.")
+        normalized = candidate
     if not port_text.isdigit():
         raise ValueError("Proxy port must be a number.")
     port = int(port_text)
@@ -74,7 +83,7 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
     if "@" in raw:
         auth, endpoint = raw.rsplit("@", 1)
         if ":" not in auth:
-            raise ValueError("Credential format must be USER:PASS@IP:PORT.")
+            raise ValueError("Credential format must be USER:PASS@HOST:PORT.")
         credentials = tuple(auth.split(":", 1))
     elif not raw.startswith("[") and raw.count(":") == 3:
         pieces = raw.split(":")
@@ -146,8 +155,14 @@ def filter_proxy_endpoints(
         selected = [item for item in selected if item.scheme.casefold() == normalized_protocol]
     normalized_version = ip_version.strip().casefold()
     if normalized_version in ("ipv4", "ipv6"):
-        expected_colons = normalized_version == "ipv6"
-        selected = [item for item in selected if (":" in item.host) == expected_colons]
+        def matches_family(item: ProxyEndpoint) -> bool:
+            try:
+                address = ipaddress.ip_address(item.host)
+            except ValueError:
+                # DNS names may resolve to either family; do not discard them.
+                return True
+            return address.version == (6 if normalized_version == "ipv6" else 4)
+        selected = [item for item in selected if matches_family(item)]
     elif normalized_version not in ("", "any", "any ip version"):
         raise ValueError("IP version filter must be Any, IPv4, or IPv6.")
     return selected
