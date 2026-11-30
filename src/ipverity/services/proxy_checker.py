@@ -17,7 +17,7 @@ import httpx
 from ipverity.services.proxy_parser import ProxyEndpoint
 
 DEFAULT_TEST_URL = "https://api.ipify.org?format=json"
-MAX_CONCURRENCY = 100
+MAX_CONCURRENCY = 250
 
 
 def _proxy_url(endpoint: ProxyEndpoint) -> str:
@@ -28,11 +28,11 @@ def _proxy_url(endpoint: ProxyEndpoint) -> str:
     return f"{endpoint.scheme}://{auth}{host}:{endpoint.port}"
 
 
-def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
+def _is_ipv4_host(host: str) -> bool:\n    try:\n        return ipaddress.ip_address(host).version == 4\n    except ValueError:\n        return False\n\n\ndef _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
     return {
         "proxy": endpoint.masked,
         "protocol": endpoint.scheme,
-        "proxy_ip_version": "IPv6" if ":" in endpoint.host else "IPv4",
+        "proxy_ip_version": (\n            "IPv6" if ":" in endpoint.host else\n            "IPv4" if _is_ipv4_host(endpoint.host) else "Hostname"\n        ),
         "status": "failed",
         "exit_ip": None,
         "latency_ms": None,
@@ -108,34 +108,4 @@ async def check_proxy_batch(
         raise ValueError(f"Concurrency must be between 1 and {MAX_CONCURRENCY}.")
     if len(endpoints) > 5000:
         raise ValueError("A proxy batch cannot exceed 5,000 entries.")
-    semaphore = asyncio.Semaphore(concurrency)
-
-    async def bounded(endpoint: ProxyEndpoint) -> dict[str, Any]:
-        async with semaphore:
-            return await check_proxy(endpoint, timeout=timeout)
-
-    tasks = [asyncio.create_task(bounded(endpoint)) for endpoint in endpoints]
-    results: dict[asyncio.Task, dict[str, Any]] = {}
-    pending = set(tasks)
-    completed = 0
-    try:
-        while pending:
-            if cancel_event is not None and cancel_event.is_set():
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
-                raise asyncio.CancelledError
-            done, pending = await asyncio.wait(
-                pending, timeout=0.1, return_when=asyncio.FIRST_COMPLETED
-            )
-            for task in done:
-                results[task] = task.result()
-                completed += 1
-                if progress_callback is not None:
-                    progress_callback(completed, len(tasks))
-        return [results[task] for task in tasks]
-    except asyncio.CancelledError:
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
+    # A fixed worker pool avoids creating thousands of asyncio tasks at once.\n    results: list[dict[str, Any] | None] = [None] * len(endpoints)\n    queue: asyncio.Queue[tuple[int, ProxyEndpoint] | None] = asyncio.Queue()\n    for index, endpoint in enumerate(endpoints):\n        queue.put_nowait((index, endpoint))\n    completed = 0\n\n    async def worker() -> None:\n        nonlocal completed\n        while True:\n            if cancel_event is not None and cancel_event.is_set():\n                return\n            item = await queue.get()\n            try:\n                if item is None:\n                    return\n                index, endpoint = item\n                results[index] = await check_proxy(endpoint, timeout=timeout)\n                completed += 1\n                if progress_callback is not None:\n                    progress_callback(completed, len(endpoints))\n            finally:\n                queue.task_done()\n\n    workers = [asyncio.create_task(worker()) for _ in range(min(concurrency, len(endpoints)))]\n    try:\n        await asyncio.gather(*workers)\n        if cancel_event is not None and cancel_event.is_set():\n            raise asyncio.CancelledError\n        return [item if item is not None else _result_base(endpoints[i])\n                for i, item in enumerate(results)]\n    except asyncio.CancelledError:\n        for task in workers:\n            task.cancel()\n        await asyncio.gather(*workers, return_exceptions=True)\n        raise\n
