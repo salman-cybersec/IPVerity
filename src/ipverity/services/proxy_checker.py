@@ -82,6 +82,8 @@ def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
         "exit_ip": None,
         "latency_ms": None,
         "error_code": None,
+        "failure_category": None,
+        "recommendation": None,
     }
 
 
@@ -94,7 +96,7 @@ async def check_proxy(
     result = _result_base(endpoint)
     if not 0.5 <= timeout <= 60:
         result["error_code"] = "invalid_timeout"
-        return result
+        return _add_failure_guidance(result)
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(
@@ -108,7 +110,7 @@ async def check_proxy(
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         if response.status_code == 407:
             result["error_code"] = "authentication_required"
-            return result
+            return _add_failure_guidance(result)
         response.raise_for_status()
         payload = response.json()
         raw_ip = payload.get("ip") if isinstance(payload, dict) else None
