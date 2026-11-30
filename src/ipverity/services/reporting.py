@@ -37,6 +37,8 @@ REPORT_FIELDS = (
     ("risk_score", "Risk score"),
     ("risk_level", "Risk level"),
     ("error_code", "Error"),
+    ("failure_category", "Failure category"),
+    ("recommendation", "Recommendation"),
     ("source", "Enrichment source"),
     ("checked_at", "Checked at"),
 )
