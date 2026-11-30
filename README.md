@@ -51,11 +51,11 @@ python -m compileall -q src tests
 python -m pytest -q
 ```
 
-The **Tests** GitHub Actions workflow is manually dispatched. It runs the test suite on Ubuntu with Python 3.11 and 3.12. Its Windows test jobs use the configured self-hosted Windows runner and are also part of manual dispatch. A workflow run must complete successfully before a test pass can be claimed.
+The **Tests** GitHub Actions workflow runs on GitHub-hosted Ubuntu with Python 3.11 and 3.12 on pushes to `main`, pull requests, and manual dispatch. A workflow run must complete successfully before a test pass can be claimed.
 
 ## Windows portable ZIP
 
-The **Windows Portable ZIP Build** workflow is manually dispatched and requires the configured self-hosted Windows x64 runner to be online.
+The **Windows Portable ZIP Build** workflow uses GitHub-hosted Windows and can be manually dispatched. It also runs when changes are pushed to `main`.
 
 It creates one artifact:
 
@@ -77,9 +77,8 @@ This project currently targets a **portable ZIP only**. The workflow does not cr
 
 ## Current verification gates
 
-1. Run the Ubuntu test matrix and investigate any failures.
-2. Run the Windows test matrix using the self-hosted runner.
-3. Build the latest portable ZIP on the self-hosted Windows x64 computer.
+1. Run the Ubuntu test matrix on GitHub-hosted runners and investigate any failures.
+2. Build the latest portable ZIP on GitHub-hosted Windows.
 4. Launch the packaged application on Windows and verify core UI, network lookup, local storage, secure credential handling, and PDF/CSV exports.
 5. Only then consider a public distribution/release process.
 
