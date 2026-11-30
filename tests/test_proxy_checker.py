@@ -312,10 +312,20 @@ def test_batch_summary_empty_and_no_success_latency():
     assert failed["average_latency_ms"] is None
     assert failed["failure_counts"] == {"timeout": 1}
 
-\n\ndef test_batch_summary_ignores_invalid_latency_values():
-    from ipverity.services.proxy_checker import summarize_proxy_results\n    results = [\n        {"status": "working", "latency_ms": 12.0},\n        {"status": "working", "latency_ms": float("nan")},\n        {"status": "working", "latency_ms": float("inf")},\n        {"status": "working", "latency_ms": -5},\n        {"status": "working", "latency_ms": True},\n        {"status": "working", "latency_ms": "bad"},\n    ]
+
+
+def test_batch_summary_ignores_invalid_latency_values():
+    from ipverity.services.proxy_checker import summarize_proxy_results
+    results = [
+        {"status": "working", "latency_ms": 12.0},
+        {"status": "working", "latency_ms": float("nan")},
+        {"status": "working", "latency_ms": float("inf")},
+        {"status": "working", "latency_ms": -5},
+        {"status": "working", "latency_ms": True},
+        {"status": "working", "latency_ms": "bad"},
+    ]
     summary = summarize_proxy_results(results)
     assert summary["average_latency_ms"] == 12.0
     assert summary["fastest_latency_ms"] == 12.0
     assert summary["slowest_latency_ms"] == 12.0
-    assert summary["p95_latency_ms"] == 12.0\n
+    assert summary["p95_latency_ms"] == 12.0
