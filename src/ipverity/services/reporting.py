@@ -1169,6 +1169,17 @@ def export_proxy_batch_summary_csv(results: list[dict[str, Any] | None], path: s
         ])
     rows.extend({"section": "failure", "metric": key, "value": value}
                 for key, value in sorted(summary["failure_counts"].items()))
+    protocol_failures: dict[str, dict[str, int]] = {}
+    for item in results:
+        if not isinstance(item, dict) or item.get("status") == "working":
+            continue
+        protocol = str(item.get("protocol") or "unknown")
+        category = str(item.get("failure_category") or item.get("error_code") or "unknown")
+        by_category = protocol_failures.setdefault(protocol, {})
+        by_category[category] = by_category.get(category, 0) + 1
+    for protocol, categories in sorted(protocol_failures.items()):
+        for category, count in sorted(categories.items()):
+            rows.append({"section": "protocol_failure", "metric": f"{protocol} failure: {category}", "value": count})
     with destination.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=("section", "metric", "value"))
         writer.writeheader()
