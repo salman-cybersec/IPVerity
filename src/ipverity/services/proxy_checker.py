@@ -219,3 +219,30 @@ async def check_proxy_batch(
         if monitor is not None:
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
+
+
+def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, Any]:
+    """Return a deterministic, export/UI-friendly summary for batch outcomes."""
+    completed = [item for item in results if isinstance(item, dict)]
+    working = [item for item in completed if item.get("status") == "working"]
+    failed = [item for item in completed if item.get("status") != "working"]
+    latencies = [item.get("latency_ms") for item in working
+                 if isinstance(item.get("latency_ms"), (int, float))]
+    protocol_counts: dict[str, int] = {}
+    failure_counts: dict[str, int] = {}
+    for item in completed:
+        protocol = str(item.get("protocol") or "unknown")
+        protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
+        if item.get("status") != "working":
+            category = str(item.get("failure_category") or item.get("error_code") or "unknown")
+            failure_counts[category] = failure_counts.get(category, 0) + 1
+    return {
+        "total": len(results), "completed": len(completed),
+        "pending": len(results) - len(completed), "working": len(working),
+        "failed": len(failed),
+        "success_rate_percent": round(len(working) * 100 / len(completed), 2) if completed else 0.0,
+        "average_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
+        "fastest_latency_ms": min(latencies) if latencies else None,
+        "slowest_latency_ms": max(latencies) if latencies else None,
+        "protocol_counts": protocol_counts, "failure_counts": failure_counts,
+    }
