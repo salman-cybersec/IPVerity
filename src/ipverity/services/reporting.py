@@ -215,9 +215,47 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     failure_summary = ", ".join(f"{key}: {value}" for key, value in sorted(batch["failure_counts"].items())) or "None"
+    protocol_metrics: dict[str, dict[str, Any]] = {}
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        protocol = str(item.get("protocol") or "unknown")
+        metric = protocol_metrics.setdefault(protocol, {"total": 0, "working": 0, "latencies": []})
+        metric["total"] += 1
+        if item.get("status") == "working":
+            metric["working"] += 1
+            latency = item.get("latency_ms")
+            if isinstance(latency, (int, float)) and not isinstance(latency, bool):
+                metric["latencies"].append(latency)
+    protocol_data = [["Protocol", "Total", "Working", "Failed", "Success rate", "Avg latency", "Median", "Fastest", "Slowest"]]
+    for protocol, metric in sorted(protocol_metrics.items()):
+        latencies = metric["latencies"]
+        success_rate = metric["working"] * 100 / metric["total"] if metric["total"] else 0
+        median = __import__("statistics").median(latencies) if latencies else None
+        protocol_data.append([
+            protocol, str(metric["total"]), str(metric["working"]),
+            str(metric["total"] - metric["working"]), f"{success_rate:.2f}%",
+            str(round(sum(latencies) / len(latencies), 2)) if latencies else "—",
+            str(median) if median is not None else "—",
+            str(min(latencies)) if latencies else "—",
+            str(max(latencies)) if latencies else "—",
+        ])
+    protocol_table = Table(protocol_data, repeatRows=1)
+    protocol_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334e68")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#edf3fa")]),
+        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#c5d1df")),
+        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
     story.extend([summary_table, Spacer(1, 3 * mm), batch_table,
                   Spacer(1, 3 * mm), Paragraph(f"Failure categories: {escape(failure_summary)}", styles["Normal"]),
-                  Spacer(1, 6 * mm), Paragraph("Detailed results", styles["Heading2"])])
+                  Spacer(1, 4 * mm), Paragraph("Per-protocol performance", styles["Heading2"]),
+                  protocol_table, Spacer(1, 6 * mm), Paragraph("Detailed results", styles["Heading2"])])
     columns = ["proxy", "protocol", "status", "exit_ip", "country", "isp", "latency_ms", "risk_score", "error_code"]
     labels = ["Proxy", "Protocol", "Status", "Exit IP", "Country", "ISP", "Latency", "Risk", "Error"]
     data = [[Paragraph(escape(label), styles["CellSmall"]) for label in labels]]
