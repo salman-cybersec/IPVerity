@@ -49,6 +49,9 @@ def test_csv_export_contains_only_allowlisted_fields(tmp_path):
     content = path.read_text(encoding="utf-8-sig")
     assert "8.8.8.8" in content
     assert "must-not-export" not in content
+    assert "protocol_failure" in content
+    assert "http failure: timeout" in content
+    assert "socks5 failure: connection_error" in content
     assert "raw_proxy_url" not in content
 
 
