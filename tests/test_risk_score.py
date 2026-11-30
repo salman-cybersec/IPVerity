@@ -235,3 +235,15 @@ def test_risk_contributions_preserve_weighted_points_before_score_cap():
     )
     assert result["risk_score"] == 100
     assert result["risk_uncapped_points"] >= 100
+
+def test_network_provider_name_context_is_weak_and_explained():
+    result = calculate_risk({"isp": "Example VPN Provider", "is_vpn": False})
+    assert result["risk_score"] == 3
+    assert any(item["factor"] == "Network provider-name risk context" for item in result["risk_contributions"])
+    assert any("false positives" in note for note in result["risk_evidence_notes"])
+
+
+def test_provider_name_context_is_capped_for_multiple_matches():
+    result = calculate_risk({"isp": "Bulletproof anonymous VPN proxy network"})
+    contribution = next(item for item in result["risk_contributions"] if item["factor"] == "Network provider-name risk context")
+    assert contribution["points"] <= 8
