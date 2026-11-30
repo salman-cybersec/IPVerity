@@ -149,3 +149,24 @@ def test_hostname_proxy_is_labelled_hostname_and_credentials_masked():
     result = _result_base(endpoint)
     assert result["proxy_ip_version"] == "Hostname"
     assert "secret" not in str(result)
+
+
+def test_proxy_request_is_https_no_redirects_and_uses_bounded_timeout(monkeypatch):
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", FakeClient)
+    asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080"), timeout=3.0))
+    kwargs = FakeClient.last_kwargs
+    assert kwargs["follow_redirects"] is False
+    assert kwargs["timeout"].connect == 3.0
+    assert kwargs["timeout"].pool == 1.0
+    assert kwargs["headers"]["User-Agent"].startswith("IPVerity/")
+
+
+def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
+    class PrivateExitClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "192.168.1.2"})
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", PrivateExitClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["status"] == "failed"
+    assert result["error_code"] == "non_global_exit_ip"
+    assert result["exit_ip"] is None
