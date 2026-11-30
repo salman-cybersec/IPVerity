@@ -522,4 +522,6 @@ def test_batch_analytics_csv_exports_summary_and_breakdowns_safely(tmp_path):
     assert "Average working latency (ms)" in content
     assert "http" in content and "socks5" in content
     assert "timeout" in content and "connection_error" in content
+    assert "http success rate (%)" in content and "socks5 success rate (%)" in content
+    assert "http average latency (ms)" in content and "socks5 average latency (ms)" in content
     assert "must-not-export" not in content
