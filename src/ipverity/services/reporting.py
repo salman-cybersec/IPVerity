@@ -1125,6 +1125,9 @@ def export_proxy_batch_summary_csv(results: list[dict[str, Any] | None], path: s
             {"section": "protocol_detail", "metric": f"{protocol} failed", "value": stats["failed"]},
             {"section": "protocol_detail", "metric": f"{protocol} success rate (%)", "value": round(stats["working"] * 100 / stats["total"], 2) if stats["total"] else 0},
             {"section": "protocol_detail", "metric": f"{protocol} average latency (ms)", "value": round(sum(stats["latencies"]) / len(stats["latencies"]), 2) if stats["latencies"] else None},
+            {"section": "protocol_detail", "metric": f"{protocol} fastest latency (ms)", "value": min(stats["latencies"]) if stats["latencies"] else None},
+            {"section": "protocol_detail", "metric": f"{protocol} slowest latency (ms)", "value": max(stats["latencies"]) if stats["latencies"] else None},
+            {"section": "protocol_detail", "metric": f"{protocol} median latency (ms)", "value": __import__("statistics").median(stats["latencies"]) if stats["latencies"] else None},
         ])
     rows.extend({"section": "failure", "metric": key, "value": value}
                 for key, value in sorted(summary["failure_counts"].items()))
