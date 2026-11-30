@@ -234,3 +234,35 @@ def test_batch_cancellation_interrupts_active_request_promptly():
     with patch("ipverity.services.proxy_checker.httpx.AsyncClient", VerySlowClient):
         asyncio.run(run())
     assert time.perf_counter() - started < 2
+
+
+def test_batch_cancellation_exposes_completed_results_and_count():
+    import threading
+    from unittest.mock import patch
+    from ipverity.services.proxy_checker import BatchCheckCancelled
+
+    endpoints = [parse_proxy(f"192.0.2.{i}:8080") for i in (10, 11, 12)]
+    event = threading.Event()
+
+    class QuickClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    def progress(done, total):
+        if done == 1:
+            event.set()
+
+    async def run():
+        with pytest.raises(BatchCheckCancelled) as caught:
+            await check_proxy_batch(endpoints, concurrency=1, cancel_event=event,
+                                   progress_callback=progress)
+        exc = caught.value
+        assert exc.completed_count == 1
+        assert exc.total == 3
+        assert len(exc.completed_results) == 3
+        assert exc.completed_results[0]["status"] == "working"
+        assert exc.completed_results[1] is None
+        assert exc.completed_results[2] is None
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", QuickClient):
+        asyncio.run(run())
