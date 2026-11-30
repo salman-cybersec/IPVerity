@@ -191,3 +191,18 @@ def test_invalid_timeout_is_rejected_without_network(monkeypatch):
     result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080"), timeout=0))
     assert result["error_code"] == "invalid_timeout"
     assert result["latency_ms"] is None
+
+
+
+def test_batch_progress_callback_exception_does_not_abort_checks():
+    endpoints = [parse_proxy("192.0.2.10:8080"), parse_proxy("192.0.2.11:8080")]
+    class InstantClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.8.8"})
+    from unittest.mock import patch
+    def broken_callback(done, total):
+        raise RuntimeError("callback failure")
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", InstantClient):
+        results = asyncio.run(check_proxy_batch(endpoints, progress_callback=broken_callback))
+    assert len(results) == 2
+    assert all(result["status"] == "working" for result in results)
