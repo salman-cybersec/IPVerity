@@ -20,6 +20,16 @@ DEFAULT_TEST_URL = "https://api.ipify.org?format=json"
 MAX_CONCURRENCY = 250
 
 
+class BatchCheckCancelled(asyncio.CancelledError):
+    """Cancellation carrying safely completed results and batch progress."""
+
+    def __init__(self, completed_results: list[dict[str, Any] | None], total: int):
+        super().__init__("Proxy batch cancelled.")
+        self.completed_results = completed_results
+        self.completed_count = sum(item is not None for item in completed_results)
+        self.total = total
+
+
 def _proxy_url(endpoint: ProxyEndpoint) -> str:
     auth = ""
     if endpoint.username is not None:
@@ -173,11 +183,13 @@ async def check_proxy_batch(
             raise asyncio.CancelledError
         return [item if item is not None else _result_base(endpoints[i])
                 for i, item in enumerate(results)]
-    except asyncio.CancelledError:
+    except asyncio.CancelledError as exc:
         for task in workers:
             task.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
-        raise
+        # Keep only results that actually completed; never mark pending checks
+        # as completed or working. Preserve input order for caller recovery.
+        raise BatchCheckCancelled(results.copy(), len(endpoints)) from exc
     finally:
         if monitor is not None:
             monitor.cancel()
