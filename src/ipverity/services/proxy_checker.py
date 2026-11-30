@@ -102,6 +102,10 @@ async def check_proxy(
     except Exception:
         # Do not expose exception text: proxy URLs may contain credentials.
         result["error_code"] = "unexpected_error"
+    finally:
+        # Record elapsed time for failures too, so reports can compare outcomes.
+        if result["latency_ms"] is None:
+            result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
     return result
 
 
