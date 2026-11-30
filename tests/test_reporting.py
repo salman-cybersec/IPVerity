@@ -470,3 +470,16 @@ def test_dashboard_investigation_export_ignores_case_notes_for_another_ip(tmp_pa
     content = path.read_text(encoding="utf-8-sig")
     assert "another IP" not in content
     assert "analyst_case_notes" not in content
+
+
+def test_proxy_report_exports_failure_guidance_allowlisted(tmp_path):
+    results = [{
+        "proxy": "http://192.0.2.1:8080", "protocol": "http", "status": "failed",
+        "error_code": "timeout", "failure_category": "network_timeout",
+        "recommendation": "Retry or increase timeout.", "secret": "do-not-export",
+    }]
+    destination = tmp_path / "guided.csv"
+    assert export_csv(results, destination) == 1
+    content = destination.read_text(encoding="utf-8-sig")
+    assert "network_timeout" in content and "Retry or increase timeout." in content
+    assert "do-not-export" not in content
