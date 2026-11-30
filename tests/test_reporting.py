@@ -503,6 +503,9 @@ def test_proxy_pdf_includes_batch_analytics_and_failure_breakdown(tmp_path):
     assert "Average working latency" in extracted
     assert "network_timeout: 1" in extracted
     assert "connectivity: 1" in extracted
+    assert "Per-protocol performance" in extracted
+    assert "http" in extracted and "socks5" in extracted
+    assert "Median" in extracted and "Fastest" in extracted and "Slowest" in extracted
 
 def test_batch_analytics_csv_exports_summary_and_breakdowns_safely(tmp_path):
     from ipverity.services.reporting import export_proxy_batch_summary_csv
