@@ -1104,8 +1104,28 @@ def export_proxy_batch_summary_csv(results: list[dict[str, Any] | None], path: s
     )
     rows.extend({"section": "summary", "metric": label, "value": summary[key]}
                 for key, label in metrics)
-    rows.extend({"section": "protocol", "metric": key, "value": value}
-                for key, value in sorted(summary["protocol_counts"].items()))
+    protocol_stats: dict[str, dict[str, Any]] = {}
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        protocol = str(item.get("protocol") or "unknown")
+        stats = protocol_stats.setdefault(protocol, {"total": 0, "working": 0, "failed": 0, "latencies": []})
+        stats["total"] += 1
+        if item.get("status") == "working":
+            stats["working"] += 1
+            latency = item.get("latency_ms")
+            if isinstance(latency, (int, float)) and not isinstance(latency, bool):
+                stats["latencies"].append(latency)
+        else:
+            stats["failed"] += 1
+    for protocol, stats in sorted(protocol_stats.items()):
+        rows.extend([
+            {"section": "protocol_detail", "metric": f"{protocol} total", "value": stats["total"]},
+            {"section": "protocol_detail", "metric": f"{protocol} working", "value": stats["working"]},
+            {"section": "protocol_detail", "metric": f"{protocol} failed", "value": stats["failed"]},
+            {"section": "protocol_detail", "metric": f"{protocol} success rate (%)", "value": round(stats["working"] * 100 / stats["total"], 2) if stats["total"] else 0},
+            {"section": "protocol_detail", "metric": f"{protocol} average latency (ms)", "value": round(sum(stats["latencies"]) / len(stats["latencies"]), 2) if stats["latencies"] else None},
+        ])
     rows.extend({"section": "failure", "metric": key, "value": value}
                 for key, value in sorted(summary["failure_counts"].items()))
     with destination.open("w", newline="", encoding="utf-8-sig") as handle:
