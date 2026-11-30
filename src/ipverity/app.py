@@ -3150,7 +3150,12 @@ class MainWindow(QMainWindow):
             "RDAP registry": result.get("rdap_registry"),
             "Abuse contact": result.get("abuse_contact"),
         })
-        self._add_result_section("UNIFIED INTELLIGENCE COVERAGE", {\n            "Sources available": result.get("provider_count"),\n            "Source status": result.get("provider_status"),\n            "Comparison summary": result.get("source_differences"),\n            "Evidence coverage": result.get("verification_coverage"),\n        })
+        self._add_result_section("UNIFIED INTELLIGENCE COVERAGE", {
+            "Sources available": result.get("provider_count"),
+            "Source status": result.get("provider_status"),
+            "Comparison summary": result.get("source_differences"),
+            "Evidence coverage": result.get("verification_coverage"),
+        })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
