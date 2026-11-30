@@ -245,6 +245,7 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         "success_rate_percent": round(len(working) * 100 / len(completed), 2) if completed else 0.0,
         "average_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
         "fastest_latency_ms": min(latencies) if latencies else None,
-        "slowest_latency_ms": max(latencies) if latencies else None,\n        "p95_latency_ms": sorted(latencies)[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else None,
+        "slowest_latency_ms": max(latencies) if latencies else None,
+        "p95_latency_ms": sorted(latencies)[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else None,
         "protocol_counts": protocol_counts, "failure_counts": failure_counts,
     }
