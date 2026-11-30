@@ -9,7 +9,8 @@ def _extract_pdf_text(path):
 
     document = QPdfDocument()
     assert document.load(str(path)) == QPdfDocument.Error.None_
-    return "\\n".join(
+    return "\
+".join(
         document.getAllText(page).text()
         for page in range(document.pageCount())
     )
@@ -534,11 +535,21 @@ def test_batch_analytics_csv_exports_summary_and_breakdowns_safely(tmp_path):
     assert "http fastest latency (ms)" in content and "socks5 slowest latency (ms)" in content
     assert "must-not-export" not in content
 
-\n\ndef test_batch_summary_csv_includes_p95_latency_overall_and_per_protocol(tmp_path):
-    from ipverity.services.reporting import export_proxy_batch_summary_csv\n\n    results = [\n        {"protocol": "http", "status": "working", "latency_ms": 10},\n        {"protocol": "http", "status": "working", "latency_ms": 20},\n        {"protocol": "http", "status": "working", "latency_ms": 30},\n        {"protocol": "socks5", "status": "working", "latency_ms": 40},\n        {"protocol": "socks5", "status": "failed", "latency_ms": 100},\n    ]
+
+
+def test_batch_summary_csv_includes_p95_latency_overall_and_per_protocol(tmp_path):
+    from ipverity.services.reporting import export_proxy_batch_summary_csv
+
+    results = [
+        {"protocol": "http", "status": "working", "latency_ms": 10},
+        {"protocol": "http", "status": "working", "latency_ms": 20},
+        {"protocol": "http", "status": "working", "latency_ms": 30},
+        {"protocol": "socks5", "status": "working", "latency_ms": 40},
+        {"protocol": "socks5", "status": "failed", "latency_ms": 100},
+    ]
     path = tmp_path / "p95.csv"
     export_proxy_batch_summary_csv(results, path)
     content = path.read_text(encoding="utf-8-sig")
     assert "95th percentile working latency (ms)" in content
     assert "http 95th percentile latency (ms)" in content
-    assert "socks5 95th percentile latency (ms)" in content\n
+    assert "socks5 95th percentile latency (ms)" in content
