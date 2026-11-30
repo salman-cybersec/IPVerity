@@ -63,7 +63,7 @@ It creates one artifact:
 
 The workflow validates the executable's embedded product metadata before creating the ZIP. Workflow artifacts are retained for **90 days**, subject to the repository's artifact-retention policy. Downloaded ZIP files saved on your own computer do not expire.
 
-This project currently targets a **portable ZIP only**. The workflow does not create an installer, publish a GitHub Release, or automatically build on every push. The packaged application still requires runtime verification on the target Windows computer before distribution.
+This project currently targets a **portable ZIP only**. The workflow does not create an installer or publish a GitHub Release. The packaged application still requires runtime verification on the target Windows computer before distribution.
 
 ## Privacy and safety
 
