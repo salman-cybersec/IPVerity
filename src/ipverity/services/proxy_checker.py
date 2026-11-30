@@ -19,6 +19,31 @@ from ipverity.services.proxy_parser import ProxyEndpoint
 DEFAULT_TEST_URL = "https://api.ipify.org?format=json"
 MAX_CONCURRENCY = 250
 
+_FAILURE_GUIDANCE = {
+    "timeout": ("network_timeout", "The proxy did not respond within the configured timeout; retry or increase timeout."),
+    "connection_error": ("connectivity", "Check proxy host, port, availability, and local network access."),
+    "proxy_connection_error": ("proxy_protocol", "Check proxy protocol compatibility and proxy server availability."),
+    "authentication_required": ("authentication", "Verify proxy credentials and authentication configuration."),
+    "invalid_exit_ip": ("response_validation", "The proxy response did not contain a valid IP address."),
+    "non_global_exit_ip": ("response_validation", "The proxy returned a non-public IP; review proxy routing."),
+    "request_or_response_error": ("request_error", "Check proxy compatibility and the external check endpoint."),
+    "unexpected_error": ("internal", "Review logs locally; sensitive exception details are intentionally hidden."),
+}
+
+def _add_failure_guidance(result: dict[str, Any]) -> dict[str, Any]:
+    code = result.get("error_code")
+    if code:
+        category, recommendation = _FAILURE_GUIDANCE.get(
+            code, ("http_error", "Review the proxy response and retry if the issue is transient."),
+        )
+        result["failure_category"] = category
+        result["recommendation"] = recommendation
+    else:
+        result["failure_category"] = None
+        result["recommendation"] = None
+    return result
+
+
 
 class BatchCheckCancelled(asyncio.CancelledError):
     """Cancellation carrying safely completed results and batch progress."""
