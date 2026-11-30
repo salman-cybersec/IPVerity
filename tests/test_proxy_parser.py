@@ -34,7 +34,7 @@ def test_parse_username_password_at_ip_port():
 @pytest.mark.parametrize(
     "raw",
     [
-        "", "example.com:8080", "192.0.2.1:0", "192.0.2.1:65536",
+        "", "bad host name:8080", "192.0.2.1:0", "192.0.2.1:65536",
         "socks6://192.0.2.1:1080", "http://192.0.2.1",
         "2001:4860:4860::8888:1080", "http://192.0.2.1:8080/path",
     ],
@@ -70,3 +70,17 @@ def test_precheck_filters_protocol_and_proxy_server_ip_family():
 def test_precheck_any_filters_preserve_all_entries():
     endpoints = [parse_proxy("192.0.2.10:8080"), parse_proxy("socks5://[2001:4860::1]:1080")]
     assert filter_proxy_endpoints(endpoints) == endpoints
+
+def test_parse_authenticated_dns_hostname_proxy():
+    endpoint = parse_proxy("user:password@gw.dataimpulse.com:1155")
+    assert endpoint.host == "gw.dataimpulse.com"
+    assert endpoint.port == 1155
+    assert endpoint.username == "user"
+    assert endpoint.password == "password"
+    assert endpoint.masked == "http://***:***@gw.dataimpulse.com:1155"
+
+
+def test_parse_dns_hostname_with_explicit_scheme_and_credentials():
+    endpoint = parse_proxy("http://user:pass@gateway.example.net:8080")
+    assert endpoint.scheme == "http"
+    assert endpoint.host == "gateway.example.net"
