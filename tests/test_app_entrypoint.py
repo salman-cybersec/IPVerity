@@ -157,7 +157,7 @@ def test_ip_lookup_renders_full_intelligence_and_abuse_report_evidence():
     assert '"PRIVACY & ANONYMIZATION DETECTION"' in source
     assert "self.abuse_reports_table = QTableWidget(0, 5)" not in source
     assert "reporter_id" not in source
-    assert "provider_status" not in source
+    assert '"Source status": result.get("provider_status")' in source
     assert '"Source differences"' in source
     assert "source_differences" in source
     assert "self.result_layout.takeAt(0)" in source
@@ -240,7 +240,8 @@ def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
     assert '"Partial data"' in renderer
     assert '"Not available"' in renderer
     assert "missing values are not treated as negative findings" in renderer
-    assert "self._add_provider_comparison(result)" in source
+    assert '"UNIFIED INTELLIGENCE COVERAGE"' in source
+    assert '"Sources available": result.get("provider_count")' in source
 
 
 def test_provider_comparison_does_not_expose_raw_provider_names_in_ui():
