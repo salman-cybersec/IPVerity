@@ -25,7 +25,7 @@ CloseApplications=yes
 RestartApplications=no
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checked
 
 [Files]
 Source: "..\dist\IPVerity\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
