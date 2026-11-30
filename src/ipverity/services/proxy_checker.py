@@ -154,7 +154,20 @@ async def check_proxy_batch(
     for _ in range(worker_count):
         queue.put_nowait(None)
     workers = [asyncio.create_task(worker()) for _ in range(worker_count)]
+    monitor: asyncio.Task[None] | None = None
+
+    async def watch_cancel_event() -> None:
+        # Threading events cannot be awaited directly; poll briefly so active
+        # requests are cancelled promptly when the UI signals cancellation.
+        while cancel_event is not None and not cancel_event.is_set():
+            await asyncio.sleep(0.05)
+        if cancel_event is not None and cancel_event.is_set():
+            for task in workers:
+                task.cancel()
+
     try:
+        if cancel_event is not None:
+            monitor = asyncio.create_task(watch_cancel_event())
         await asyncio.gather(*workers)
         if cancel_event is not None and cancel_event.is_set():
             raise asyncio.CancelledError
@@ -165,3 +178,7 @@ async def check_proxy_batch(
             task.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
         raise
+    finally:
+        if monitor is not None:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
