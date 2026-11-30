@@ -483,3 +483,23 @@ def test_proxy_report_exports_failure_guidance_allowlisted(tmp_path):
     content = destination.read_text(encoding="utf-8-sig")
     assert "network_timeout" in content and "Retry or increase timeout." in content
     assert "do-not-export" not in content
+
+def test_proxy_pdf_includes_batch_analytics_and_failure_breakdown(tmp_path):
+    from ipverity.services.reporting import export_pdf
+
+    results = [
+        {"proxy": "proxy-a", "protocol": "http", "status": "working", "latency_ms": 20},
+        {"proxy": "proxy-b", "protocol": "socks5", "status": "working", "latency_ms": 40},
+        {"proxy": "proxy-c", "protocol": "http", "status": "failed", "latency_ms": 50,
+         "error_code": "timeout", "failure_category": "network_timeout"},
+        {"proxy": "proxy-d", "protocol": "socks5", "status": "failed", "latency_ms": 60,
+         "error_code": "connection_error", "failure_category": "connectivity"},
+    ]
+    path = tmp_path / "batch-analytics.pdf"
+    assert export_pdf(results, path) == 4
+    extracted = _extract_pdf_text(path)
+    assert "Batch success rate" in extracted
+    assert "50.00%" in extracted
+    assert "Average working latency" in extracted
+    assert "network_timeout: 1" in extracted
+    assert "connectivity: 1" in extracted
