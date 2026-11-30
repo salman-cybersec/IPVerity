@@ -123,7 +123,32 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         if positives and negatives:
             notes.append(f"Conflicting indicators were observed for {label.lower()}; confidence is reduced.")
 
-    organization = " ".join(str(result.get(key) or "") for key in ("isp", "organization")).casefold()
+    organization_raw = " ".join(str(result.get(key) or "") for key in ("isp", "organization", "network_name")).strip()
+    organization = organization_raw.casefold()
+    # Network/provider naming can be a weak supporting signal only. It is not
+    # proof of fraud and is deliberately capped to avoid over-classifying hosts.
+    network_terms = {
+        "proxy network": ("proxy", "proxy service", "proxy network", "proxy provider"),
+        "vpn provider": ("vpn", "virtual private network"),
+        "anonymization service": ("anonymizer", "anonymous hosting", "privacy network"),
+        "bulletproof hosting": ("bulletproof",),
+    }
+    matched_context = [
+        label for label, terms in network_terms.items()
+        if any(term in organization for term in terms)
+    ]
+    if matched_context:
+        # The existing flag weights are used where flags are actually observed;
+        # provider-name hints add only a small contextual adjustment.
+        context_points = min(8, 3 * len(matched_context))
+        components["Network provider-name risk context"] = context_points
+        contributions.append({
+            "factor": "Network provider-name risk context",
+            "points": context_points,
+            "evidence": f"Provider/network naming matched: {', '.join(matched_context)} ({organization_raw[:200]})",
+        })
+        reasons.append("Network-provider naming suggests potentially privacy or proxy-related infrastructure; this is contextual evidence only.")
+        notes.append("Provider-name heuristics are weak contextual signals and can produce false positives.")
     if not observations["is_hosting"] and any(term in organization for term in ("hosting", "cloud", "datacenter", "data center", "vps", "server")):
         components["Hosting/datacenter network context"] = 5
         network_context = " ".join(str(result.get(key) or "") for key in ("isp", "organization")).strip()
