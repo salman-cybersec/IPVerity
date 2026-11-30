@@ -229,7 +229,7 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
     working = [item for item in completed if item.get("status") == "working"]
     failed = [item for item in completed if item.get("status") != "working"]
     latencies = [item.get("latency_ms") for item in working
-                 if isinstance(item.get("latency_ms"), (int, float))]
+                 if isinstance(item.get("latency_ms"), (int, float)) and not isinstance(item.get("latency_ms"), bool) and math.isfinite(item.get("latency_ms")) and item.get("latency_ms") >= 0]
     protocol_counts: dict[str, int] = {}
     failure_counts: dict[str, int] = {}
     for item in completed:
@@ -245,6 +245,6 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         "success_rate_percent": round(len(working) * 100 / len(completed), 2) if completed else 0.0,
         "average_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
         "fastest_latency_ms": min(latencies) if latencies else None,
-        "slowest_latency_ms": max(latencies) if latencies else None,\n        "p95_latency_ms": sorted(latencies)[max(0, __import__("math").ceil(len(latencies) * 0.95) - 1)] if latencies else None,
+        "slowest_latency_ms": max(latencies) if latencies else None,\n        "p95_latency_ms": sorted(latencies)[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else None,
         "protocol_counts": protocol_counts, "failure_counts": failure_counts,
     }
