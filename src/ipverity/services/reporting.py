@@ -1166,7 +1166,8 @@ def export_proxy_batch_summary_csv(results: list[dict[str, Any] | None], path: s
             {"section": "protocol_detail", "metric": f"{protocol} average latency (ms)", "value": round(sum(stats["latencies"]) / len(stats["latencies"]), 2) if stats["latencies"] else None},
             {"section": "protocol_detail", "metric": f"{protocol} fastest latency (ms)", "value": min(stats["latencies"]) if stats["latencies"] else None},
             {"section": "protocol_detail", "metric": f"{protocol} slowest latency (ms)", "value": max(stats["latencies"]) if stats["latencies"] else None},
-            {"section": "protocol_detail", "metric": f"{protocol} median latency (ms)", "value": __import__("statistics").median(stats["latencies"]) if stats["latencies"] else None},\n            {"section": "protocol_detail", "metric": f"{protocol} 95th percentile latency (ms)", "value": sorted(stats["latencies"])[max(0, __import__("math").ceil(len(stats["latencies"]) * 0.95) - 1)] if stats["latencies"] else None},
+            {"section": "protocol_detail", "metric": f"{protocol} median latency (ms)", "value": __import__("statistics").median(stats["latencies"]) if stats["latencies"] else None},
+            {"section": "protocol_detail", "metric": f"{protocol} 95th percentile latency (ms)", "value": sorted(stats["latencies"])[max(0, __import__("math").ceil(len(stats["latencies"]) * 0.95) - 1)] if stats["latencies"] else None},
         ])
     rows.extend({"section": "failure", "metric": key, "value": value}
                 for key, value in sorted(summary["failure_counts"].items()))
