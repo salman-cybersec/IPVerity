@@ -2282,9 +2282,9 @@ class MainWindow(QMainWindow):
 
         controls.addWidget(QLabel("Concurrency"))
         self.proxy_concurrency = QSpinBox()
-        self.proxy_concurrency.setRange(1, 100)
+        self.proxy_concurrency.setRange(1, 250)
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
-        self.proxy_concurrency.setToolTip("Up to 100 concurrent checks. The input batch supports up to 5,000 proxies.")
+        self.proxy_concurrency.setToolTip("Up to 250 concurrent checks. DNS-host proxies and credentialed formats are supported; maximum 5,000 entries.")
         controls.addWidget(self.proxy_concurrency)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
@@ -3150,7 +3150,7 @@ class MainWindow(QMainWindow):
             "RDAP registry": result.get("rdap_registry"),
             "Abuse contact": result.get("abuse_contact"),
         })
-        self._add_provider_comparison(result)
+        self._add_result_section("UNIFIED INTELLIGENCE COVERAGE", {\n            "Sources available": result.get("provider_count"),\n            "Source status": result.get("provider_status"),\n            "Comparison summary": result.get("source_differences"),\n            "Evidence coverage": result.get("verification_coverage"),\n        })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
