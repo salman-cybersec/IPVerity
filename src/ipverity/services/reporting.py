@@ -1085,3 +1085,31 @@ def export_proxy_quality_analytics_pdf(
 
     document.build(story, canvasmaker=UncompressedCanvas)
     return len(daily) + len(networks)
+
+def export_proxy_batch_summary_csv(results: list[dict[str, Any] | None], path: str | Path) -> int:
+    """Export a compact batch analytics report with summary and breakdown rows."""
+    from ipverity.services.proxy_checker import summarize_proxy_results
+
+    summary = summarize_proxy_results(results)
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, Any]] = []
+    metrics = (
+        ("total", "Total"), ("completed", "Completed"), ("pending", "Pending"),
+        ("working", "Working"), ("failed", "Failed"),
+        ("success_rate_percent", "Success rate (%)"),
+        ("average_latency_ms", "Average working latency (ms)"),
+        ("fastest_latency_ms", "Fastest working latency (ms)"),
+        ("slowest_latency_ms", "Slowest working latency (ms)"),
+    )
+    rows.extend({"section": "summary", "metric": label, "value": summary[key]}
+                for key, label in metrics)
+    rows.extend({"section": "protocol", "metric": key, "value": value}
+                for key, value in sorted(summary["protocol_counts"].items()))
+    rows.extend({"section": "failure", "metric": key, "value": value}
+                for key, value in sorted(summary["failure_counts"].items()))
+    with destination.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=("section", "metric", "value"))
+        writer.writeheader()
+        writer.writerows(_csv_safe_row(row) for row in rows)
+    return len(rows)
