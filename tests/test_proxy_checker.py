@@ -86,7 +86,7 @@ def test_timeout_is_classified(monkeypatch):
 
 def test_batch_rejects_excessive_concurrency():
     with pytest.raises(ValueError, match="Concurrency"):
-        asyncio.run(check_proxy_batch([], concurrency=101))
+        asyncio.run(check_proxy_batch([], concurrency=251))
 
 
 def test_batch_rejects_more_than_5000():
