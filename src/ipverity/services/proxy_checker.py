@@ -142,7 +142,11 @@ async def check_proxy_batch(
                 results[index] = await check_proxy(endpoint, timeout=timeout)
                 completed += 1
                 if progress_callback is not None:
-                    progress_callback(completed, len(endpoints))
+                    try:
+                        progress_callback(completed, len(endpoints))
+                    except Exception:
+                        # UI/reporting callbacks must not abort network checks.
+                        pass
             finally:
                 queue.task_done()
 
