@@ -503,3 +503,23 @@ def test_proxy_pdf_includes_batch_analytics_and_failure_breakdown(tmp_path):
     assert "Average working latency" in extracted
     assert "network_timeout: 1" in extracted
     assert "connectivity: 1" in extracted
+
+def test_batch_analytics_csv_exports_summary_and_breakdowns_safely(tmp_path):
+    from ipverity.services.reporting import export_proxy_batch_summary_csv
+
+    results = [
+        {"protocol": "http", "status": "working", "latency_ms": 30},
+        {"protocol": "socks5", "status": "working", "latency_ms": 50},
+        {"protocol": "http", "status": "failed", "failure_category": "timeout",
+         "raw_payload": "must-not-export"},
+        {"protocol": "socks5", "status": "failed", "failure_category": "connection_error"},
+    ]
+    destination = tmp_path / "batch-summary.csv"
+    assert export_proxy_batch_summary_csv(results, destination) >= 10
+    content = destination.read_text(encoding="utf-8-sig")
+    assert "Success rate (%)" in content
+    assert "50.0" in content
+    assert "Average working latency (ms)" in content
+    assert "http" in content and "socks5" in content
+    assert "timeout" in content and "connection_error" in content
+    assert "must-not-export" not in content
