@@ -31,7 +31,7 @@ from ipverity.services.reporting import (
 )
 from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
-from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch
+from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
@@ -606,6 +606,7 @@ class ProxyBatchWorker(QObject):
     failed = Signal(str)
     progress = Signal(int, int)
     results_batch_ready = Signal(list, int, int)
+    duplicate_count_ready = Signal(int)
     stage = Signal(str)
     cancelled = Signal()
     cancelled_with_results = Signal(list, list, object)
@@ -639,6 +640,7 @@ class ProxyBatchWorker(QObject):
 
     def run(self) -> None:
         parse_errors: list[tuple[int, str]] = []
+        duplicate_count = 0
         partial_results: list[dict[str, Any]] = []
 
         live_batch: list[dict[str, Any]] = []
@@ -686,8 +688,9 @@ class ProxyBatchWorker(QObject):
                     emit_cancelled()
                     return
                 self.stage.emit("Parsing proxy entries…")
-                endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
+                endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines))
                 parsed_count = len(endpoints)
+            self.duplicate_count_ready.emit(duplicate_count)
             self.stage.emit(f"Parsed {parsed_count:,} unique entries. Preparing checks…")
             if self.endpoints_override is None:
                 endpoints = filter_proxy_endpoints(
@@ -3541,6 +3544,7 @@ class MainWindow(QMainWindow):
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
+        worker.duplicate_count_ready.connect(self.update_proxy_duplicate_count)
         worker.stage.connect(self.update_proxy_stage)
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled_with_results.connect(self.show_proxy_cancelled_with_results)
@@ -3563,6 +3567,9 @@ class MainWindow(QMainWindow):
     def resume_proxy_check(self) -> None:
         """Retry only endpoints that were still pending when the last run stopped."""
         self.start_proxy_check(resume=True)
+
+    def update_proxy_duplicate_count(self, count: int) -> None:
+        self._proxy_duplicate_count = max(0, int(count))
 
     def update_proxy_stage(self, message: str) -> None:
         self.proxy_status.setText(message)
@@ -3804,9 +3811,15 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setFormat(f"Complete — {len(results)} proxies")
         self.proxy_export_button.setEnabled(bool(results))
         self.proxy_pdf_button.setEnabled(bool(results))
+        retried = sum(int(item.get("retry_count", 0) or 0) > 0 for item in results)
+        total_retries = sum(int(item.get("retry_count", 0) or 0) for item in results)
+        recovered = sum(item.get("status") == "working" and int(item.get("retry_count", 0) or 0) > 0 for item in results)
+        duplicates = int(getattr(self, "_proxy_duplicate_count", 0))
         self.proxy_status.setText(
             f"Completed: {len(results)} unique proxies | Working: {working} | "
-            f"Failed: {len(results) - working} | Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
+            f"Failed: {len(results) - working} | Duplicates skipped: {duplicates} | "
+            f"Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
+            f"Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
