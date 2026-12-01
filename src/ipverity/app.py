@@ -2403,8 +2403,18 @@ class MainWindow(QMainWindow):
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.proxy_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.proxy_table.horizontalHeader().setStretchLastSection(True)
+        self.proxy_table.setWordWrap(False)
+        self.proxy_table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.proxy_table.verticalHeader().setVisible(False)
+        self.proxy_table.verticalHeader().setDefaultSectionSize(28)
+        proxy_header = self.proxy_table.horizontalHeader()
+        # ResizeToContents scans cell contents and becomes increasingly costly
+        # as thousands of live proxy rows are added. Fixed initial widths keep
+        # layout work predictable while still allowing manual column resizing.
+        proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 105)):
+            self.proxy_table.setColumnWidth(column, width)
+        proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
         return tab
 
