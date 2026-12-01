@@ -2369,6 +2369,16 @@ class MainWindow(QMainWindow):
         self.proxy_connect_timeout.setValue(2.5)
         self.proxy_connect_timeout.setToolTip("Maximum time to establish the proxy connection. Lower values reject unreachable proxies faster; this cannot exceed the total timeout.")
         controls.addWidget(self.proxy_connect_timeout)
+        controls.addWidget(QLabel("Preset"))
+        self.proxy_speed_preset = QComboBox()
+        self.proxy_speed_preset.addItems(["Quick", "Balanced", "Thorough"])
+        self.proxy_speed_preset.setCurrentText("Balanced")
+        self.proxy_speed_preset.setToolTip(
+            "Quick: higher concurrency and shorter timeouts; may reject slow proxies. "
+            "Balanced: default settings. Thorough: lower concurrency and longer timeouts."
+        )
+        self.proxy_speed_preset.currentTextChanged.connect(self.apply_proxy_speed_preset)
+        controls.addWidget(self.proxy_speed_preset)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
@@ -3508,6 +3518,20 @@ class MainWindow(QMainWindow):
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled_with_results.connect(self.show_proxy_cancelled_with_results)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
+
+    def apply_proxy_speed_preset(self, preset: str) -> None:
+        """Apply transparent speed/reliability trade-offs for bulk proxy checks."""
+        settings = {
+            "Quick": {"concurrency": 200, "timeout": 2.5, "connect_timeout": 0.8},
+            "Balanced": {"concurrency": 100, "timeout": 4.0, "connect_timeout": 2.5},
+            "Thorough": {"concurrency": 75, "timeout": 8.0, "connect_timeout": 4.0},
+        }
+        selected = settings.get(preset)
+        if selected is None:
+            return
+        self.proxy_concurrency.setValue(selected["concurrency"])
+        self.proxy_timeout.setValue(selected["timeout"])
+        self.proxy_connect_timeout.setValue(selected["connect_timeout"])
 
     def resume_proxy_check(self) -> None:
         """Retry only endpoints that were still pending when the last run stopped."""
