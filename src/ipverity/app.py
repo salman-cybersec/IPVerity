@@ -607,13 +607,14 @@ class ProxyBatchWorker(QObject):
     result_ready = Signal(dict, int, int)
     stage = Signal(str)
     cancelled = Signal()
-    cancelled_with_results = Signal(list, list)
+    cancelled_with_results = Signal(list, list, object)
 
     def __init__(
         self, raw_text: str, concurrency: int,
         protocol_filter: str = "Any protocol",
         ip_version_filter: str = "Any IP version",
         format_filter: str = "Any format",
+        endpoints_override: list[Any] | None = None,
     ) -> None:
         super().__init__()
         self.raw_text = raw_text
@@ -621,6 +622,7 @@ class ProxyBatchWorker(QObject):
         self.protocol_filter = protocol_filter
         self.ip_version_filter = ip_version_filter
         self.format_filter = format_filter
+        self.endpoints_override = endpoints_override
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -630,28 +632,36 @@ class ProxyBatchWorker(QObject):
         parse_errors: list[tuple[int, str]] = []
         partial_results: list[dict[str, Any]] = []
 
-        def emit_cancelled(results: list[dict[str, Any]] | None = None) -> None:
+        def emit_cancelled(
+            results: list[dict[str, Any]] | None = None,
+            pending: list[Any] | None = None,
+        ) -> None:
             recovered = [dict(item) for item in (results if results is not None else partial_results)]
-            self.cancelled_with_results.emit(recovered, list(parse_errors))
+            self.cancelled_with_results.emit(recovered, list(parse_errors), list(pending or []))
             self.cancelled.emit()
 
         try:
             raw_lines = self.raw_text.splitlines()
-            if self.format_filter == "URI":
-                raw_lines = [line for line in raw_lines if "://" in line]
-            elif self.format_filter == "user:pass@host:port":
-                raw_lines = [line for line in raw_lines if "@" in line]
-            elif self.format_filter == "host:port:user:pass":
-                raw_lines = [
-                    line for line in raw_lines
-                    if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
-                ]
-            if self.cancel_event.is_set():
-                emit_cancelled()
-                return
-            self.stage.emit("Parsing proxy entries…")
-            endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
-            parsed_count = len(endpoints)
+            if self.endpoints_override is not None:
+                endpoints = list(self.endpoints_override)
+                parse_errors = []
+                parsed_count = len(endpoints)
+            else:
+                if self.format_filter == "URI":
+                    raw_lines = [line for line in raw_lines if "://" in line]
+                elif self.format_filter == "user:pass@host:port":
+                    raw_lines = [line for line in raw_lines if "@" in line]
+                elif self.format_filter == "host:port:user:pass":
+                    raw_lines = [
+                        line for line in raw_lines
+                        if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
+                    ]
+                if self.cancel_event.is_set():
+                    emit_cancelled()
+                    return
+                self.stage.emit("Parsing proxy entries…")
+                endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
+                parsed_count = len(endpoints)
             self.stage.emit(f"Parsed {parsed_count:,} unique entries. Preparing checks…")
             endpoints = filter_proxy_endpoints(
                 endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
@@ -660,7 +670,7 @@ class ProxyBatchWorker(QObject):
                 self.finished.emit([], parse_errors)
                 return
             if self.cancel_event.is_set():
-                emit_cancelled()
+                emit_cancelled(pending=endpoints)
                 return
             self.stage.emit(f"Checking {len(endpoints):,} proxies with concurrency {self.concurrency}…")
             results = asyncio.run(check_proxy_batch(
@@ -688,7 +698,11 @@ class ProxyBatchWorker(QObject):
             self.finished.emit(enriched, parse_errors)
         except BatchCheckCancelled as exc:
             partial_results = [dict(item) for item in exc.completed_results if item is not None]
-            emit_cancelled(partial_results)
+            pending_endpoints = [
+                endpoints[index] for index, item in enumerate(exc.completed_results)
+                if item is None
+            ]
+            emit_cancelled(partial_results, pending_endpoints)
         except asyncio.CancelledError:
             emit_cancelled()
         except Exception as exc:
@@ -2309,6 +2323,10 @@ class MainWindow(QMainWindow):
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
         controls.addWidget(self.proxy_start_button)
+        self.proxy_resume_button = QPushButton("Resume pending")
+        self.proxy_resume_button.setEnabled(False)
+        self.proxy_resume_button.clicked.connect(self.resume_proxy_check)
+        controls.addWidget(self.proxy_resume_button)
         self.proxy_cancel_button = QPushButton("Cancel")
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_cancel_button.clicked.connect(self.cancel_proxy_check)
@@ -3374,20 +3392,34 @@ class MainWindow(QMainWindow):
             "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
         )
 
-    def start_proxy_check(self) -> None:
+    def start_proxy_check(self, resume: bool = False) -> None:
+        resume_endpoints = list(getattr(self, "_proxy_pending_endpoints", [])) if resume else None
         raw = self.proxy_input.toPlainText()
-        if not raw.strip():
+        if resume and not resume_endpoints:
+            self.proxy_status.setText("There are no pending proxies to resume.")
+            self.proxy_resume_button.setEnabled(False)
+            return
+        if not resume and not raw.strip():
             self.proxy_status.setText("Paste at least one proxy entry first.")
             return
-        self._proxy_results = []
-        self.proxy_table.setRowCount(0)
+        if resume:
+            self._proxy_resume_base_results = [dict(item) for item in self._proxy_results]
+            self._proxy_pending_endpoints = []
+        else:
+            self._proxy_results = []
+            self._proxy_resume_base_results = []
+            self.proxy_table.setRowCount(0)
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
         self.proxy_export_button.setEnabled(False)
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_progress.setValue(0)
         self.proxy_progress.setFormat("Starting…")
-        self.proxy_status.setText("Parsing entries and testing authorized proxies…")
+        self.proxy_resume_button.setEnabled(False)
+        self.proxy_status.setText(
+            f"Resuming {len(resume_endpoints):,} pending proxies…" if resume
+            else "Parsing entries and testing authorized proxies…"
+        )
         # Respect the operator-selected concurrency instead of silently forcing 100.
         concurrency = self.proxy_concurrency.value()
         worker = ProxyBatchWorker(
@@ -3395,6 +3427,7 @@ class MainWindow(QMainWindow):
             protocol_filter=self.proxy_run_protocol_filter.currentText(),
             ip_version_filter=self.proxy_run_ip_version_filter.currentText(),
             format_filter=self.proxy_run_format_filter.currentText(),
+            endpoints_override=resume_endpoints,
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.result_ready.connect(self.show_proxy_live_result)
@@ -3402,6 +3435,10 @@ class MainWindow(QMainWindow):
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled_with_results.connect(self.show_proxy_cancelled_with_results)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
+
+    def resume_proxy_check(self) -> None:
+        """Retry only endpoints that were still pending when the last run stopped."""
+        self.start_proxy_check(resume=True)
 
     def update_proxy_stage(self, message: str) -> None:
         self.proxy_status.setText(message)
@@ -3423,7 +3460,11 @@ class MainWindow(QMainWindow):
         self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]],
     ) -> None:
         """Render connectivity outcomes while exit-IP enrichment continues."""
-        self._proxy_results = results
+        if getattr(self, "_proxy_resume_base_results", None):
+            self._proxy_results = [*self._proxy_resume_base_results, *results]
+            self._proxy_resume_base_results = []
+        else:
+            self._proxy_results = results
         working = sum(item.get("status") == "working" for item in results)
         self.apply_proxy_filters()
         self.proxy_export_button.setEnabled(bool(results))
@@ -3458,9 +3499,15 @@ class MainWindow(QMainWindow):
 
     def show_proxy_cancelled_with_results(
         self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]],
+        pending_endpoints: list[Any] | None = None,
     ) -> None:
         """Persist and expose completed bulk checks when the operator cancels a batch."""
         self._proxy_results = [dict(item) for item in results]
+        self._proxy_pending_endpoints = list(pending_endpoints or [])
+        if getattr(self, "_proxy_resume_base_results", None):
+            self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
+            self._proxy_resume_base_results = []
+        self.proxy_resume_button.setEnabled(bool(self._proxy_pending_endpoints))
         self.apply_proxy_filters()
         saved_count = 0
         if self._proxy_results:
@@ -3491,6 +3538,11 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Invalid proxy entries", details)
 
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
+        if getattr(self, "_proxy_resume_base_results", None):
+            results = [*self._proxy_resume_base_results, *results]
+            self._proxy_resume_base_results = []
+        self._proxy_pending_endpoints = []
+        self.proxy_resume_button.setEnabled(False)
         self._proxy_results = results
         if hasattr(self, "proxy_run_country_filter"):
             selected_country = self.proxy_run_country_filter.currentText().strip()
