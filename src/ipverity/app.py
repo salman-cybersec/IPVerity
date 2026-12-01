@@ -3966,22 +3966,29 @@ class MainWindow(QMainWindow):
                 continue
             filtered.append(result)
 
+        def numeric_value(item: dict[str, Any], key: str, default: float) -> float:
+            try:
+                value = float(item.get(key))
+                return value if value >= 0 and value < float("inf") else default
+            except (TypeError, ValueError):
+                return default
+
         sort_mode = self.proxy_sort_filter.currentData() if hasattr(self, "proxy_sort_filter") else "quality"
         if sort_mode == "quality":
             filtered.sort(key=lambda item: (
                 item.get("status") != "working",
-                -int(item.get("quality_score", 0) or 0),
-                float(item.get("latency_ms") or float("inf")),
+                -numeric_value(item, "quality_score", 0),
+                numeric_value(item, "latency_ms", float("inf")),
             ))
         elif sort_mode == "latency":
             filtered.sort(key=lambda item: (
                 item.get("status") != "working",
-                float(item.get("latency_ms") or float("inf")),
+                numeric_value(item, "latency_ms", float("inf")),
             ))
         elif sort_mode == "risk":
             filtered.sort(key=lambda item: (
                 item.get("status") != "working",
-                int(item.get("risk_score", 101) if item.get("risk_score") is not None else 101),
+                numeric_value(item, "risk_score", 101),
             ))
         self._proxy_filtered_results = filtered
 
