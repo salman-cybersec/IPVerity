@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -3457,6 +3458,8 @@ class MainWindow(QMainWindow):
             f"Resuming {len(resume_endpoints):,} pending proxies…" if resume
             else "Parsing entries and testing authorized proxies…"
         )
+        # Start the elapsed-time clock for live throughput and ETA reporting.
+        self._proxy_run_started_at = time.perf_counter()
         # Respect the operator-selected concurrency instead of silently forcing 100.
         concurrency = self.proxy_concurrency.value()
         worker = ProxyBatchWorker(
@@ -3565,9 +3568,27 @@ class MainWindow(QMainWindow):
 
     def update_proxy_progress(self, completed: int, total: int) -> None:
         percent = round((completed / total) * 100) if total else 100
+        started_at = getattr(self, "_proxy_run_started_at", None)
+        elapsed = max(0.0, time.perf_counter() - started_at) if started_at is not None else 0.0
+        rate = completed / elapsed if completed > 0 and elapsed > 0 else 0.0
+        if rate > 0 and completed < total:
+            remaining_seconds = max(0, round((total - completed) / rate))
+            if remaining_seconds >= 3600:
+                eta = f"{remaining_seconds // 3600}h {(remaining_seconds % 3600) // 60}m"
+            elif remaining_seconds >= 60:
+                eta = f"{remaining_seconds // 60}m {remaining_seconds % 60}s"
+            else:
+                eta = f"{remaining_seconds}s"
+            detail = f"{rate:.1f} proxies/s · ETA {eta}"
+        elif rate > 0:
+            detail = f"{rate:.1f} proxies/s · complete"
+        else:
+            detail = "Calculating speed…"
         self.proxy_progress.setValue(percent)
-        self.proxy_progress.setFormat(f"{completed} / {total} checked ({percent}%)")
-        self.proxy_status.setText(f"Checking authorized proxies… {completed} of {total} complete")
+        self.proxy_progress.setFormat(f"{completed:,} / {total:,} checked ({percent}%) · {detail}")
+        self.proxy_status.setText(
+            f"Checking authorized proxies… {completed:,} of {total:,} complete · {detail}"
+        )
 
     def show_proxy_connectivity_results(
         self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]],
