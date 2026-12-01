@@ -37,6 +37,7 @@ REPORT_FIELDS = (
     ("retry_count", "Retry attempts"),
     ("quality_score", "Quality score"),
     ("quality_label", "Quality rating"),
+    ("quality_rank", "Quality rank"),
     ("risk_score", "Risk score"),
     ("risk_level", "Risk level"),
     ("error_code", "Error"),
