@@ -2421,8 +2421,6 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.proxy_cancel_button)
         self.proxy_export_button = QPushButton("Export CSV")
         self.proxy_export_button.setEnabled(False)
-        self.proxy_working_export_button.setEnabled(False)
-        self.proxy_working_export_button.setEnabled(False)
         self.proxy_export_button.clicked.connect(self.export_proxy_csv)
         controls.addWidget(self.proxy_export_button)
         self.proxy_working_export_button = QPushButton("Export Working CSV")
