@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinea
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
-    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -615,6 +615,7 @@ class ProxyBatchWorker(QObject):
         ip_version_filter: str = "Any IP version",
         format_filter: str = "Any format",
         endpoints_override: list[Any] | None = None,
+        timeout: float = 4.0,
     ) -> None:
         super().__init__()
         self.raw_text = raw_text
@@ -623,6 +624,7 @@ class ProxyBatchWorker(QObject):
         self.ip_version_filter = ip_version_filter
         self.format_filter = format_filter
         self.endpoints_override = endpoints_override
+        self.timeout = timeout
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -677,7 +679,7 @@ class ProxyBatchWorker(QObject):
             results = asyncio.run(check_proxy_batch(
                 endpoints,
                 concurrency=self.concurrency,
-                timeout=4.0,
+                timeout=self.timeout,
                 cancel_event=self.cancel_event,
                 progress_callback=lambda done, total: self.progress.emit(done, total),
                 result_callback=lambda result, done, total: self.result_ready.emit(dict(result), done, total),
@@ -2325,8 +2327,16 @@ class MainWindow(QMainWindow):
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 250)
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
-        self.proxy_concurrency.setToolTip("Up to 250 concurrent checks. Fast 4-second check timeout; DNS-host proxies and credentialed formats are supported. Maximum 5,000 entries.")
+        self.proxy_concurrency.setToolTip("Concurrent proxy checks (maximum 250).")
         controls.addWidget(self.proxy_concurrency)
+        controls.addWidget(QLabel("Timeout (s)"))
+        self.proxy_timeout = QDoubleSpinBox()
+        self.proxy_timeout.setRange(0.5, 30.0)
+        self.proxy_timeout.setDecimals(1)
+        self.proxy_timeout.setSingleStep(0.5)
+        self.proxy_timeout.setValue(4.0)
+        self.proxy_timeout.setToolTip("Per-proxy request timeout. Lower values finish faster but may classify slow proxies as timed out.")
+        controls.addWidget(self.proxy_timeout)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
@@ -3455,6 +3465,7 @@ class MainWindow(QMainWindow):
             ip_version_filter=self.proxy_run_ip_version_filter.currentText(),
             format_filter=self.proxy_run_format_filter.currentText(),
             endpoints_override=resume_endpoints,
+            timeout=self.proxy_timeout.value(),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.result_ready.connect(self.show_proxy_live_result)
