@@ -172,6 +172,7 @@ async def check_proxy_batch(
     concurrency: int = 100,
     timeout: float = 4.0,
     connect_timeout: float | None = None,
+    retry_attempts: int = 0,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     result_callback: Callable[[dict[str, Any], int, int], None] | None = None,
@@ -181,6 +182,8 @@ async def check_proxy_batch(
         raise ValueError(f"Concurrency must be between 1 and {MAX_CONCURRENCY}.")
     if len(endpoints) > 5000:
         raise ValueError("A proxy batch cannot exceed 5,000 entries.")
+    if not 0 <= retry_attempts <= 2:
+        raise ValueError("Retry attempts must be between 0 and 2.")
     # A fixed worker pool claims input indexes lazily. This avoids allocating and
     # filling a second queue with up to 5,000 endpoint objects while keeping
     # task count strictly bounded by the configured concurrency.
@@ -211,9 +214,24 @@ async def check_proxy_batch(
             # slot empty so the caller can safely offer it for resume.
             if cancel_event is not None and cancel_event.is_set():
                 return
-            results[index] = await check_proxy(
-                endpoints[index], timeout=timeout, connect_timeout=connect_timeout
-            )
+            attempt = 0
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    return
+                checked = await check_proxy(
+                    endpoints[index], timeout=timeout, connect_timeout=connect_timeout
+                )
+                retryable = checked.get("error_code") in {
+                    "timeout", "connection_error", "proxy_connection_error",
+                }
+                if not retryable or attempt >= retry_attempts:
+                    checked["retry_count"] = attempt
+                    results[index] = checked
+                    break
+                attempt += 1
+                # Small bounded backoff avoids hammering a temporarily unavailable
+                # proxy while keeping cancellation responsive.
+                await asyncio.sleep(0.2 * attempt)
             completed += 1
             if result_callback is not None:
                 try:
