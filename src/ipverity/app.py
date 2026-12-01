@@ -29,7 +29,7 @@ from ipverity.services.reporting import (
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
 )
-from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch
+from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
@@ -2481,10 +2481,10 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 10)
+        self.proxy_table = QTableWidget(0, 11)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
-            "ISP / Organization", "Latency (ms)", "Risk", "Quality", "Error",
+            "ISP / Organization", "Latency (ms)", "Risk", "Quality", "Rank", "Error",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -3629,7 +3629,7 @@ class MainWindow(QMainWindow):
             result.get("isp") or result.get("organization"),
             result.get("latency_ms"), result.get("risk_score"),
                     f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
-                    result.get("error_code"),
+                    result.get("quality_rank", "—"), result.get("error_code"),
         ]
         for column, value in enumerate(values):
             table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
@@ -3791,7 +3791,8 @@ class MainWindow(QMainWindow):
             self._proxy_resume_base_results = []
         self._proxy_pending_endpoints = []
         self.proxy_resume_button.setEnabled(False)
-        self._proxy_results = results
+        self._proxy_results = rank_proxy_results(results)
+        results = self._proxy_results
         if hasattr(self, "proxy_run_country_filter"):
             selected_country = self.proxy_run_country_filter.currentText().strip()
             if selected_country and selected_country != "Any country":
@@ -3929,7 +3930,7 @@ class MainWindow(QMainWindow):
                     result.get("isp") or result.get("organization"),
                     result.get("latency_ms"), result.get("risk_score"),
             f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
-            result.get("error_code"),
+            result.get("quality_rank", "—"), result.get("error_code"),
                 ]
                 for column, value in enumerate(values):
                     table.setItem(
