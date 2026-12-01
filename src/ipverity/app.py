@@ -3492,10 +3492,11 @@ class MainWindow(QMainWindow):
         if not self._proxy_result_matches_current_filters(result):
             return
         table = self.proxy_table
-        was_sorting = table.isSortingEnabled()
-        table.setSortingEnabled(False)
+        # This table is not sorted during live ingestion. Growing the row
+        # count appends at the end without the extra insertRows operation or
+        # repeated sorting-state changes for every completed proxy.
         row = table.rowCount()
-        table.insertRow(row)
+        table.setRowCount(row + 1)
         values = [
             result.get("proxy"), result.get("protocol"), result.get("status"),
             result.get("exit_ip"), result.get("country"),
@@ -3504,7 +3505,6 @@ class MainWindow(QMainWindow):
         ]
         for column, value in enumerate(values):
             table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
-        table.setSortingEnabled(was_sorting)
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
     def show_proxy_live_result(self, result: dict[str, Any], completed: int, total: int) -> None:
