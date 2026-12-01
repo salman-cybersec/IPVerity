@@ -2476,6 +2476,28 @@ class MainWindow(QMainWindow):
         self.proxy_risk_filter.setValue(100)
         self.proxy_risk_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
         filter_row.addWidget(self.proxy_risk_filter)
+        filter_row.addWidget(QLabel("Min quality"))
+        self.proxy_min_quality_filter = QSpinBox()
+        self.proxy_min_quality_filter.setRange(0, 100)
+        self.proxy_min_quality_filter.setValue(0)
+        self.proxy_min_quality_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_min_quality_filter)
+        filter_row.addWidget(QLabel("Max latency"))
+        self.proxy_max_latency_filter = QSpinBox()
+        self.proxy_max_latency_filter.setRange(0, 60000)
+        self.proxy_max_latency_filter.setSpecialValueText("Any")
+        self.proxy_max_latency_filter.setValue(0)
+        self.proxy_max_latency_filter.setSuffix(" ms")
+        self.proxy_max_latency_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_max_latency_filter)
+        filter_row.addWidget(QLabel("Sort"))
+        self.proxy_sort_filter = QComboBox()
+        self.proxy_sort_filter.addItem("Best quality", "quality")
+        self.proxy_sort_filter.addItem("Lowest latency", "latency")
+        self.proxy_sort_filter.addItem("Lowest risk", "risk")
+        self.proxy_sort_filter.addItem("Original order", "original")
+        self.proxy_sort_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_sort_filter)
         reset_filters = QPushButton("Reset")
         reset_filters.clicked.connect(self.reset_proxy_filters)
         filter_row.addWidget(reset_filters)
@@ -3608,6 +3630,19 @@ class MainWindow(QMainWindow):
                     return False
             except (TypeError, ValueError):
                 pass
+        try:
+            if int(result.get("quality_score", 0) or 0) < self.proxy_min_quality_filter.value():
+                return False
+        except (TypeError, ValueError):
+            if self.proxy_min_quality_filter.value() > 0:
+                return False
+        max_latency = self.proxy_max_latency_filter.value()
+        if max_latency > 0:
+            try:
+                if float(result.get("latency_ms")) > max_latency:
+                    return False
+            except (TypeError, ValueError):
+                return False
         searchable = " ".join(str(result.get(key, "")) for key in (
             "proxy", "exit_ip", "country", "region", "city", "isp", "organization", "asn"
         )).casefold()
@@ -3841,7 +3876,8 @@ class MainWindow(QMainWindow):
         if not path.casefold().endswith(".csv"):
             path += ".csv"
         try:
-            count = write_proxy_csv(self._proxy_results, path)
+            export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+            count = write_proxy_csv(export_rows, path)
             self.proxy_status.setText(f"CSV report exported: {count} records")
         except OSError as exc:
             QMessageBox.critical(self, "CSV export failed", str(exc))
@@ -3855,7 +3891,8 @@ class MainWindow(QMainWindow):
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
         try:
-            count = write_proxy_pdf(self._proxy_results, path)
+            export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+            count = write_proxy_pdf(export_rows, path)
             self.proxy_status.setText(f"PDF report exported: {count} records")
         except (OSError, ImportError) as exc:
             QMessageBox.critical(self, "PDF export failed", str(exc))
@@ -3909,12 +3946,44 @@ class MainWindow(QMainWindow):
                         continue
                 except (TypeError, ValueError):
                     pass
+            try:
+                if int(result.get("quality_score", 0) or 0) < self.proxy_min_quality_filter.value():
+                    continue
+            except (TypeError, ValueError):
+                if self.proxy_min_quality_filter.value() > 0:
+                    continue
+            max_latency = self.proxy_max_latency_filter.value()
+            if max_latency > 0:
+                try:
+                    if float(result.get("latency_ms")) > max_latency:
+                        continue
+                except (TypeError, ValueError):
+                    continue
             searchable = " ".join(str(result.get(key, "")) for key in (
                 "proxy", "exit_ip", "country", "region", "city", "isp", "organization", "asn"
             )).casefold()
             if query and query not in searchable:
                 continue
             filtered.append(result)
+
+        sort_mode = self.proxy_sort_filter.currentData() if hasattr(self, "proxy_sort_filter") else "quality"
+        if sort_mode == "quality":
+            filtered.sort(key=lambda item: (
+                item.get("status") != "working",
+                -int(item.get("quality_score", 0) or 0),
+                float(item.get("latency_ms") or float("inf")),
+            ))
+        elif sort_mode == "latency":
+            filtered.sort(key=lambda item: (
+                item.get("status") != "working",
+                float(item.get("latency_ms") or float("inf")),
+            ))
+        elif sort_mode == "risk":
+            filtered.sort(key=lambda item: (
+                item.get("status") != "working",
+                int(item.get("risk_score", 101) if item.get("risk_score") is not None else 101),
+            ))
+        self._proxy_filtered_results = filtered
 
         # Bulk table updates are expensive for thousands of rows. Suspend painting
         # and sorting while rebuilding the visible result set, then repaint once.
@@ -3970,6 +4039,9 @@ class MainWindow(QMainWindow):
         self.proxy_country_filter.setCurrentIndex(0)
         self.proxy_format_filter.setCurrentIndex(0)
         self.proxy_risk_filter.setValue(100)
+        self.proxy_min_quality_filter.setValue(0)
+        self.proxy_max_latency_filter.setValue(0)
+        self.proxy_sort_filter.setCurrentIndex(0)
 
 
 
