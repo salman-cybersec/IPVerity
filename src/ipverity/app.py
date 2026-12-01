@@ -3497,6 +3497,7 @@ class MainWindow(QMainWindow):
         )
 
     def start_proxy_check(self, resume: bool = False) -> None:
+        self._proxy_duplicate_count = 0
         resume_endpoints = list(getattr(self, "_proxy_pending_endpoints", [])) if resume else None
         raw = self.proxy_input.toPlainText()
         if resume and not resume_endpoints:
