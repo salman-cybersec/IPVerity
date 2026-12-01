@@ -106,3 +106,19 @@ def test_all_documented_proxy_formats_are_auto_detected(raw, scheme, host, port,
         assert username not in endpoint.masked
     if password:
         assert password not in endpoint.masked
+
+
+def test_parse_proxy_batch_reports_duplicate_entries_without_exposing_credentials():
+    from ipverity.services.proxy_parser import parse_proxy_batch_detailed
+
+    endpoints, errors, duplicates = parse_proxy_batch_detailed(
+        "alice:secret@GW.example.net:1155\n"
+        "alice:secret@gw.example.net:1155\n"
+        "bob:other@gw.example.net:1155\n"
+        "bad-entry"
+    )
+
+    assert len(endpoints) == 2
+    assert len(errors) == 1
+    assert duplicates == 1
+    assert "secret" not in str(endpoints)
