@@ -84,3 +84,25 @@ def test_parse_dns_hostname_with_explicit_scheme_and_credentials():
     endpoint = parse_proxy("http://user:pass@gateway.example.net:8080")
     assert endpoint.scheme == "http"
     assert endpoint.host == "gateway.example.net"
+
+
+@pytest.mark.parametrize(
+    ("raw", "scheme", "host", "port", "username", "password"),
+    [
+        ("192.0.2.10:8080", "http", "192.0.2.10", 8080, None, None),
+        ("192.0.2.10:8080:alice:secret", "http", "192.0.2.10", 8080, "alice", "secret"),
+        ("alice:secret@192.0.2.10:8080", "http", "192.0.2.10", 8080, "alice", "secret"),
+        ("alice:secret@gw.dataimpulse.com:1155", "http", "gw.dataimpulse.com", 1155, "alice", "secret"),
+        ("socks5://alice:secret@gateway.example.net:1080", "socks5", "gateway.example.net", 1080, "alice", "secret"),
+        ("https://gateway.example.net:443", "https", "gateway.example.net", 443, None, None),
+        ("[2001:4860:4860::1]:1080", "http", "2001:4860:4860::1", 1080, None, None),
+    ],
+)
+def test_all_documented_proxy_formats_are_auto_detected(raw, scheme, host, port, username, password):
+    endpoint = parse_proxy(raw)
+    assert (endpoint.scheme, endpoint.host, endpoint.port) == (scheme, host, port)
+    assert (endpoint.username, endpoint.password) == (username, password)
+    if username:
+        assert username not in endpoint.masked
+    if password:
+        assert password not in endpoint.masked
