@@ -196,13 +196,14 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
     batch_data = [
-        ["Batch success rate", "Completed", "Pending", "Average working latency (ms)", "Fastest (ms)", "Slowest (ms)"],
+        ["Batch success rate", "Completed", "Pending", "Avg latency (ms)", "Fastest (ms)", "Slowest (ms)", "Retried proxies", "Retry attempts", "Recovered"],
         [f'{batch["success_rate_percent"]:.2f}%', str(batch["completed"]), str(batch["pending"]),
          str(batch["average_latency_ms"] if batch["average_latency_ms"] is not None else "—"),
          str(batch["fastest_latency_ms"] if batch["fastest_latency_ms"] is not None else "—"),
-         str(batch["slowest_latency_ms"] if batch["slowest_latency_ms"] is not None else "—")],
+         str(batch["slowest_latency_ms"] if batch["slowest_latency_ms"] is not None else "—"),
+         str(batch["retried_proxies"]), str(batch["total_retries"]), str(batch["recovered_by_retry"])],
     ]
-    batch_table = Table(batch_data, colWidths=[38 * mm, 25 * mm, 25 * mm, 48 * mm, 30 * mm, 30 * mm])
+    batch_table = Table(batch_data, colWidths=[31 * mm, 20 * mm, 20 * mm, 35 * mm, 25 * mm, 25 * mm, 32 * mm, 30 * mm, 25 * mm])
     batch_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334e68")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
