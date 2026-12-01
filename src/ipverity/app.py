@@ -3471,7 +3471,7 @@ class MainWindow(QMainWindow):
             return False
         if format_filter == "user:pass@host:port" and "@" not in proxy_value:
             return False
-        if format_filter == "host:port:user:pass" and ("@" in proxy_value or proxy_value.count(":") != 3):
+        if format_filter == "host:port:user:pass" and "@" in proxy_value:
             return False
         risk = result.get("risk_score")
         if risk is not None:
