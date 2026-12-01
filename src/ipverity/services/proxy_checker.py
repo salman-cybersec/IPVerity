@@ -357,6 +357,23 @@ def working_proxy_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]
     ]
 
 
+def quality_proxy_results(results: list[dict[str, Any]], minimum_score: int = 75) -> list[dict[str, Any]]:
+    """Return copied working proxies meeting a minimum 0–100 quality score."""
+    if isinstance(minimum_score, bool) or not isinstance(minimum_score, int) or not 0 <= minimum_score <= 100:
+        raise ValueError("minimum_score must be an integer from 0 to 100")
+    selected = []
+    for item in results:
+        if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "working":
+            continue
+        try:
+            score = int(item.get("quality_score", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if minimum_score <= score <= 100:
+            selected.append(dict(item))
+    return selected
+
+
 def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, Any]:
     """Return a deterministic, export/UI-friendly summary for batch outcomes."""
     completed = [item for item in results if isinstance(item, dict)]

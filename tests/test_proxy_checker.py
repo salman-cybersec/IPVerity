@@ -658,3 +658,27 @@ def test_working_proxy_results_returns_only_copied_working_rows():
     assert selected[0] is not source[0]
     selected[0]["status"] = "changed"
     assert source[0]["status"] == "working"
+
+
+def test_quality_proxy_results_exports_only_working_rows_at_threshold():
+    from ipverity.services.proxy_checker import quality_proxy_results
+
+    source = [
+        {"proxy": "excellent:80", "status": "working", "quality_score": 96},
+        {"proxy": "good:80", "status": "working", "quality_score": 75},
+        {"proxy": "fair:80", "status": "working", "quality_score": 74},
+        {"proxy": "failed:80", "status": "failed", "quality_score": 100},
+        {"proxy": "unknown:80", "status": "working", "quality_score": None},
+    ]
+    selected = quality_proxy_results(source, minimum_score=75)
+
+    assert [item["proxy"] for item in selected] == ["excellent:80", "good:80"]
+    assert selected[0] is not source[0]
+
+
+def test_quality_proxy_results_rejects_invalid_threshold():
+    import pytest
+    from ipverity.services.proxy_checker import quality_proxy_results
+
+    with pytest.raises(ValueError):
+        quality_proxy_results([], minimum_score=101)
