@@ -575,3 +575,36 @@ def test_proxy_batch_summary_reports_retry_totals_and_recoveries():
     assert summary["retried_proxies"] == 2
     assert summary["total_retries"] == 3
     assert summary["recovered_by_retry"] == 1
+
+
+def test_proxy_quality_score_rewards_fast_low_risk_first_attempt():
+    from ipverity.services.proxy_checker import calculate_proxy_quality
+
+    result = calculate_proxy_quality({
+        "status": "working", "latency_ms": 120, "retry_count": 0, "risk_score": 0,
+    })
+
+    assert result["quality_score"] == 100
+    assert result["quality_label"] == "Excellent"
+
+
+def test_proxy_quality_score_penalizes_latency_retries_and_risk():
+    from ipverity.services.proxy_checker import calculate_proxy_quality
+
+    result = calculate_proxy_quality({
+        "status": "working", "latency_ms": 2500, "retry_count": 2, "risk_score": 80,
+    })
+
+    assert result["quality_score"] == 31
+    assert result["quality_label"] == "Poor"
+
+
+def test_failed_proxy_has_zero_quality_score():
+    from ipverity.services.proxy_checker import calculate_proxy_quality
+
+    result = calculate_proxy_quality({
+        "status": "failed", "latency_ms": 10, "retry_count": 0,
+    })
+
+    assert result["quality_score"] == 0
+    assert result["quality_label"] == "Failed"
