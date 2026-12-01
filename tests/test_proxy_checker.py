@@ -561,3 +561,17 @@ def test_invalid_connect_timeout_is_rejected_without_network(monkeypatch):
     ))
     assert result["error_code"] == "invalid_timeout"
     assert result["latency_ms"] is None
+
+
+def test_proxy_batch_summary_reports_retry_totals_and_recoveries():
+    from ipverity.services.proxy_checker import summarize_proxy_results
+
+    summary = summarize_proxy_results([
+        {"status": "working", "retry_count": 1, "protocol": "http"},
+        {"status": "failed", "retry_count": 2, "protocol": "socks5"},
+        {"status": "working", "protocol": "http"},
+    ])
+
+    assert summary["retried_proxies"] == 2
+    assert summary["total_retries"] == 3
+    assert summary["recovered_by_retry"] == 1
