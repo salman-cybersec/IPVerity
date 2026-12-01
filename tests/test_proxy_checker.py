@@ -334,3 +334,18 @@ def test_batch_summary_ignores_invalid_latency_values():
     assert summary["fastest_latency_ms"] == 12.0
     assert summary["slowest_latency_ms"] == 12.0
     assert summary["p95_latency_ms"] == 12.0
+
+
+
+def test_socks4_uses_compatible_async_transport(monkeypatch):
+    from unittest.mock import Mock
+
+    transport = object()
+    factory = Mock(return_value=transport)
+    monkeypatch.setattr("ipverity.services.proxy_checker.AsyncProxyTransport.from_url", factory)
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", FakeClient)
+    result = asyncio.run(check_proxy(parse_proxy("socks4://192.0.2.10:1080")))
+    assert result["status"] == "working"
+    factory.assert_called_once_with("socks4://192.0.2.10:1080")
+    assert FakeClient.last_kwargs["transport"] is transport
+    assert "proxy" not in FakeClient.last_kwargs
