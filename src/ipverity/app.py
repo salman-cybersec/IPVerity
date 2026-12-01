@@ -3405,10 +3405,13 @@ class MainWindow(QMainWindow):
             return
         if resume:
             self._proxy_resume_base_results = [dict(item) for item in self._proxy_results]
+            self._proxy_resume_inflight_endpoints = list(resume_endpoints or [])
             self._proxy_pending_endpoints = []
         else:
             self._proxy_results = []
             self._proxy_resume_base_results = []
+            self._proxy_resume_inflight_endpoints = []
+            self._proxy_pending_endpoints = []
             self.proxy_table.setRowCount(0)
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
@@ -3507,6 +3510,7 @@ class MainWindow(QMainWindow):
         results_to_save = [dict(item) for item in results]
         self._proxy_results = [dict(item) for item in results]
         self._proxy_pending_endpoints = list(pending_endpoints or [])
+        self._proxy_resume_inflight_endpoints = []
         if getattr(self, "_proxy_resume_base_results", None):
             self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
             self._proxy_resume_base_results = []
@@ -3541,7 +3545,21 @@ class MainWindow(QMainWindow):
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
 
+    def show_proxy_error(self, message: str) -> None:
+        """Restore the bulk controls without discarding preserved results."""
+        if getattr(self, "_proxy_resume_inflight_endpoints", None):
+            self._proxy_pending_endpoints = list(self._proxy_resume_inflight_endpoints)
+        self._proxy_resume_inflight_endpoints = []
+        self._proxy_resume_base_results = []
+        self.proxy_resume_button.setEnabled(bool(self._proxy_pending_endpoints))
+        self.proxy_start_button.setEnabled(True)
+        self.proxy_cancel_button.setEnabled(False)
+        self.proxy_export_button.setEnabled(bool(self._proxy_results))
+        self.proxy_pdf_button.setEnabled(bool(self._proxy_results))
+        self.proxy_status.setText(f"Proxy check failed: {message}. Preserved results remain available.")
+
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
+        self._proxy_resume_inflight_endpoints = []
         results_to_save = [dict(item) for item in results]
         if getattr(self, "_proxy_resume_base_results", None):
             results = [*self._proxy_resume_base_results, *results]
