@@ -190,7 +190,7 @@ async def check_proxy_batch(
     last_progress_at = time.perf_counter()
 
     async def worker() -> None:
-        nonlocal completed, next_index
+        nonlocal completed, next_index, last_progress_completed, last_progress_at
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 return
