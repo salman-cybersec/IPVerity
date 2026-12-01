@@ -349,6 +349,14 @@ def rank_proxy_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ranked
 
 
+def working_proxy_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copied working-proxy rows without changing caller data or credentials."""
+    return [
+        dict(item) for item in results
+        if isinstance(item, dict) and str(item.get("status", "")).casefold() == "working"
+    ]
+
+
 def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, Any]:
     """Return a deterministic, export/UI-friendly summary for batch outcomes."""
     completed = [item for item in results if isinstance(item, dict)]

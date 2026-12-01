@@ -639,3 +639,22 @@ def test_rank_proxy_results_uses_risk_and_retry_penalties():
     assert ranked[0]["quality_score"] == 100
     assert ranked[1]["quality_score"] == 56
     assert ranked[1]["quality_label"] == "Fair"
+
+
+def test_working_proxy_results_returns_only_copied_working_rows():
+    from ipverity.services.proxy_checker import working_proxy_results
+
+    source = [
+        {"proxy": "one.example:8080", "status": "working", "quality_score": 95},
+        {"proxy": "two.example:8080", "status": "failed"},
+        {"proxy": "three.example:8080", "status": "WORKING", "username": "private"},
+        None,
+    ]
+    selected = working_proxy_results(source)
+
+    assert [item["proxy"] for item in selected] == [
+        "one.example:8080", "three.example:8080",
+    ]
+    assert selected[0] is not source[0]
+    selected[0]["status"] = "changed"
+    assert source[0]["status"] == "working"
