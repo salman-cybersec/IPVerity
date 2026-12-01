@@ -162,6 +162,8 @@ def test_proxy_request_is_https_no_redirects_and_uses_bounded_timeout(monkeypatc
     assert kwargs["timeout"].pool == 0.5
     assert kwargs["headers"]["User-Agent"].startswith("IPVerity/")
     assert kwargs["trust_env"] is False
+    assert kwargs["limits"].max_connections == 1
+    assert kwargs["limits"].max_keepalive_connections == 0
 
 
 def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
