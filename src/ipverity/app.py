@@ -663,9 +663,10 @@ class ProxyBatchWorker(QObject):
                 endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
                 parsed_count = len(endpoints)
             self.stage.emit(f"Parsed {parsed_count:,} unique entries. Preparing checks…")
-            endpoints = filter_proxy_endpoints(
-                endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
-            )
+            if self.endpoints_override is None:
+                endpoints = filter_proxy_endpoints(
+                    endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
+                )
             if parsed_count and not endpoints:
                 self.finished.emit([], parse_errors)
                 return
@@ -3503,7 +3504,8 @@ class MainWindow(QMainWindow):
         pending_endpoints: list[Any] | None = None,
     ) -> None:
         """Persist and expose completed bulk checks when the operator cancels a batch."""
-        self._proxy_results = [dict(item) for item in results]
+        results_to_save = [dict(item) for item in results]
+        self._proxy_results = [dict(item) for item in results] 
         self._proxy_pending_endpoints = list(pending_endpoints or [])
         if getattr(self, "_proxy_resume_base_results", None):
             self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
@@ -3513,7 +3515,7 @@ class MainWindow(QMainWindow):
         saved_count = 0
         if self._proxy_results:
             try:
-                saved_count = save_proxy_checks(self._proxy_results)
+                saved_count = save_proxy_checks(results_to_save)
                 self.refresh_dashboard()
                 self.refresh_history()
                 self.refresh_proxy_analytics()
@@ -3539,6 +3541,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Invalid proxy entries", details)
 
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
+        results_to_save = [dict(item) for item in results]
         if getattr(self, "_proxy_resume_base_results", None):
             results = [*self._proxy_resume_base_results, *results]
             self._proxy_resume_base_results = []
@@ -3552,7 +3555,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "proxy_run_format_filter"):
             self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())
         try:
-            saved_count = save_proxy_checks(results)
+            saved_count = save_proxy_checks(results_to_save)
             self.refresh_dashboard()
         except Exception as exc:
             saved_count = 0
