@@ -656,6 +656,7 @@ class ProxyBatchWorker(QObject):
             results = asyncio.run(check_proxy_batch(
                 endpoints,
                 concurrency=self.concurrency,
+                timeout=4.0,
                 cancel_event=self.cancel_event,
                 progress_callback=lambda done, total: self.progress.emit(done, total),
             ))
@@ -2273,9 +2274,12 @@ class MainWindow(QMainWindow):
         self.proxy_input = QTextEdit()
         self.proxy_input.setPlaceholderText(
             "192.0.2.10:8080\n"
-            "alice:password@192.0.2.11:1080\n"
-            "socks5://192.0.2.12:1080\n"
-            "# Lines beginning with # are ignored"
+            "192.0.2.10:8080:username:password\n"
+            "username:password@gw.example.com:1155\n"
+            "http://username:password@192.0.2.11:8080\n"
+            "socks5://username:password@192.0.2.12:1080\n"
+            "[2001:4860:4860::1]:1080\n"
+            "# Supports URI, IP:PORT, USER:PASS@HOST:PORT, HOST:PORT:USER:PASS and IPv6"
         )
         self.proxy_input.setMinimumHeight(130)
         layout.addWidget(self.proxy_input)
@@ -2284,7 +2288,7 @@ class MainWindow(QMainWindow):
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 250)
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
-        self.proxy_concurrency.setToolTip("Up to 250 concurrent checks. DNS-host proxies and credentialed formats are supported; maximum 5,000 entries.")
+        self.proxy_concurrency.setToolTip("Up to 250 concurrent checks. Fast 4-second check timeout; DNS-host proxies and credentialed formats are supported. Maximum 5,000 entries.")
         controls.addWidget(self.proxy_concurrency)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
@@ -2404,7 +2408,7 @@ class MainWindow(QMainWindow):
         actions.addWidget(add_button)
         actions.addStretch()
         self.auth_proxy_concurrency = QSpinBox()
-        self.auth_proxy_concurrency.setRange(1, 100)
+        self.auth_proxy_concurrency.setRange(1, 250)
         self.auth_proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         actions.addWidget(QLabel("Concurrency"))
         actions.addWidget(self.auth_proxy_concurrency)
@@ -3367,9 +3371,8 @@ class MainWindow(QMainWindow):
         self.proxy_progress.setValue(0)
         self.proxy_progress.setFormat("Starting…")
         self.proxy_status.setText("Parsing entries and testing authorized proxies…")
-        # Use the configured cap; the UI and service both enforce a safe maximum of 100.
-        concurrency = 100
-        self.proxy_concurrency.setValue(concurrency)
+        # Respect the operator-selected concurrency instead of silently forcing 100.
+        concurrency = self.proxy_concurrency.value()
         worker = ProxyBatchWorker(
             raw, concurrency,
             protocol_filter=self.proxy_run_protocol_filter.currentText(),
