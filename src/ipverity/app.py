@@ -617,6 +617,7 @@ class ProxyBatchWorker(QObject):
         format_filter: str = "Any format",
         endpoints_override: list[Any] | None = None,
         timeout: float = 4.0,
+        connect_timeout: float = 2.5,
     ) -> None:
         super().__init__()
         self.raw_text = raw_text
@@ -626,6 +627,7 @@ class ProxyBatchWorker(QObject):
         self.format_filter = format_filter
         self.endpoints_override = endpoints_override
         self.timeout = timeout
+        self.connect_timeout = connect_timeout
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -681,6 +683,7 @@ class ProxyBatchWorker(QObject):
                 endpoints,
                 concurrency=self.concurrency,
                 timeout=self.timeout,
+                connect_timeout=self.connect_timeout,
                 cancel_event=self.cancel_event,
                 progress_callback=lambda done, total: self.progress.emit(done, total),
                 result_callback=lambda result, done, total: self.result_ready.emit(dict(result), done, total),
@@ -2338,6 +2341,14 @@ class MainWindow(QMainWindow):
         self.proxy_timeout.setValue(4.0)
         self.proxy_timeout.setToolTip("Per-proxy request timeout. Lower values finish faster but may classify slow proxies as timed out.")
         controls.addWidget(self.proxy_timeout)
+        controls.addWidget(QLabel("Connect (s)"))
+        self.proxy_connect_timeout = QDoubleSpinBox()
+        self.proxy_connect_timeout.setRange(0.2, 15.0)
+        self.proxy_connect_timeout.setDecimals(1)
+        self.proxy_connect_timeout.setSingleStep(0.5)
+        self.proxy_connect_timeout.setValue(2.5)
+        self.proxy_connect_timeout.setToolTip("Maximum time to establish the proxy connection. Lower values reject unreachable proxies faster; this cannot exceed the total timeout.")
+        controls.addWidget(self.proxy_connect_timeout)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
@@ -3469,6 +3480,7 @@ class MainWindow(QMainWindow):
             format_filter=self.proxy_run_format_filter.currentText(),
             endpoints_override=resume_endpoints,
             timeout=self.proxy_timeout.value(),
+            connect_timeout=self.proxy_connect_timeout.value(),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.result_ready.connect(self.show_proxy_live_result)
