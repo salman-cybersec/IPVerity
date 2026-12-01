@@ -14,6 +14,7 @@ from typing import Any, Callable
 from urllib.parse import quote
 
 import httpx
+from httpx_socks import AsyncProxyTransport
 
 from ipverity.services.proxy_parser import ProxyEndpoint
 
@@ -100,13 +101,21 @@ async def check_proxy(
         return _add_failure_guidance(result)
     started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(
-            proxy=_proxy_url(endpoint),
-            timeout=httpx.Timeout(timeout, connect=min(timeout, 2.5), pool=0.5),
-            trust_env=False,
-            follow_redirects=False,
-            headers={"User-Agent": "IPVerity/0.1.0"},
-        ) as client:
+        client_options = {
+            "timeout": httpx.Timeout(timeout, connect=min(timeout, 2.5), pool=0.5),
+            "trust_env": False,
+            "follow_redirects": False,
+            "headers": {"User-Agent": "IPVerity/0.1.0"},
+        }
+        proxy_url = _proxy_url(endpoint)
+        if endpoint.scheme == "socks4":
+            # HTTPX's built-in proxy transport supports SOCKS5 but not SOCKS4.
+            # httpx-socks supplies the compatible async SOCKS4 transport.
+            transport = AsyncProxyTransport.from_url(proxy_url)
+            client_context = httpx.AsyncClient(transport=transport, **client_options)
+        else:
+            client_context = httpx.AsyncClient(proxy=proxy_url, **client_options)
+        async with client_context as client:
             async with asyncio.timeout(timeout + 0.5):
                 response = await client.get(DEFAULT_TEST_URL)
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
