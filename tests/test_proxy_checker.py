@@ -457,3 +457,28 @@ def test_batch_worker_pool_never_exceeds_configured_concurrency():
     assert all(item["status"] == "working" for item in results)
     assert peak_active == 4
 
+def test_batch_throttles_progress_but_keeps_every_live_result():
+    from unittest.mock import patch
+
+    endpoints = [parse_proxy(f"192.0.2.{10 + (i % 200)}:8080") for i in range(50)]
+    progress = []
+    live = []
+
+    class InstantClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", InstantClient):
+        results = asyncio.run(check_proxy_batch(
+            endpoints,
+            concurrency=10,
+            progress_callback=lambda done, total: progress.append((done, total)),
+            result_callback=lambda result, done, total: live.append(done),
+        ))
+
+    assert len(results) == 50
+    assert len(live) == 50
+    assert sorted(live) == list(range(1, 51))
+    assert progress[-1] == (50, 50)
+    assert len(progress) < len(results)
+    assert len(progress) <= 6
