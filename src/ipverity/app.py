@@ -604,6 +604,7 @@ class ProxyBatchWorker(QObject):
     connectivity_ready = Signal(list, list)
     failed = Signal(str)
     progress = Signal(int, int)
+    result_ready = Signal(dict, int, int)
     stage = Signal(str)
     cancelled = Signal()
 
@@ -659,6 +660,7 @@ class ProxyBatchWorker(QObject):
                 timeout=4.0,
                 cancel_event=self.cancel_event,
                 progress_callback=lambda done, total: self.progress.emit(done, total),
+                result_callback=lambda result, done, total: self.result_ready.emit(dict(result), done, total),
             ))
             if self.cancel_event.is_set():
                 self.cancelled.emit()
@@ -3364,6 +3366,8 @@ class MainWindow(QMainWindow):
         if not raw.strip():
             self.proxy_status.setText("Paste at least one proxy entry first.")
             return
+        self._proxy_results = []
+        self.proxy_table.setRowCount(0)
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
         self.proxy_export_button.setEnabled(False)
@@ -3380,6 +3384,7 @@ class MainWindow(QMainWindow):
             format_filter=self.proxy_run_format_filter.currentText(),
         )
         worker.progress.connect(self.update_proxy_progress)
+        worker.result_ready.connect(self.show_proxy_live_result)
         worker.stage.connect(self.update_proxy_stage)
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled.connect(self.show_proxy_cancelled)
@@ -3387,6 +3392,13 @@ class MainWindow(QMainWindow):
 
     def update_proxy_stage(self, message: str) -> None:
         self.proxy_status.setText(message)
+
+    def show_proxy_live_result(self, result: dict[str, Any], completed: int, total: int) -> None:
+        """Keep the bulk results table useful while checks are still running."""
+        self._proxy_results.append(result)
+        # Refresh in small chunks to avoid re-rendering thousands of rows per result.
+        if completed <= 25 or completed % 25 == 0 or completed == total:
+            self.apply_proxy_filters()
 
     def update_proxy_progress(self, completed: int, total: int) -> None:
         percent = round((completed / total) * 100) if total else 100
