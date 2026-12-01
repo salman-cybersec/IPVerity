@@ -73,6 +73,8 @@ def test_invalid_exit_ip_is_not_marked_working(monkeypatch):
     result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
     assert result["status"] == "failed"
     assert result["error_code"] == "invalid_exit_ip"
+    assert result["failure_category"] == "response_validation"
+    assert "valid IP" in result["recommendation"]
 
 
 def test_timeout_is_classified(monkeypatch):
@@ -170,6 +172,8 @@ def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
     result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
     assert result["status"] == "failed"
     assert result["error_code"] == "non_global_exit_ip"
+    assert result["failure_category"] == "response_validation"
+    assert "non-public IP" in result["recommendation"]
     assert result["exit_ip"] is None
 
 
