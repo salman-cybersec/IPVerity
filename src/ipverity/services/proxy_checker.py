@@ -182,6 +182,12 @@ async def check_proxy_batch(
     completed = 0
     next_index = 0
     claim_lock = asyncio.Lock()
+    # Progress drives Qt widgets and is much cheaper when coalesced. Live
+    # result callbacks remain per-proxy so the table still updates immediately.
+    progress_every = 10
+    progress_interval = 0.1
+    last_progress_completed = 0
+    last_progress_at = time.perf_counter()
 
     async def worker() -> None:
         nonlocal completed, next_index
@@ -206,11 +212,20 @@ async def check_proxy_batch(
                     # UI/reporting callbacks must not abort network checks.
                     pass
             if progress_callback is not None:
-                try:
-                    progress_callback(completed, len(endpoints))
-                except Exception:
-                    # UI/reporting callbacks must not abort network checks.
-                    pass
+                now = time.perf_counter()
+                should_report_progress = (
+                    completed == len(endpoints)
+                    or completed - last_progress_completed >= progress_every
+                    or now - last_progress_at >= progress_interval
+                )
+                if should_report_progress:
+                    try:
+                        progress_callback(completed, len(endpoints))
+                    except Exception:
+                        # UI/reporting callbacks must not abort network checks.
+                        pass
+                    last_progress_completed = completed
+                    last_progress_at = now
 
     worker_count = min(concurrency, len(endpoints))
     workers = [asyncio.create_task(worker()) for _ in range(worker_count)]
