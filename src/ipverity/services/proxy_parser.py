@@ -106,19 +106,20 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
     return ProxyEndpoint(default_scheme, host, port, username, password)
 
 
-def parse_proxy_batch(
+def parse_proxy_batch_detailed(
     text: str,
     *,
     default_scheme: str = "http",
     max_entries: int = 5000,
-) -> tuple[list[ProxyEndpoint], list[tuple[int, str]]]:
-    """Parse up to 5,000 non-empty lines; return endpoints and line errors."""
+) -> tuple[list[ProxyEndpoint], list[tuple[int, str]], int]:
+    """Parse a batch and return unique endpoints, line errors, and duplicate count."""
     if not 1 <= max_entries <= 5000:
         raise ValueError("Batch limit must be between 1 and 5000.")
     endpoints: list[ProxyEndpoint] = []
     errors: list[tuple[int, str]] = []
     seen: set[tuple[str, str, int, str | None, str | None]] = set()
     entry_count = 0
+    duplicate_count = 0
 
     for line_number, raw_line in enumerate(text.splitlines(), start=1):
         candidate = raw_line.strip()
@@ -139,6 +140,21 @@ def parse_proxy_batch(
         if identity not in seen:
             seen.add(identity)
             endpoints.append(endpoint)
+        else:
+            duplicate_count += 1
+    return endpoints, errors, duplicate_count
+
+
+def parse_proxy_batch(
+    text: str,
+    *,
+    default_scheme: str = "http",
+    max_entries: int = 5000,
+) -> tuple[list[ProxyEndpoint], list[tuple[int, str]]]:
+    """Backward-compatible parser returning unique endpoints and line errors."""
+    endpoints, errors, _duplicates = parse_proxy_batch_detailed(
+        text, default_scheme=default_scheme, max_entries=max_entries
+    )
     return endpoints, errors
 
 
