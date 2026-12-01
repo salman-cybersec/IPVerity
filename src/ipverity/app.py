@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
@@ -2356,7 +2356,13 @@ class MainWindow(QMainWindow):
         filter_row = QHBoxLayout()
         self.proxy_search = QLineEdit()
         self.proxy_search.setPlaceholderText("Search proxy, exit IP, country or ISP…")
-        self.proxy_search.textChanged.connect(self.apply_proxy_filters)
+        # Debounce keystrokes so large result sets are filtered once after the
+        # user pauses typing instead of rebuilding thousands of rows per key.
+        self._proxy_filter_timer = QTimer(self)
+        self._proxy_filter_timer.setSingleShot(True)
+        self._proxy_filter_timer.setInterval(180)
+        self._proxy_filter_timer.timeout.connect(self.apply_proxy_filters)
+        self.proxy_search.textChanged.connect(self.schedule_proxy_filter_refresh)
         filter_row.addWidget(self.proxy_search, 2)
         self.proxy_status_filter = QComboBox()
         self.proxy_status_filter.addItems(["All statuses", "Working", "Failed"])
@@ -3683,6 +3689,12 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText(f"PDF report exported: {count} records")
         except (OSError, ImportError) as exc:
             QMessageBox.critical(self, "PDF export failed", str(exc))
+
+    def schedule_proxy_filter_refresh(self, *_args: Any) -> None:
+        """Coalesce rapid search edits into one large-table refresh."""
+        timer = getattr(self, "_proxy_filter_timer", None)
+        if timer is not None:
+            timer.start()
 
     def apply_proxy_filters(self) -> None:
         if not hasattr(self, "proxy_table"):
