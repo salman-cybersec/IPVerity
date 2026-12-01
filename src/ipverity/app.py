@@ -3447,12 +3447,68 @@ class MainWindow(QMainWindow):
     def update_proxy_stage(self, message: str) -> None:
         self.proxy_status.setText(message)
 
+    def _proxy_result_matches_current_filters(self, result: dict[str, Any]) -> bool:
+        """Check one live result without scanning or rebuilding the existing table."""
+        query = self.proxy_search.text().strip().casefold()
+        status_filter = self.proxy_status_filter.currentText().casefold()
+        protocol_filter = self.proxy_protocol_filter.currentText().casefold()
+        ip_version_filter = self.proxy_ip_version_filter.currentText()
+        country_filter = self.proxy_country_filter.currentText()
+        format_filter = self.proxy_format_filter.currentText()
+        if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
+            return False
+        if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
+            return False
+        proxy_value = str(result.get("proxy") or "")
+        proxy_ip_version = result.get("proxy_ip_version") or ("IPv6" if ":" in proxy_value else "IPv4")
+        if ip_version_filter == "IPv4" and proxy_ip_version != "IPv4":
+            return False
+        if ip_version_filter == "IPv6" and proxy_ip_version != "IPv6":
+            return False
+        if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
+            return False
+        if format_filter == "URI" and "://" not in proxy_value:
+            return False
+        if format_filter == "user:pass@host:port" and "@" not in proxy_value:
+            return False
+        if format_filter == "host:port:user:pass" and ("@" in proxy_value or proxy_value.count(":") != 3):
+            return False
+        risk = result.get("risk_score")
+        if risk is not None:
+            try:
+                if int(risk) > self.proxy_risk_filter.value():
+                    return False
+            except (TypeError, ValueError):
+                pass
+        searchable = " ".join(str(result.get(key, "")) for key in (
+            "proxy", "exit_ip", "country", "region", "city", "isp", "organization", "asn"
+        )).casefold()
+        return not query or query in searchable
+
+    def _append_proxy_table_row(self, result: dict[str, Any]) -> None:
+        """Append a single matching result; do not recreate previously rendered rows."""
+        if not self._proxy_result_matches_current_filters(result):
+            return
+        table = self.proxy_table
+        was_sorting = table.isSortingEnabled()
+        table.setSortingEnabled(False)
+        row = table.rowCount()
+        table.insertRow(row)
+        values = [
+            result.get("proxy"), result.get("protocol"), result.get("status"),
+            result.get("exit_ip"), result.get("country"),
+            result.get("isp") or result.get("organization"),
+            result.get("latency_ms"), result.get("risk_score"), result.get("error_code"),
+        ]
+        for column, value in enumerate(values):
+            table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
+        table.setSortingEnabled(was_sorting)
+        table.setToolTip(f"Showing {table.rowCount()} live matching results")
+
     def show_proxy_live_result(self, result: dict[str, Any], completed: int, total: int) -> None:
-        """Keep the bulk results table useful while checks are still running."""
+        """Append each completed proxy result without rebuilding prior table rows."""
         self._proxy_results.append(result)
-        # Refresh in small chunks to avoid re-rendering thousands of rows per result.
-        if completed <= 25 or completed % 25 == 0 or completed == total:
-            self.apply_proxy_filters()
+        self._append_proxy_table_row(result)
 
     def update_proxy_progress(self, completed: int, total: int) -> None:
         percent = round((completed / total) * 100) if total else 100
