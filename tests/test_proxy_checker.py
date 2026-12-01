@@ -156,9 +156,10 @@ def test_proxy_request_is_https_no_redirects_and_uses_bounded_timeout(monkeypatc
     asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080"), timeout=3.0))
     kwargs = FakeClient.last_kwargs
     assert kwargs["follow_redirects"] is False
-    assert kwargs["timeout"].connect == 3.0
-    assert kwargs["timeout"].pool == 1.0
+    assert kwargs["timeout"].connect == 2.5
+    assert kwargs["timeout"].pool == 0.5
     assert kwargs["headers"]["User-Agent"].startswith("IPVerity/")
+    assert kwargs["trust_env"] is False
 
 
 def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
