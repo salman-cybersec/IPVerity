@@ -771,6 +771,11 @@ class MainWindow(QMainWindow):
         self._thread: QThread | None = None
         self._worker: QObject | None = None
         self._proxy_results: list[dict[str, Any]] = []
+        self._proxy_live_pending: list[dict[str, Any]] = []
+        self._proxy_live_timer = QTimer(self)
+        self._proxy_live_timer.setSingleShot(True)
+        self._proxy_live_timer.setInterval(75)
+        self._proxy_live_timer.timeout.connect(self.flush_proxy_live_results)
         self._last_lookup_result: dict[str, Any] | None = None
         self.preferences = load_preferences()
         self._build_ui()
@@ -3524,9 +3529,28 @@ class MainWindow(QMainWindow):
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
     def show_proxy_live_result(self, result: dict[str, Any], completed: int, total: int) -> None:
-        """Append each completed proxy result without rebuilding prior table rows."""
+        """Queue live rows so the GUI paints a batch instead of every result."""
         self._proxy_results.append(result)
-        self._append_proxy_table_row(result)
+        self._proxy_live_pending.append(result)
+        if len(self._proxy_live_pending) >= 50:
+            self.flush_proxy_live_results()
+        elif not self._proxy_live_timer.isActive():
+            self._proxy_live_timer.start()
+
+    def flush_proxy_live_results(self) -> None:
+        """Append queued live results with painting suspended for the batch."""
+        if not self._proxy_live_pending:
+            return
+        pending, self._proxy_live_pending = self._proxy_live_pending, []
+        table = self.proxy_table
+        table.setUpdatesEnabled(False)
+        try:
+            for result in pending:
+                self._append_proxy_table_row(result)
+        finally:
+            table.setUpdatesEnabled(True)
+            table.viewport().update()
+        table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
     def update_proxy_progress(self, completed: int, total: int) -> None:
         percent = round((completed / total) * 100) if total else 100
@@ -3709,6 +3733,11 @@ class MainWindow(QMainWindow):
     def apply_proxy_filters(self) -> None:
         if not hasattr(self, "proxy_table"):
             return
+        # A full filter rebuild includes every item already stored in
+        # _proxy_results, so discard queued render work to avoid duplicate rows.
+        if hasattr(self, "_proxy_live_timer"):
+            self._proxy_live_timer.stop()
+            self._proxy_live_pending.clear()
         query = self.proxy_search.text().strip().casefold()
         status_filter = self.proxy_status_filter.currentText().casefold()
         protocol_filter = self.proxy_protocol_filter.currentText().casefold()
