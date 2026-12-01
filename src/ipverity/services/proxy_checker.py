@@ -171,43 +171,44 @@ async def check_proxy_batch(
         raise ValueError(f"Concurrency must be between 1 and {MAX_CONCURRENCY}.")
     if len(endpoints) > 5000:
         raise ValueError("A proxy batch cannot exceed 5,000 entries.")
-    # A fixed worker pool avoids creating thousands of asyncio tasks at once.
+    # A fixed worker pool claims input indexes lazily. This avoids allocating and
+    # filling a second queue with up to 5,000 endpoint objects while keeping
+    # task count strictly bounded by the configured concurrency.
     results: list[dict[str, Any] | None] = [None] * len(endpoints)
-    queue: asyncio.Queue[tuple[int, ProxyEndpoint] | None] = asyncio.Queue()
-    for index, endpoint in enumerate(endpoints):
-        queue.put_nowait((index, endpoint))
     completed = 0
+    next_index = 0
+    claim_lock = asyncio.Lock()
 
     async def worker() -> None:
-        nonlocal completed
+        nonlocal completed, next_index
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 return
-            item = await queue.get()
-            try:
-                if item is None:
+            async with claim_lock:
+                if next_index >= len(endpoints):
                     return
-                index, endpoint = item
-                results[index] = await check_proxy(endpoint, timeout=timeout)
-                completed += 1
-                if result_callback is not None:
-                    try:
-                        result_callback(results[index], completed, len(endpoints))
-                    except Exception:
-                        # UI/reporting callbacks must not abort network checks.
-                        pass
-                if progress_callback is not None:
-                    try:
-                        progress_callback(completed, len(endpoints))
-                    except Exception:
-                        # UI/reporting callbacks must not abort network checks.
-                        pass
-            finally:
-                queue.task_done()
+                index = next_index
+                next_index += 1
+            # Cancellation may arrive after an index is claimed. Leave that
+            # slot empty so the caller can safely offer it for resume.
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            results[index] = await check_proxy(endpoints[index], timeout=timeout)
+            completed += 1
+            if result_callback is not None:
+                try:
+                    result_callback(results[index], completed, len(endpoints))
+                except Exception:
+                    # UI/reporting callbacks must not abort network checks.
+                    pass
+            if progress_callback is not None:
+                try:
+                    progress_callback(completed, len(endpoints))
+                except Exception:
+                    # UI/reporting callbacks must not abort network checks.
+                    pass
 
     worker_count = min(concurrency, len(endpoints))
-    for _ in range(worker_count):
-        queue.put_nowait(None)
     workers = [asyncio.create_task(worker()) for _ in range(worker_count)]
     monitor: asyncio.Task[None] | None = None
 
