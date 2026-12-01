@@ -2481,10 +2481,10 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 9)
+        self.proxy_table = QTableWidget(0, 10)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
-            "ISP / Organization", "Latency (ms)", "Risk", "Error",
+            "ISP / Organization", "Latency (ms)", "Risk", "Quality", "Error",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -2497,7 +2497,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 105)):
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 105)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -3627,7 +3627,9 @@ class MainWindow(QMainWindow):
             result.get("proxy"), result.get("protocol"), result.get("status"),
             result.get("exit_ip"), result.get("country"),
             result.get("isp") or result.get("organization"),
-            result.get("latency_ms"), result.get("risk_score"), result.get("error_code"),
+            result.get("latency_ms"), result.get("risk_score"),
+                    f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
+                    result.get("error_code"),
         ]
         for column, value in enumerate(values):
             table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
@@ -3816,10 +3818,12 @@ class MainWindow(QMainWindow):
         total_retries = sum(int(item.get("retry_count", 0) or 0) for item in results)
         recovered = sum(item.get("status") == "working" and int(item.get("retry_count", 0) or 0) > 0 for item in results)
         duplicates = int(getattr(self, "_proxy_duplicate_count", 0))
+        quality_scores = [int(item["quality_score"]) for item in results if isinstance(item.get("quality_score"), int)]
+        average_quality = round(sum(quality_scores) / len(quality_scores)) if quality_scores else 0
         self.proxy_status.setText(
             f"Completed: {len(results)} unique proxies | Working: {working} | "
             f"Failed: {len(results) - working} | Duplicates skipped: {duplicates} | "
-            f"Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
+            f"Average quality: {average_quality}/100 | Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
             f"Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
         )
         if parse_errors:
@@ -3923,7 +3927,9 @@ class MainWindow(QMainWindow):
                     result.get("proxy"), result.get("protocol"), result.get("status"),
                     result.get("exit_ip"), result.get("country"),
                     result.get("isp") or result.get("organization"),
-                    result.get("latency_ms"), result.get("risk_score"), result.get("error_code"),
+                    result.get("latency_ms"), result.get("risk_score"),
+            f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
+            result.get("error_code"),
                 ]
                 for column, value in enumerate(values):
                     table.setItem(
