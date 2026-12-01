@@ -28,7 +28,7 @@ from ipverity.services.reporting import (
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
 )
-from ipverity.services.proxy_checker import check_proxy_batch
+from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
@@ -607,6 +607,7 @@ class ProxyBatchWorker(QObject):
     result_ready = Signal(dict, int, int)
     stage = Signal(str)
     cancelled = Signal()
+    cancelled_with_results = Signal(list, list)
 
     def __init__(
         self, raw_text: str, concurrency: int,
@@ -626,6 +627,14 @@ class ProxyBatchWorker(QObject):
         self.cancel_event.set()
 
     def run(self) -> None:
+        parse_errors: list[tuple[int, str]] = []
+        partial_results: list[dict[str, Any]] = []
+
+        def emit_cancelled(results: list[dict[str, Any]] | None = None) -> None:
+            recovered = [dict(item) for item in (results if results is not None else partial_results)]
+            self.cancelled_with_results.emit(recovered, list(parse_errors))
+            self.cancelled.emit()
+
         try:
             raw_lines = self.raw_text.splitlines()
             if self.format_filter == "URI":
@@ -638,7 +647,7 @@ class ProxyBatchWorker(QObject):
                     if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
                 ]
             if self.cancel_event.is_set():
-                self.cancelled.emit()
+                emit_cancelled()
                 return
             self.stage.emit("Parsing proxy entries…")
             endpoints, parse_errors = parse_proxy_batch("\n".join(raw_lines))
@@ -651,7 +660,7 @@ class ProxyBatchWorker(QObject):
                 self.finished.emit([], parse_errors)
                 return
             if self.cancel_event.is_set():
-                self.cancelled.emit()
+                emit_cancelled()
                 return
             self.stage.emit(f"Checking {len(endpoints):,} proxies with concurrency {self.concurrency}…")
             results = asyncio.run(check_proxy_batch(
@@ -662,22 +671,26 @@ class ProxyBatchWorker(QObject):
                 progress_callback=lambda done, total: self.progress.emit(done, total),
                 result_callback=lambda result, done, total: self.result_ready.emit(dict(result), done, total),
             ))
+            partial_results = [dict(item) for item in results]
             if self.cancel_event.is_set():
-                self.cancelled.emit()
+                emit_cancelled()
                 return
             # Publish usable connectivity results immediately. Exit-IP intelligence
             # enrichment continues in this worker thread without blocking the UI.
             self.connectivity_ready.emit([dict(item) for item in results], list(parse_errors))
             if self.cancel_event.is_set():
-                self.cancelled.emit()
+                emit_cancelled()
                 return
             enriched = enrich_proxy_results(results)
             if self.cancel_event.is_set():
-                self.cancelled.emit()
+                emit_cancelled()
                 return
             self.finished.emit(enriched, parse_errors)
+        except BatchCheckCancelled as exc:
+            partial_results = [dict(item) for item in exc.completed_results if item is not None]
+            emit_cancelled(partial_results)
         except asyncio.CancelledError:
-            self.cancelled.emit()
+            emit_cancelled()
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -3387,7 +3400,7 @@ class MainWindow(QMainWindow):
         worker.result_ready.connect(self.show_proxy_live_result)
         worker.stage.connect(self.update_proxy_stage)
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
-        worker.cancelled.connect(self.show_proxy_cancelled)
+        worker.cancelled_with_results.connect(self.show_proxy_cancelled_with_results)
         self._start_thread(worker, self.show_proxy_results, self.show_proxy_error)
 
     def update_proxy_stage(self, message: str) -> None:
@@ -3437,10 +3450,46 @@ class MainWindow(QMainWindow):
                 self.proxy_status.setText("Cancellation requested — stopping active requests…")
 
     def show_proxy_cancelled(self) -> None:
+        """Compatibility handler for the authenticated-proxy worker path."""
         self.proxy_start_button.setEnabled(True)
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_progress.setFormat("Cancelled")
-        self.proxy_status.setText("Proxy check cancelled. Partial results were not saved.")
+        self.proxy_status.setText("Proxy check cancelled.")
+
+    def show_proxy_cancelled_with_results(
+        self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]],
+    ) -> None:
+        """Persist and expose completed bulk checks when the operator cancels a batch."""
+        self._proxy_results = [dict(item) for item in results]
+        self.apply_proxy_filters()
+        saved_count = 0
+        if self._proxy_results:
+            try:
+                saved_count = save_proxy_checks(self._proxy_results)
+                self.refresh_dashboard()
+                self.refresh_history()
+                self.refresh_proxy_analytics()
+            except Exception as exc:
+                QMessageBox.warning(
+                    self, "Partial history save failed",
+                    f"Completed proxy results remain available for export, but could not be saved locally: {exc}",
+                )
+        working = sum(item.get("status") == "working" for item in self._proxy_results)
+        completed = len(self._proxy_results)
+        total = completed + len([line for line, _ in parse_errors])  # invalid inputs are reported separately
+        self.proxy_start_button.setEnabled(True)
+        self.proxy_cancel_button.setEnabled(False)
+        self.proxy_progress.setFormat(f"Cancelled — {completed} completed")
+        self.proxy_export_button.setEnabled(bool(self._proxy_results))
+        self.proxy_pdf_button.setEnabled(bool(self._proxy_results))
+        self.proxy_status.setText(
+            f"Cancelled: preserved {completed} completed results | Working: {working} | "
+            f"Failed: {completed - working} | Invalid lines: {len(parse_errors)} | "
+            f"Saved locally: {saved_count}. Pending checks were not included."
+        )
+        if parse_errors:
+            details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
+            QMessageBox.information(self, "Invalid proxy entries", details)
 
     def show_proxy_results(self, results: list[dict[str, Any]], parse_errors: list[tuple[int, str]]) -> None:
         self._proxy_results = results
