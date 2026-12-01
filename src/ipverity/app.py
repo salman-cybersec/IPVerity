@@ -682,7 +682,9 @@ class ProxyBatchWorker(QObject):
                 progress_callback=lambda done, total: self.progress.emit(done, total),
                 result_callback=lambda result, done, total: self.result_ready.emit(dict(result), done, total),
             ))
-            partial_results = [dict(item) for item in results]
+            # Keep the worker-owned result objects as the cancellation snapshot.
+            # emit_cancelled() makes the single defensive copy required for Qt delivery.
+            partial_results = results
             if self.cancel_event.is_set():
                 emit_cancelled()
                 return
@@ -698,7 +700,7 @@ class ProxyBatchWorker(QObject):
                 return
             self.finished.emit(enriched, parse_errors)
         except BatchCheckCancelled as exc:
-            partial_results = [dict(item) for item in exc.completed_results if item is not None]
+            partial_results = [item for item in exc.completed_results if item is not None]
             pending_endpoints = [
                 endpoints[index] for index, item in enumerate(exc.completed_results)
                 if item is None
