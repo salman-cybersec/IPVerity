@@ -3505,7 +3505,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Persist and expose completed bulk checks when the operator cancels a batch."""
         results_to_save = [dict(item) for item in results]
-        self._proxy_results = [dict(item) for item in results] 
+        self._proxy_results = [dict(item) for item in results]
         self._proxy_pending_endpoints = list(pending_endpoints or [])
         if getattr(self, "_proxy_resume_base_results", None):
             self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
@@ -3534,7 +3534,8 @@ class MainWindow(QMainWindow):
         self.proxy_status.setText(
             f"Cancelled: preserved {completed} completed results | Working: {working} | "
             f"Failed: {completed - working} | Invalid lines: {len(parse_errors)} | "
-            f"Saved locally: {saved_count}. Pending checks were not included."
+            f"Saved locally: {saved_count}. Pending: {len(self._proxy_pending_endpoints)}. "
+            "Use Resume pending to check only the remaining entries."
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
