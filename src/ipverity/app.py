@@ -3461,14 +3461,15 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Render connectivity outcomes while exit-IP enrichment continues."""
         if getattr(self, "_proxy_resume_base_results", None):
+            # Keep the base snapshot until enrichment completes or cancellation
+            # is handled, so a cancel during enrichment cannot drop prior results.
             self._proxy_results = [*self._proxy_resume_base_results, *results]
-            self._proxy_resume_base_results = []
         else:
             self._proxy_results = results
         working = sum(item.get("status") == "working" for item in results)
         self.apply_proxy_filters()
-        self.proxy_export_button.setEnabled(bool(results))
-        self.proxy_pdf_button.setEnabled(bool(results))
+        self.proxy_export_button.setEnabled(bool(self._proxy_results))
+        self.proxy_pdf_button.setEnabled(bool(self._proxy_results))
         self.proxy_progress.setValue(100)
         self.proxy_progress.setFormat(
             f"Connectivity complete — enriching {working} working exit IPs…"
