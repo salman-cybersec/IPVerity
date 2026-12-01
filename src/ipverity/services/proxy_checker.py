@@ -331,6 +331,24 @@ def calculate_proxy_quality(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def rank_proxy_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copied results ranked by observed quality; failed checks rank last."""
+    ranked = [dict(item) for item in results if isinstance(item, dict)]
+    for item in ranked:
+        calculate_proxy_quality(item)
+
+    def sort_key(item: dict[str, Any]) -> tuple[int, int, float]:
+        working = item.get("status") == "working"
+        latency = item.get("latency_ms")
+        safe_latency = float(latency) if isinstance(latency, (int, float)) and not isinstance(latency, bool) and math.isfinite(latency) and latency >= 0 else float("inf")
+        return (0 if working else 1, -int(item.get("quality_score", 0)), safe_latency)
+
+    ranked.sort(key=sort_key)
+    for index, item in enumerate(ranked, start=1):
+        item["quality_rank"] = index
+    return ranked
+
+
 def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, Any]:
     """Return a deterministic, export/UI-friendly summary for batch outcomes."""
     completed = [item for item in results if isinstance(item, dict)]
