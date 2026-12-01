@@ -618,6 +618,7 @@ class ProxyBatchWorker(QObject):
         endpoints_override: list[Any] | None = None,
         timeout: float = 4.0,
         connect_timeout: float = 2.5,
+        enrich_exit_ips: bool = True,
     ) -> None:
         super().__init__()
         self.raw_text = raw_text
@@ -628,6 +629,7 @@ class ProxyBatchWorker(QObject):
         self.endpoints_override = endpoints_override
         self.timeout = timeout
         self.connect_timeout = connect_timeout
+        self.enrich_exit_ips = enrich_exit_ips
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -718,11 +720,16 @@ class ProxyBatchWorker(QObject):
             if self.cancel_event.is_set():
                 emit_cancelled()
                 return
-            enriched = enrich_proxy_results(results)
+            if self.enrich_exit_ips:
+                self.stage.emit("Enriching exit IP intelligence…")
+                final_results = enrich_proxy_results(results)
+            else:
+                self.stage.emit("Connectivity checks complete — exit IP enrichment skipped.")
+                final_results = results
             if self.cancel_event.is_set():
                 emit_cancelled()
                 return
-            self.finished.emit(enriched, parse_errors)
+            self.finished.emit(final_results, parse_errors)
         except BatchCheckCancelled as exc:
             flush_live_batch(exc.completed_count, exc.total)
             partial_results = [item for item in exc.completed_results if item is not None]
@@ -2379,6 +2386,13 @@ class MainWindow(QMainWindow):
         )
         self.proxy_speed_preset.currentTextChanged.connect(self.apply_proxy_speed_preset)
         controls.addWidget(self.proxy_speed_preset)
+        self.proxy_enrich_exit_ips = QCheckBox("Enrich exit IPs")
+        self.proxy_enrich_exit_ips.setChecked(True)
+        self.proxy_enrich_exit_ips.setToolTip(
+            "Adds country, ISP, ASN and risk intelligence for up to 25 unique exit IPs. "
+            "Disable for a faster connectivity-only run."
+        )
+        controls.addWidget(self.proxy_enrich_exit_ips)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
@@ -3511,6 +3525,7 @@ class MainWindow(QMainWindow):
             endpoints_override=resume_endpoints,
             timeout=self.proxy_timeout.value(),
             connect_timeout=self.proxy_connect_timeout.value(),
+            enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
