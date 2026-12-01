@@ -226,7 +226,7 @@ async def check_proxy_batch(
                 }
                 if not retryable or attempt >= retry_attempts:
                     checked["retry_count"] = attempt
-                    results[index] = checked
+                    results[index] = calculate_proxy_quality(checked)
                     break
                 attempt += 1
                 # Small bounded backoff avoids hammering a temporarily unavailable
@@ -287,6 +287,48 @@ async def check_proxy_batch(
         if monitor is not None:
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
+
+
+def calculate_proxy_quality(result: dict[str, Any]) -> dict[str, Any]:
+    """Attach a transparent 0–100 quality score based on observed check outcomes."""
+    if result.get("status") != "working":
+        score = 0
+    else:
+        score = 100
+        latency = result.get("latency_ms")
+        if isinstance(latency, (int, float)) and not isinstance(latency, bool) and math.isfinite(latency):
+            if latency >= 5000:
+                score -= 40
+            elif latency >= 2000:
+                score -= 25
+            elif latency >= 1000:
+                score -= 15
+            elif latency >= 500:
+                score -= 8
+        try:
+            score -= min(24, max(0, int(result.get("retry_count", 0) or 0)) * 12)
+        except (TypeError, ValueError):
+            pass
+        try:
+            risk = int(result.get("risk_score"))
+            if 0 <= risk <= 100:
+                score -= round(risk * 0.25)
+        except (TypeError, ValueError):
+            pass
+        score = max(0, min(100, score))
+    if score >= 90:
+        label = "Excellent"
+    elif score >= 75:
+        label = "Good"
+    elif score >= 55:
+        label = "Fair"
+    elif score > 0:
+        label = "Poor"
+    else:
+        label = "Failed"
+    result["quality_score"] = score
+    result["quality_label"] = label
+    return result
 
 
 def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, Any]:
