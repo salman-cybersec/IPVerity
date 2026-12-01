@@ -608,3 +608,34 @@ def test_failed_proxy_has_zero_quality_score():
 
     assert result["quality_score"] == 0
     assert result["quality_label"] == "Failed"
+
+
+
+def test_rank_proxy_results_orders_working_proxies_before_failures():
+    from ipverity.services.proxy_checker import rank_proxy_results
+
+    source = [
+        {"proxy": "slow:80", "status": "working", "latency_ms": 2500, "retry_count": 1},
+        {"proxy": "failed:80", "status": "failed", "latency_ms": 20},
+        {"proxy": "fast:80", "status": "working", "latency_ms": 120},
+    ]
+    ranked = rank_proxy_results(source)
+
+    assert [item["proxy"] for item in ranked] == ["fast:80", "slow:80", "failed:80"]
+    assert [item["quality_rank"] for item in ranked] == [1, 2, 3]
+    assert ranked[0]["quality_label"] == "Excellent"
+    assert ranked[-1]["quality_label"] == "Failed"
+    assert "quality_rank" not in source[0]
+
+
+def test_rank_proxy_results_uses_risk_and_retry_penalties():
+    from ipverity.services.proxy_checker import rank_proxy_results
+
+    ranked = rank_proxy_results([
+        {"status": "working", "latency_ms": 100, "retry_count": 0, "risk_score": 0},
+        {"status": "working", "latency_ms": 100, "retry_count": 2, "risk_score": 80},
+    ])
+
+    assert ranked[0]["quality_score"] == 100
+    assert ranked[1]["quality_score"] == 56
+    assert ranked[1]["quality_label"] == "Fair"
