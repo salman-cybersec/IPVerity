@@ -181,7 +181,10 @@ async def check_proxy_batch(
     results: list[dict[str, Any] | None] = [None] * len(endpoints)
     completed = 0
     next_index = 0
-    claim_lock = asyncio.Lock()
+    # Workers run on one asyncio event loop. Claiming an index contains no
+    # await point, so this short synchronous section is atomic between tasks;
+    # an asyncio.Lock would add a lock acquisition for every proxy without
+    # protecting any concurrently executing code.
     # Progress drives Qt widgets and is much cheaper when coalesced. Live
     # result callbacks remain per-proxy so the table still updates immediately.
     progress_every = 10
@@ -194,11 +197,10 @@ async def check_proxy_batch(
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 return
-            async with claim_lock:
-                if next_index >= len(endpoints):
-                    return
-                index = next_index
-                next_index += 1
+            if next_index >= len(endpoints):
+                return
+            index = next_index
+            next_index += 1
             # Cancellation may arrive after an index is claimed. Leave that
             # slot empty so the caller can safely offer it for resume.
             if cancel_event is not None and cancel_event.is_set():
