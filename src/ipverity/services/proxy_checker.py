@@ -298,6 +298,18 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
                  if isinstance(item.get("latency_ms"), (int, float)) and not isinstance(item.get("latency_ms"), bool) and math.isfinite(item.get("latency_ms")) and item.get("latency_ms") >= 0]
     protocol_counts: dict[str, int] = {}
     failure_counts: dict[str, int] = {}
+    retry_counts = [
+        max(0, int(item.get("retry_count", 0) or 0))
+        for item in completed
+        if str(item.get("retry_count", 0) or 0).lstrip("-").isdigit()
+    ]
+    retried_proxies = sum(count > 0 for count in retry_counts)
+    total_retries = sum(retry_counts)
+    recovered_by_retry = sum(
+        item.get("status") == "working" and int(item.get("retry_count", 0) or 0) > 0
+        for item in completed
+        if str(item.get("retry_count", 0) or 0).lstrip("-").isdigit()
+    )
     for item in completed:
         protocol = str(item.get("protocol") or "unknown")
         protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
@@ -308,6 +320,9 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         "total": len(results), "completed": len(completed),
         "pending": len(results) - len(completed), "working": len(working),
         "failed": len(failed),
+        "retried_proxies": retried_proxies,
+        "total_retries": total_retries,
+        "recovered_by_retry": recovered_by_retry,
         "success_rate_percent": round(len(working) * 100 / len(completed), 2) if completed else 0.0,
         "average_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
         "fastest_latency_ms": min(latencies) if latencies else None,
