@@ -120,10 +120,10 @@ async def check_proxy(
             exit_ip = ipaddress.ip_address(str(raw_ip))
         except ValueError:
             result["error_code"] = "invalid_exit_ip"
-            return result
+            return _add_failure_guidance(result)
         if not exit_ip.is_global:
             result["error_code"] = "non_global_exit_ip"
-            return result
+            return _add_failure_guidance(result)
         result["status"] = "working"
         result["exit_ip"] = str(exit_ip)
         return result
@@ -145,7 +145,7 @@ async def check_proxy(
         # Record elapsed time for failures too, so reports can compare outcomes.
         if result["latency_ms"] is None:
             result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
-    return result
+    return _add_failure_guidance(result)
 
 
 async def check_proxy_batch(
