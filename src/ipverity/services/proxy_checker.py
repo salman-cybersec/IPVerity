@@ -93,16 +93,21 @@ async def check_proxy(
     endpoint: ProxyEndpoint,
     *,
     timeout: float = 4.0,
+    connect_timeout: float | None = None,
 ) -> dict[str, Any]:
     """Check one proxy against the configured HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
     if not 0.5 <= timeout <= 60:
         result["error_code"] = "invalid_timeout"
         return _add_failure_guidance(result)
+    if connect_timeout is not None and not 0.1 <= connect_timeout <= 60:
+        result["error_code"] = "invalid_timeout"
+        return _add_failure_guidance(result)
+    effective_connect_timeout = min(timeout, connect_timeout if connect_timeout is not None else 2.5)
     started = time.perf_counter()
     try:
         client_options = {
-            "timeout": httpx.Timeout(timeout, connect=min(timeout, 2.5), pool=0.5),
+            "timeout": httpx.Timeout(timeout, connect=effective_connect_timeout, pool=0.5),
             "trust_env": False,
             "follow_redirects": False,
             "headers": {"User-Agent": "IPVerity/0.1.0"},
@@ -166,6 +171,7 @@ async def check_proxy_batch(
     *,
     concurrency: int = 100,
     timeout: float = 4.0,
+    connect_timeout: float | None = None,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     result_callback: Callable[[dict[str, Any], int, int], None] | None = None,
@@ -205,7 +211,9 @@ async def check_proxy_batch(
             # slot empty so the caller can safely offer it for resume.
             if cancel_event is not None and cancel_event.is_set():
                 return
-            results[index] = await check_proxy(endpoints[index], timeout=timeout)
+            results[index] = await check_proxy(
+                endpoints[index], timeout=timeout, connect_timeout=connect_timeout
+            )
             completed += 1
             if result_callback is not None:
                 try:
