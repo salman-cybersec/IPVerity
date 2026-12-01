@@ -3671,29 +3671,49 @@ class MainWindow(QMainWindow):
                 continue
             filtered.append(result)
 
-        self.proxy_table.setRowCount(len(filtered))
-        for row_index, result in enumerate(filtered):
-            values = [
-                result.get("proxy"), result.get("protocol"), result.get("status"),
-                result.get("exit_ip"), result.get("country"),
-                result.get("isp") or result.get("organization"),
-                result.get("latency_ms"), result.get("risk_score"), result.get("error_code"),
-            ]
-            for column, value in enumerate(values):
-                self.proxy_table.setItem(
-                    row_index, column,
-                    QTableWidgetItem(str(value) if value is not None else "—"),
-                )
-        self.proxy_table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
+        # Bulk table updates are expensive for thousands of rows. Suspend painting
+        # and sorting while rebuilding the visible result set, then repaint once.
+        table = self.proxy_table
+        table.setUpdatesEnabled(False)
+        table.setSortingEnabled(False)
+        try:
+            table.setRowCount(len(filtered))
+            for row_index, result in enumerate(filtered):
+                values = [
+                    result.get("proxy"), result.get("protocol"), result.get("status"),
+                    result.get("exit_ip"), result.get("country"),
+                    result.get("isp") or result.get("organization"),
+                    result.get("latency_ms"), result.get("risk_score"), result.get("error_code"),
+                ]
+                for column, value in enumerate(values):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
+        finally:
+            table.setUpdatesEnabled(True)
+            table.viewport().update()
+
         if hasattr(self, "proxy_country_filter"):
             selected_country = self.proxy_country_filter.currentText()
-            countries = sorted({str(item.get("country")) for item in self._proxy_results if item.get("country")})
-            self.proxy_country_filter.blockSignals(True)
-            self.proxy_country_filter.clear()
-            self.proxy_country_filter.addItem("Any country")
-            self.proxy_country_filter.addItems(countries)
-            self.proxy_country_filter.setCurrentIndex(max(0, self.proxy_country_filter.findText(selected_country)))
-            self.proxy_country_filter.blockSignals(False)
+            countries = sorted({
+                str(item.get("country")) for item in self._proxy_results if item.get("country")
+            })
+            # Avoid clearing/repopulating the combo on every 25-result refresh.
+            current_countries = [
+                self.proxy_country_filter.itemText(index)
+                for index in range(1, self.proxy_country_filter.count())
+            ]
+            if current_countries != countries:
+                self.proxy_country_filter.blockSignals(True)
+                self.proxy_country_filter.clear()
+                self.proxy_country_filter.addItem("Any country")
+                self.proxy_country_filter.addItems(countries)
+                self.proxy_country_filter.setCurrentIndex(
+                    max(0, self.proxy_country_filter.findText(selected_country))
+                )
+                self.proxy_country_filter.blockSignals(False)
 
     def reset_proxy_filters(self) -> None:
         self.proxy_search.clear()
