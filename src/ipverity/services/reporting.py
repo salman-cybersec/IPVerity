@@ -34,6 +34,7 @@ REPORT_FIELDS = (
     ("as_type", "AS type"),
     ("abuse_contact", "Abuse contact"),
     ("latency_ms", "Latency (ms)"),
+    ("retry_count", "Retry attempts"),
     ("risk_score", "Risk score"),
     ("risk_level", "Risk level"),
     ("error_code", "Error"),
