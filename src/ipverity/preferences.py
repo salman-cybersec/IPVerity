@@ -31,7 +31,7 @@ def validate_preferences(value: dict[str, Any] | None) -> dict[str, Any]:
         theme = DEFAULT_PREFERENCES["theme"]
     return {
         "lookup_timeout": max(3, min(timeout, 60)),
-        "proxy_concurrency": max(1, min(concurrency, 100)),
+        "proxy_concurrency": max(1, min(concurrency, 250)),
         "theme": theme,
     }
 
