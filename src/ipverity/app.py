@@ -605,7 +605,7 @@ class ProxyBatchWorker(QObject):
     connectivity_ready = Signal(list, list)
     failed = Signal(str)
     progress = Signal(int, int)
-    result_ready = Signal(dict, int, int)
+    results_batch_ready = Signal(list, int, int)
     stage = Signal(str)
     cancelled = Signal()
     cancelled_with_results = Signal(list, list, object)
@@ -636,6 +636,23 @@ class ProxyBatchWorker(QObject):
     def run(self) -> None:
         parse_errors: list[tuple[int, str]] = []
         partial_results: list[dict[str, Any]] = []
+
+        live_batch: list[dict[str, Any]] = []
+        last_live_emit = time.perf_counter()
+
+        def flush_live_batch(completed: int, total: int) -> None:
+            nonlocal last_live_emit
+            if live_batch:
+                self.results_batch_ready.emit(live_batch[:], completed, total)
+                live_batch.clear()
+                last_live_emit = time.perf_counter()
+
+        def on_live_result(result: dict[str, Any], completed: int, total: int) -> None:
+            nonlocal last_live_emit
+            live_batch.append(dict(result))
+            now = time.perf_counter()
+            if len(live_batch) >= 25 or now - last_live_emit >= 0.075:
+                flush_live_batch(completed, total)
 
         def emit_cancelled(
             results: list[dict[str, Any]] | None = None,
@@ -686,8 +703,9 @@ class ProxyBatchWorker(QObject):
                 connect_timeout=self.connect_timeout,
                 cancel_event=self.cancel_event,
                 progress_callback=lambda done, total: self.progress.emit(done, total),
-                result_callback=lambda result, done, total: self.result_ready.emit(dict(result), done, total),
+                result_callback=on_live_result,
             ))
+            flush_live_batch(len(results), len(endpoints))
             # Keep the worker-owned result objects as the cancellation snapshot.
             # emit_cancelled() makes the single defensive copy required for Qt delivery.
             partial_results = results
@@ -706,6 +724,7 @@ class ProxyBatchWorker(QObject):
                 return
             self.finished.emit(enriched, parse_errors)
         except BatchCheckCancelled as exc:
+            flush_live_batch(exc.completed_count, exc.total)
             partial_results = [item for item in exc.completed_results if item is not None]
             pending_endpoints = [
                 endpoints[index] for index, item in enumerate(exc.completed_results)
@@ -713,6 +732,7 @@ class ProxyBatchWorker(QObject):
             ]
             emit_cancelled(partial_results, pending_endpoints)
         except asyncio.CancelledError:
+            flush_live_batch(0, len(endpoints) if "endpoints" in locals() else 0)
             emit_cancelled()
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -3483,7 +3503,7 @@ class MainWindow(QMainWindow):
             connect_timeout=self.proxy_connect_timeout.value(),
         )
         worker.progress.connect(self.update_proxy_progress)
-        worker.result_ready.connect(self.show_proxy_live_result)
+        worker.results_batch_ready.connect(self.show_proxy_live_results)
         worker.stage.connect(self.update_proxy_stage)
         worker.connectivity_ready.connect(self.show_proxy_connectivity_results)
         worker.cancelled_with_results.connect(self.show_proxy_cancelled_with_results)
@@ -3554,10 +3574,12 @@ class MainWindow(QMainWindow):
             table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
-    def show_proxy_live_result(self, result: dict[str, Any], completed: int, total: int) -> None:
-        """Queue live rows so the GUI paints a batch instead of every result."""
-        self._proxy_results.append(result)
-        self._proxy_live_pending.append(result)
+    def show_proxy_live_results(self, results: list[dict[str, Any]], completed: int, total: int) -> None:
+        """Queue a batch of live outcomes from the worker using fewer Qt signals."""
+        if not results:
+            return
+        self._proxy_results.extend(results)
+        self._proxy_live_pending.extend(results)
         if len(self._proxy_live_pending) >= 50:
             self.flush_proxy_live_results()
         elif not self._proxy_live_timer.isActive():
