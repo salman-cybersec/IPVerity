@@ -619,6 +619,7 @@ class ProxyBatchWorker(QObject):
         timeout: float = 4.0,
         connect_timeout: float = 2.5,
         enrich_exit_ips: bool = True,
+        retry_attempts: int = 1,
     ) -> None:
         super().__init__()
         self.raw_text = raw_text
@@ -630,6 +631,7 @@ class ProxyBatchWorker(QObject):
         self.timeout = timeout
         self.connect_timeout = connect_timeout
         self.enrich_exit_ips = enrich_exit_ips
+        self.retry_attempts = retry_attempts
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -703,6 +705,7 @@ class ProxyBatchWorker(QObject):
                 concurrency=self.concurrency,
                 timeout=self.timeout,
                 connect_timeout=self.connect_timeout,
+                retry_attempts=self.retry_attempts,
                 cancel_event=self.cancel_event,
                 progress_callback=lambda done, total: self.progress.emit(done, total),
                 result_callback=on_live_result,
@@ -2393,6 +2396,14 @@ class MainWindow(QMainWindow):
             "Disable for a faster connectivity-only run."
         )
         controls.addWidget(self.proxy_enrich_exit_ips)
+        controls.addWidget(QLabel("Retries"))
+        self.proxy_retry_attempts = QSpinBox()
+        self.proxy_retry_attempts.setRange(0, 2)
+        self.proxy_retry_attempts.setValue(1)
+        self.proxy_retry_attempts.setToolTip(
+            "Retry temporary timeouts and connection failures. Authentication and invalid-response failures are not retried."
+        )
+        controls.addWidget(self.proxy_retry_attempts)
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
@@ -3526,6 +3537,7 @@ class MainWindow(QMainWindow):
             timeout=self.proxy_timeout.value(),
             connect_timeout=self.proxy_connect_timeout.value(),
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
+            retry_attempts=self.proxy_retry_attempts.value(),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
