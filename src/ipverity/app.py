@@ -3753,7 +3753,6 @@ class MainWindow(QMainWindow):
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(self._proxy_results)))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in self._proxy_results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
-        self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(self._proxy_results)))
         self.proxy_pdf_button.setEnabled(bool(self._proxy_results))
         self.proxy_progress.setValue(100)
         self.proxy_progress.setFormat(
@@ -3879,7 +3878,6 @@ class MainWindow(QMainWindow):
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(results)))
-        self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(self._proxy_results)))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(results)))
