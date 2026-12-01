@@ -164,6 +164,7 @@ async def check_proxy_batch(
     timeout: float = 4.0,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
+    result_callback: Callable[[dict[str, Any], int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Check a bounded batch with cooperative cancellation and progress updates."""
     if not 1 <= concurrency <= MAX_CONCURRENCY:
@@ -189,6 +190,12 @@ async def check_proxy_batch(
                 index, endpoint = item
                 results[index] = await check_proxy(endpoint, timeout=timeout)
                 completed += 1
+                if result_callback is not None:
+                    try:
+                        result_callback(results[index], completed, len(endpoints))
+                    except Exception:
+                        # UI/reporting callbacks must not abort network checks.
+                        pass
                 if progress_callback is not None:
                     try:
                         progress_callback(completed, len(endpoints))
