@@ -482,3 +482,32 @@ def test_batch_throttles_progress_but_keeps_every_live_result():
     assert progress[-1] == (50, 50)
     assert len(progress) < len(results)
     assert len(progress) <= 6
+
+
+def test_connect_timeout_can_be_configured_independently(monkeypatch):
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", FakeClient)
+    result = asyncio.run(check_proxy(
+        parse_proxy("192.0.2.10:8080"), timeout=8.0, connect_timeout=1.0
+    ))
+    assert result["status"] == "working"
+    assert FakeClient.last_kwargs["timeout"].read == 8.0
+    assert FakeClient.last_kwargs["timeout"].connect == 1.0
+
+
+def test_connect_timeout_is_capped_by_total_timeout(monkeypatch):
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", FakeClient)
+    asyncio.run(check_proxy(
+        parse_proxy("192.0.2.10:8080"), timeout=1.0, connect_timeout=5.0
+    ))
+    assert FakeClient.last_kwargs["timeout"].connect == 1.0
+
+
+def test_invalid_connect_timeout_is_rejected_without_network(monkeypatch):
+    def fail_client(**kwargs):
+        raise AssertionError("network client must not be created")
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", fail_client)
+    result = asyncio.run(check_proxy(
+        parse_proxy("192.0.2.10:8080"), connect_timeout=0
+    ))
+    assert result["error_code"] == "invalid_timeout"
+    assert result["latency_ms"] is None
