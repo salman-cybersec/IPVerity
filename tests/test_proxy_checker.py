@@ -349,3 +349,52 @@ def test_socks4_uses_compatible_async_transport(monkeypatch):
     factory.assert_called_once_with("socks4://192.0.2.10:1080")
     assert FakeClient.last_kwargs["transport"] is transport
     assert "proxy" not in FakeClient.last_kwargs
+
+
+
+def test_batch_emits_each_completed_result_for_live_updates():
+    from unittest.mock import patch
+
+    endpoints = [
+        parse_proxy("192.0.2.10:8080"),
+        parse_proxy("192.0.2.11:8080"),
+        parse_proxy("192.0.2.12:8080"),
+    ]
+    live = []
+
+    class InstantClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", InstantClient):
+        results = asyncio.run(check_proxy_batch(
+            endpoints,
+            concurrency=2,
+            result_callback=lambda result, done, total: live.append(
+                (result["status"], done, total)
+            ),
+        ))
+
+    assert len(results) == 3
+    assert len(live) == 3
+    assert sorted(item[1] for item in live) == [1, 2, 3]
+    assert all(item[0] == "working" and item[2] == 3 for item in live)
+
+
+def test_live_result_callback_failure_does_not_abort_batch():
+    from unittest.mock import patch
+
+    endpoints = [parse_proxy("192.0.2.10:8080"), parse_proxy("192.0.2.11:8080")]
+
+    class InstantClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    def broken_callback(result, done, total):
+        raise RuntimeError("UI callback failure")
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", InstantClient):
+        results = asyncio.run(check_proxy_batch(endpoints, result_callback=broken_callback))
+
+    assert len(results) == 2
+    assert all(item["status"] == "working" for item in results)
