@@ -398,3 +398,34 @@ def test_live_result_callback_failure_does_not_abort_batch():
 
     assert len(results) == 2
     assert all(item["status"] == "working" for item in results)
+
+
+def test_batch_cancel_exception_retains_only_completed_results_and_count():
+    import threading
+    from unittest.mock import patch
+    from ipverity.services.proxy_checker import BatchCheckCancelled
+
+    endpoints = [parse_proxy(f"192.0.2.{i}:8080") for i in (20, 21, 22)]
+    event = threading.Event()
+
+    class QuickClient(FakeClient):
+        async def get(self, url):
+            return FakeResponse({"ip": "8.8.4.4"})
+
+    def cancel_after_first(result, done, total):
+        if done == 1:
+            event.set()
+
+    async def run():
+        with pytest.raises(BatchCheckCancelled) as caught:
+            await check_proxy_batch(
+                endpoints, concurrency=1, cancel_event=event,
+                result_callback=cancel_after_first,
+            )
+        exc = caught.value
+        assert exc.completed_count == 1
+        assert exc.total == 3
+        assert [item for item in exc.completed_results if item is not None][0]["exit_ip"] == "8.8.4.4"
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", QuickClient):
+        asyncio.run(run())
