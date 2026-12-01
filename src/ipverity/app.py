@@ -3476,7 +3476,6 @@ class MainWindow(QMainWindow):
                 )
         working = sum(item.get("status") == "working" for item in self._proxy_results)
         completed = len(self._proxy_results)
-        total = completed + len([line for line, _ in parse_errors])  # invalid inputs are reported separately
         self.proxy_start_button.setEnabled(True)
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_progress.setFormat(f"Cancelled — {completed} completed")
