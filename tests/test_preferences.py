@@ -18,6 +18,11 @@ def test_preferences_are_bounded_and_ignore_unknown_fields():
     }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light"}
 
 
+def test_proxy_concurrency_can_use_full_checker_limit():
+    assert validate_preferences({"proxy_concurrency": 250})["proxy_concurrency"] == 250
+    assert validate_preferences({"proxy_concurrency": 999})["proxy_concurrency"] == 250
+
+
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
