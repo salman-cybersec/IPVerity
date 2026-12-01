@@ -415,3 +415,11 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         "p95_latency_ms": sorted(latencies)[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else None,
         "protocol_counts": protocol_counts, "failure_counts": failure_counts,
     }
+
+
+def failed_proxy_results(results: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
+    """Return copied failed-proxy rows for focused troubleshooting exports."""
+    return [
+        dict(item) for item in results
+        if isinstance(item, dict) and str(item.get("status", "")).casefold() == "failed"
+    ]

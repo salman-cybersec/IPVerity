@@ -682,3 +682,20 @@ def test_quality_proxy_results_rejects_invalid_threshold():
 
     with pytest.raises(ValueError):
         quality_proxy_results([], minimum_score=101)
+
+
+
+def test_failed_proxy_results_returns_only_copied_failed_rows():
+    from ipverity.services.proxy_checker import failed_proxy_results
+
+    source = [
+        {"proxy": "one.example:8080", "status": "failed", "error_code": "timeout"},
+        {"proxy": "two.example:8080", "status": "working"},
+        {"proxy": "three.example:8080", "status": "FAILED", "username": "private"},
+        None,
+    ]
+    selected = failed_proxy_results(source)
+    assert [item["proxy"] for item in selected] == ["one.example:8080", "three.example:8080"]
+    assert selected[0] is not source[0]
+    selected[0]["status"] = "changed"
+    assert source[0]["status"] == "failed"
