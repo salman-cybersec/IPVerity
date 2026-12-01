@@ -106,6 +106,10 @@ async def check_proxy(
             "trust_env": False,
             "follow_redirects": False,
             "headers": {"User-Agent": "IPVerity/0.1.0"},
+            # Each client checks exactly one proxy and is closed immediately.
+            # Disable idle keep-alive sockets and cap the per-proxy pool to one
+            # connection; batch parallelism is managed by the outer worker pool.
+            "limits": httpx.Limits(max_connections=1, max_keepalive_connections=0),
         }
         proxy_url = _proxy_url(endpoint)
         if endpoint.scheme == "socks4":
