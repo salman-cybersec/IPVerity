@@ -429,3 +429,29 @@ def test_batch_cancel_exception_retains_only_completed_results_and_count():
 
     with patch("ipverity.services.proxy_checker.httpx.AsyncClient", QuickClient):
         asyncio.run(run())
+
+def test_batch_worker_pool_never_exceeds_configured_concurrency():
+    from unittest.mock import patch
+
+    endpoints = [parse_proxy(f"192.0.2.{10 + (i % 200)}:8080") for i in range(40)]
+    active = 0
+    peak_active = 0
+
+    class TrackingClient(FakeClient):
+        async def get(self, url):
+            nonlocal active, peak_active
+            active += 1
+            peak_active = max(peak_active, active)
+            try:
+                await asyncio.sleep(0.01)
+                return FakeResponse({"ip": "8.8.8.8"})
+            finally:
+                active -= 1
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", TrackingClient):
+        results = asyncio.run(check_proxy_batch(endpoints, concurrency=4))
+
+    assert len(results) == len(endpoints)
+    assert all(item["status"] == "working" for item in results)
+    assert peak_active == 4
+
