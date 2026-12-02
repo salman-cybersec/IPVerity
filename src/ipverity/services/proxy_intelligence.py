@@ -2,13 +2,47 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+import time
 from typing import Any
 
 from ipverity.services.ip_lookup import lookup_ip
 from ipverity.services.risk_score import calculate_risk
 
 MAX_ENRICHED_EXIT_IPS = 25
+INTELLIGENCE_CACHE_TTL_SECONDS = 900
+INTELLIGENCE_CACHE_MAX_ENTRIES = 256
+
+# Successful public-IP lookups are reused across batches. This avoids repeatedly
+# querying the same exit IP when users scan rotating sessions from one gateway.
+_intelligence_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+_intelligence_cache_lock = threading.Lock()
+
+
+def _cached_lookup(address: str) -> dict[str, Any] | None:
+    now = time.monotonic()
+    with _intelligence_cache_lock:
+        entry = _intelligence_cache.get(address)
+        if entry is None:
+            return None
+        expires_at, data = entry
+        if expires_at <= now:
+            del _intelligence_cache[address]
+            return None
+        _intelligence_cache.move_to_end(address)
+        return dict(data)
+
+
+def _store_lookup(address: str, data: dict[str, Any]) -> None:
+    with _intelligence_cache_lock:
+        _intelligence_cache[address] = (
+            time.monotonic() + INTELLIGENCE_CACHE_TTL_SECONDS, dict(data)
+        )
+        _intelligence_cache.move_to_end(address)
+        while len(_intelligence_cache) > INTELLIGENCE_CACHE_MAX_ENTRIES:
+            _intelligence_cache.popitem(last=False)
 
 
 def enrich_proxy_results(
@@ -28,6 +62,13 @@ def enrich_proxy_results(
         if item.get("status") == "working" and item.get("exit_ip")
     ))[:max_unique_ips]
     lookups: dict[str, dict[str, Any]] = {}
+    uncached_ips: list[str] = []
+    for address in unique_ips:
+        cached = _cached_lookup(address)
+        if cached is None:
+            uncached_ips.append(address)
+        else:
+            lookups[address] = cached
 
     def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
         try:
@@ -36,13 +77,14 @@ def enrich_proxy_results(
             # Provider failures must not expose exception text or proxy credentials.
             return address, None
 
-    if unique_ips:
+    if uncached_ips:
         with ThreadPoolExecutor(max_workers=12) as pool:
-            futures = [pool.submit(fetch, address) for address in unique_ips]
+            futures = [pool.submit(fetch, address) for address in uncached_ips]
             for future in as_completed(futures):
                 address, data = future.result()
                 if data is not None:
                     lookups[address] = data
+                    _store_lookup(address, data)
 
     for item in results:
         address = item.get("exit_ip")
