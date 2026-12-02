@@ -696,7 +696,9 @@ class ProxyBatchWorker(QObject):
                 endpoints = filter_proxy_endpoints(
                     endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
                 )
-            if parsed_count and not endpoints:
+            if not endpoints:
+                # An empty or fully filtered batch is a completed no-op, not a
+                # reason to start an asyncio loop or leave the UI waiting.
                 self.finished.emit([], parse_errors)
                 return
             if self.cancel_event.is_set():
