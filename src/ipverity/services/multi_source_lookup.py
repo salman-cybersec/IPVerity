@@ -306,12 +306,23 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         data = lookup_ip(ip, timeout=timeout)
         returned_ip = data.get("ip")
         if returned_ip not in (None, ""):
+            if not isinstance(returned_ip, str):
+                raise IPLookupError("ipwho.is returned an invalid IP address.")
             try:
-                matches = ipaddress.ip_address(str(returned_ip)) == ipaddress.ip_address(ip)
+                parsed_returned_ip = ipaddress.ip_address(returned_ip)
+                matches = parsed_returned_ip == ipaddress.ip_address(ip)
             except ValueError:
                 matches = False
             if not matches:
                 raise IPLookupError("ipwho.is returned data for a different or invalid IP address.")
+        reported_version = data.get("version")
+        if reported_version is not None:
+            if isinstance(reported_version, bool) or reported_version not in (4, 6, "4", "6", "IPv4", "IPv6"):
+                raise IPLookupError("ipwho.is returned an invalid IP version.")
+            normalized_version = 6 if str(reported_version).casefold() in {"6", "ipv6"} else 4
+            if normalized_version != ipaddress.ip_address(ip).version:
+                raise IPLookupError("ipwho.is returned an IP version that does not match the requested address.")
+        data["ip"] = ip
         return data
 
     def fetch_ipapi() -> dict[str, Any]:

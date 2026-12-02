@@ -230,6 +230,46 @@ def test_provider_comparison_normalizes_equivalent_asn_network_and_coordinates()
     assert _comparison_value("IPv4", "version") == _comparison_value("4", "version")
 
 
+@pytest.mark.parametrize(
+    ("requested_ip", "reported_version"),
+    [("8.8.8.8", "IPv6"), ("2001:4860:4860::8888", 4), ("8.8.8.8", True), ("8.8.8.8", 5)],
+)
+def test_multi_source_lookup_rejects_ipwho_version_mismatch_or_invalid_version(
+    monkeypatch, requested_ip, reported_version
+):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": ip, "version": reported_version, "country": "Example"
+    })
+    monkeypatch.setattr(service, "_lookup_ipapi", lambda ip, timeout: {})
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available"
+    })
+
+    result = lookup_ip_multi_source(requested_ip)
+
+    assert result["provider_count"] == 1
+    assert "IP version" in result["provider_errors"]
+
+
+def test_ipwho_result_uses_canonical_requested_ip(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": "2001:4860:4860:0:0:0:0:8888", "version": "IPv6"
+    })
+    monkeypatch.setattr(service, "_lookup_ipapi", lambda ip, timeout: {})
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available"
+    })
+
+    result = lookup_ip_multi_source("2001:4860:4860::8888")
+
+    assert result["ip"] == "2001:4860:4860::8888"
+    assert result["provider_results"]["ipwho.is"]["version"] == "IPv6"
+
+
 def test_multi_source_lookup_rejects_ipwho_result_for_a_different_ip(monkeypatch):
     from ipverity.services import multi_source_lookup as service
 
