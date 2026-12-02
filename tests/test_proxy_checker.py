@@ -17,6 +17,10 @@ class FakeResponse:
     def raise_for_status(self):
         return None
 
+    @property
+    def text(self):
+        return str(self.payload.get("ip", "")) if isinstance(self.payload, dict) else str(self.payload)
+
     def json(self):
         return self.payload
 
@@ -36,6 +40,28 @@ class FakeClient:
 
     async def get(self, url):
         return type(self).response
+
+
+def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
+    class PlainTextResponse:
+        status_code = 200
+        text = "  8.8.4.4\n"
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            raise AssertionError("plain-text endpoint should not be JSON-decoded")
+
+    class PlainTextClient(FakeClient):
+        async def get(self, url):
+            assert url == "https://api.ipify.org"
+            return PlainTextResponse()
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", PlainTextClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["status"] == "working"
+    assert result["exit_ip"] == "8.8.4.4"
 
 
 def test_working_proxy_returns_public_exit_ip(monkeypatch):

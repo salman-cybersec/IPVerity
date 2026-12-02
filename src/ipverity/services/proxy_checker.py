@@ -18,7 +18,7 @@ from httpx_socks import AsyncProxyTransport
 
 from ipverity.services.proxy_parser import ProxyEndpoint
 
-DEFAULT_TEST_URL = "https://api.ipify.org?format=json"
+DEFAULT_TEST_URL = "https://api.ipify.org"
 MAX_CONCURRENCY = 250
 
 _FAILURE_GUIDANCE = {
@@ -132,10 +132,11 @@ async def check_proxy(
             result["error_code"] = "authentication_required"
             return _add_failure_guidance(result)
         response.raise_for_status()
-        payload = response.json()
-        raw_ip = payload.get("ip") if isinstance(payload, dict) else None
+        # ipify's default response is the address as plain text. Avoid JSON
+        # decoding and the extra query parameter on every single proxy check.
+        raw_ip = response.text.strip()
         try:
-            exit_ip = ipaddress.ip_address(str(raw_ip))
+            exit_ip = ipaddress.ip_address(raw_ip)
         except ValueError:
             result["error_code"] = "invalid_exit_ip"
             return _add_failure_guidance(result)
