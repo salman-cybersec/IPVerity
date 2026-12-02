@@ -3568,6 +3568,7 @@ class MainWindow(QMainWindow):
             self._proxy_resume_inflight_endpoints = []
             self._proxy_pending_endpoints = []
             self.proxy_table.setRowCount(0)
+            self.refresh_proxy_failure_filter_options()
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
         self.proxy_export_button.setEnabled(False)
@@ -3728,6 +3729,20 @@ class MainWindow(QMainWindow):
         if not results:
             return
         self._proxy_results.extend(results)
+        # Populate newly observed failure categories during the live run, without
+        # rescanning all prior results on every incoming batch.
+        known_categories = {
+            self.proxy_failure_filter.itemData(index)
+            for index in range(1, self.proxy_failure_filter.count())
+        }
+        has_new_category = any(
+            (category := normalize_proxy_failure_reason(
+                item.get("failure_category") or item.get("error_code")
+            )) and category not in known_categories
+            for item in results
+        )
+        if has_new_category:
+            self.refresh_proxy_failure_filter_options()
         self._proxy_live_pending.extend(results)
         if len(self._proxy_live_pending) >= 100:
             self.flush_proxy_live_results()
