@@ -52,6 +52,11 @@ def _validate_host_port(host: str, port_text: str) -> tuple[str, int]:
 
 def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
     """Parse URI and common IP:PORT credential formats."""
+    if not isinstance(value, str):
+        raise ValueError("Proxy entry must be text.")
+    if not isinstance(default_scheme, str):
+        raise ValueError("Default proxy scheme must be text.")
+    default_scheme = default_scheme.casefold()
     raw = value.strip()
     if not raw:
         raise ValueError("Proxy entry is empty.")
@@ -114,8 +119,10 @@ def parse_proxy_batch_detailed(
     max_entries: int = 5000,
 ) -> tuple[list[ProxyEndpoint], list[tuple[int, str]], int]:
     """Parse a batch and return unique endpoints, line errors, and duplicate count."""
-    if not 1 <= max_entries <= 5000:
-        raise ValueError("Batch limit must be between 1 and 5000.")
+    if not isinstance(text, str):
+        raise ValueError("Proxy batch must be text.")
+    if isinstance(max_entries, bool) or not isinstance(max_entries, int) or not 1 <= max_entries <= 5000:
+        raise ValueError("Batch limit must be an integer between 1 and 5000.")
     endpoints: list[ProxyEndpoint] = []
     errors: list[tuple[int, str]] = []
     seen: set[tuple[str, str, int, str | None, str | None]] = set()

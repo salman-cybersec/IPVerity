@@ -139,3 +139,36 @@ def test_proxy_ip_version_from_display(proxy, expected):
     from ipverity.services.proxy_parser import proxy_ip_version_from_display
 
     assert proxy_ip_version_from_display(proxy) == expected
+
+
+@pytest.mark.parametrize("value", [None, 123, b"192.0.2.1:8080", [], {}])
+def test_parse_proxy_rejects_non_text_input(value):
+    with pytest.raises(ValueError, match="must be text"):
+        parse_proxy(value)
+
+
+@pytest.mark.parametrize("scheme", [None, 1, [], {}])
+def test_parse_proxy_rejects_non_text_default_scheme(scheme):
+    with pytest.raises(ValueError, match="scheme must be text"):
+        parse_proxy("192.0.2.1:8080", default_scheme=scheme)
+
+
+def test_parse_proxy_normalizes_default_scheme_case():
+    endpoint = parse_proxy("192.0.2.1:8080", default_scheme="SOCKS5")
+    assert endpoint.scheme == "socks5"
+
+
+@pytest.mark.parametrize("batch", [None, 123, b"192.0.2.1:8080", [], {}])
+def test_parse_proxy_batch_rejects_non_text_input(batch):
+    from ipverity.services.proxy_parser import parse_proxy_batch_detailed
+
+    with pytest.raises(ValueError, match="batch must be text"):
+        parse_proxy_batch_detailed(batch)
+
+
+@pytest.mark.parametrize("limit", [True, False, 1.5, "10", None, 0, 5001])
+def test_parse_proxy_batch_rejects_invalid_entry_limit(limit):
+    from ipverity.services.proxy_parser import parse_proxy_batch_detailed
+
+    with pytest.raises(ValueError, match="integer between 1 and 5000"):
+        parse_proxy_batch_detailed("192.0.2.1:8080", max_entries=limit)
