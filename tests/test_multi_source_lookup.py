@@ -708,7 +708,7 @@ def test_ipapi_accepts_valid_optional_asn_values(monkeypatch, asn):
     assert service._lookup_ipapi("8.8.8.8", 5)["asn"] == asn
 
 
-@pytest.mark.parametrize("asn", [True, False, 15169.0, "AS", "AS-15169", "not-an-asn", "15169 AS"])
+@pytest.mark.parametrize("asn", [True, False, 15169.0, "AS", "AS-15169", "not-an-asn", "15169 AS", "  "])
 def test_ipapi_rejects_malformed_asn_values(monkeypatch, asn):
     from ipverity.services import multi_source_lookup as service
 
