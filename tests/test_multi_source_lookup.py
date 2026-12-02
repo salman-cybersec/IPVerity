@@ -560,3 +560,27 @@ def test_rdap_accepts_structured_string_owner_vcard(monkeypatch):
     result = service._lookup_rdap("8.8.8.8", 5)
 
     assert result["network_owner"] == "Example Network"
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True, False, float("nan"), float("inf"), -float("inf"), "5", None])
+def test_multi_source_lookup_rejects_invalid_timeout(timeout):
+    with pytest.raises(ValueError, match="finite positive"):
+        lookup_ip_multi_source("8.8.8.8", timeout=timeout)
+
+
+@pytest.mark.parametrize("timeout", [0.1, 1, 10.5])
+def test_multi_source_lookup_accepts_positive_numeric_timeout(monkeypatch, timeout):
+    from ipverity.services import multi_source_lookup as service
+
+    monkeypatch.setattr(service, "lookup_ip", lambda ip, timeout: {
+        "ip": ip, "country": "United States", "source": "ipwho.is"
+    })
+    monkeypatch.setattr(service, "_lookup_ipapi", lambda ip, timeout: {})
+    monkeypatch.setattr(service, "_lookup_rdap", lambda ip, timeout: {
+        "rdap_status": "Available"
+    })
+
+    result = lookup_ip_multi_source("8.8.8.8", timeout=timeout)
+
+    assert result["ip"] == "8.8.8.8"
+    assert result["provider_count"] == 1

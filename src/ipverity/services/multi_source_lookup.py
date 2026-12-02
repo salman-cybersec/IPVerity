@@ -281,6 +281,13 @@ def _comparison_value(value: Any, field: str = "") -> str:
 def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     """Query ipwho.is and ipapi.co concurrently; preserve partial results."""
     ip = normalize_ip(value)
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        raise ValueError("timeout must be a finite positive number.")
     results: dict[str, dict[str, Any]] = {}
     failures: dict[str, str] = {}
 
