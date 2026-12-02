@@ -520,3 +520,53 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         "success_rate_percent": round(len(working) * 100 / len(completed), 2) if completed else 0.0,
         "average_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
         "fastest_latency_ms": min(latencies) if latencies else None,
+        "slowest_latency_ms": max(latencies) if latencies else None,
+        "p95_latency_ms": sorted(latencies)[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else None,
+        "protocol_counts": protocol_counts, "failure_counts": failure_counts,
+    }
+
+
+def failed_proxy_results(results: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
+    """Return copied failed-proxy rows for focused troubleshooting exports."""
+    return [
+        dict(item) for item in results
+        if isinstance(item, dict) and str(item.get("status", "")).casefold() == "failed"
+    ]
+
+
+def proxy_failure_reason_counts(results: list[dict[str, Any] | None]) -> dict[str, int]:
+    """Count failed results by normalized reason for filter controls and summaries."""
+    counts: dict[str, int] = {}
+    for item in results:
+        if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
+            continue
+        reason = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
+        counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
+def normalize_proxy_failure_reason(value: Any) -> str:
+    """Normalize external/error-derived labels for safe, compact CSV output."""
+    raw = str(value or "unknown").strip().casefold()
+    normalized = "".join(
+        char if char.isascii() and (char.isalnum() or char in "_-") else "_"
+        for char in raw
+    )
+    normalized = re.sub(r"[_-]{2,}", "_", normalized)[:64].strip("_-")
+    return normalized or "unknown"
+
+
+def summarize_proxy_failures(results: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
+    """Summarize failed checks by safe reason labels, excluding proxy addresses and credentials."""
+    counts: dict[str, int] = {}
+    total = 0
+    for item in results:
+        if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
+            continue
+        category = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
+        counts[category] = counts.get(category, 0) + 1
+        total += 1
+    return [
+        {"failure_reason": category, "count": count, "percentage": round(count * 100 / total, 2)}
+        for category, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0].casefold()))
+    ]
