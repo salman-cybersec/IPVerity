@@ -207,6 +207,16 @@ def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
 
 
 
+
+def test_cancelled_proxy_results_are_quality_ranked_after_resume_merge():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    handler = source.split("def show_proxy_cancelled_with_results", 1)[1].split(
+        "def show_proxy_error", 1
+    )[0]
+    merge = handler.index("self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]")
+    ranking = handler.index("self._proxy_results = rank_proxy_results(self._proxy_results)")
+    assert ranking > merge
+
 def test_proxy_resume_error_restores_snapshot_without_duplicate_live_results():
     from ipverity.app import restore_proxy_resume_snapshot
 

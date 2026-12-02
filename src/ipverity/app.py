@@ -3866,6 +3866,8 @@ class MainWindow(QMainWindow):
         if getattr(self, "_proxy_resume_base_results", None):
             self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
             self._proxy_resume_base_results = []
+        # Keep cancelled batches in the same quality-ranked order as completed runs.
+        self._proxy_results = rank_proxy_results(self._proxy_results)
         self.proxy_resume_button.setEnabled(bool(self._proxy_pending_endpoints))
         self.apply_proxy_filters()
         saved_count = 0
