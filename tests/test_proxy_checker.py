@@ -925,3 +925,28 @@ def test_batch_retries_transient_proxy_dns_failure():
     assert results[0]["exit_ip"] == "8.8.8.8"
     assert results[0]["retry_count"] == 1
     assert "secret" not in str(results)
+
+
+@pytest.mark.parametrize(
+    "cause_factory,expected_code,expected_category",
+    [
+        (lambda: __import__("socket").gaierror(-2, "resolver failure"), "proxy_dns_error", "dns_resolution"),
+        (lambda: __import__("ssl").SSLCertVerificationError("certificate failure"), "proxy_tls_error", "tls_handshake"),
+    ],
+)
+def test_wrapped_proxy_transport_failures_keep_specific_classification(
+    monkeypatch, cause_factory, expected_code, expected_category
+):
+    class WrappedProxyFailureClient(FakeClient):
+        async def get(self, url):
+            error = httpx.ProxyError("proxy transport failed")
+            raise error from cause_factory()
+
+    monkeypatch.setattr(
+        "ipverity.services.proxy_checker.httpx.AsyncClient",
+        WrappedProxyFailureClient,
+    )
+    result = asyncio.run(check_proxy(parse_proxy("user:secret@gateway.example.net:8080")))
+    assert result["error_code"] == expected_code
+    assert result["failure_category"] == expected_category
+    assert "secret" not in str(result)

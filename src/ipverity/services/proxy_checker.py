@@ -206,14 +206,17 @@ async def check_proxy(
     except (httpx.TimeoutException, TimeoutError):
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
         result["error_code"] = "timeout"
-    except httpx.ProxyError:
-        result["error_code"] = "proxy_connection_error"
-    except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
-        # Distinguish gateway hostname resolution from generic socket failures.
-        result["error_code"] = (
-            "proxy_dns_error" if _has_dns_resolution_error(exc) else
-            "proxy_tls_error" if _has_tls_error(exc) else "connection_error"
-        )
+    except (httpx.ProxyError, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
+        # Proxy transports may wrap DNS/TLS failures as ProxyError rather than
+        # ConnectError. Inspect the cause chain before using the generic class.
+        if _has_dns_resolution_error(exc):
+            result["error_code"] = "proxy_dns_error"
+        elif _has_tls_error(exc):
+            result["error_code"] = "proxy_tls_error"
+        elif isinstance(exc, httpx.ProxyError):
+            result["error_code"] = "proxy_connection_error"
+        else:
+            result["error_code"] = "connection_error"
     except httpx.HTTPStatusError as exc:
         result["error_code"] = f"http_{exc.response.status_code}"
     except (httpx.HTTPError, ValueError, TypeError):
