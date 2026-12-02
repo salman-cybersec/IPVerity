@@ -523,6 +523,28 @@ def test_batch_retries_transient_connection_failure_once():
     assert results[0]["retry_count"] == 1
 
 
+def test_batch_retries_transient_read_failure():
+    from unittest.mock import patch
+
+    endpoint = parse_proxy("192.0.2.10:8080")
+    attempts = 0
+
+    class FlakyClient(FakeClient):
+        async def get(self, url):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise httpx.ReadError("temporary socket reset")
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyClient):
+        results = asyncio.run(check_proxy_batch([endpoint], retry_attempts=1))
+
+    assert attempts == 2
+    assert results[0]["status"] == "working"
+    assert results[0]["retry_count"] == 1
+
+
 def test_batch_does_not_retry_authentication_failures():
     from unittest.mock import patch
 

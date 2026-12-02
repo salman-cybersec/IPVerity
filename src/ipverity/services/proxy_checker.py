@@ -150,7 +150,9 @@ async def check_proxy(
         result["error_code"] = "timeout"
     except httpx.ProxyError:
         result["error_code"] = "proxy_connection_error"
-    except httpx.ConnectError:
+    except (httpx.NetworkError, httpx.RemoteProtocolError):
+        # Transient socket resets and malformed/truncated upstream exchanges
+        # are connection failures too; the batch retry policy can recover them.
         result["error_code"] = "connection_error"
     except httpx.HTTPStatusError as exc:
         result["error_code"] = f"http_{exc.response.status_code}"
