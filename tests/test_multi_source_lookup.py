@@ -583,7 +583,8 @@ def test_multi_source_lookup_accepts_positive_numeric_timeout(monkeypatch, timeo
     result = lookup_ip_multi_source("8.8.8.8", timeout=timeout)
 
     assert result["ip"] == "8.8.8.8"
-    assert result["provider_count"] == 1
+    assert result["provider_count"] == 2
+    assert result["source"] == "ipwho.is + ipapi.co"
 
 
 @pytest.mark.parametrize("event_date", [
