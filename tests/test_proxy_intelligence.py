@@ -57,3 +57,61 @@ def test_enrichment_limit_is_enforced():
     import pytest
     with pytest.raises(ValueError):
         enrich_proxy_results([], max_unique_ips=26)
+
+
+
+def test_enrichment_cancellation_does_not_wait_for_inflight_provider_lookup(monkeypatch):
+    import threading
+    import time
+
+    started = threading.Event()
+    release = threading.Event()
+    cancel = threading.Event()
+
+    def slow_lookup(address, *, timeout):
+        started.set()
+        release.wait(timeout=2)
+        return {
+            "ip": address, "country": "United States", "source": "test",
+            "checked_at": "2026-01-01T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip", slow_lookup)
+    results = [{"status": "working", "exit_ip": "8.8.8.8"}]
+    output = []
+
+    thread = threading.Thread(
+        target=lambda: output.extend(enrich_proxy_results(results, cancel_event=cancel))
+    )
+    thread.start()
+    assert started.wait(timeout=1)
+    cancel.set()
+    thread.join(timeout=0.5)
+    try:
+        assert not thread.is_alive()
+        assert output[0]["status"] == "working"
+        assert "intelligence_note" in output[0]
+    finally:
+        release.set()
+        thread.join(timeout=1)
+
+
+def test_enrichment_cancelled_before_submission_skips_provider_calls(monkeypatch):
+    import threading
+
+    cancel = threading.Event()
+    cancel.set()
+    calls = []
+
+    def lookup(address, *, timeout):
+        calls.append(address)
+        raise AssertionError("lookup should not start after cancellation")
+
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip", lookup)
+    result = enrich_proxy_results(
+        [{"status": "working", "exit_ip": "1.1.1.1"}],
+        cancel_event=cancel,
+    )[0]
+    assert calls == []
+    assert result["status"] == "working"
+    assert "intelligence_note" in result

@@ -728,7 +728,7 @@ class ProxyBatchWorker(QObject):
                 return
             if self.enrich_exit_ips:
                 self.stage.emit("Enriching exit IP intelligence…")
-                final_results = enrich_proxy_results(results)
+                final_results = enrich_proxy_results(results, cancel_event=self.cancel_event)
             else:
                 self.stage.emit("Connectivity checks complete — exit IP enrichment skipped.")
                 final_results = results

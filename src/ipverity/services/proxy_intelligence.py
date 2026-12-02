@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import threading
 import time
 from typing import Any
@@ -58,6 +58,7 @@ def enrich_proxy_results(
     results: list[dict[str, Any]],
     *,
     max_unique_ips: int = MAX_ENRICHED_EXIT_IPS,
+    cancel_event: threading.Event | None = None,
 ) -> list[dict[str, Any]]:
     """Enrich a bounded number of distinct successful exit IPs.
 
@@ -87,13 +88,39 @@ def enrich_proxy_results(
             return address, None
 
     if uncached_ips:
-        with ThreadPoolExecutor(max_workers=12) as pool:
-            futures = [pool.submit(fetch, address) for address in uncached_ips]
-            for future in as_completed(futures):
-                address, data = future.result()
-                if data is not None:
-                    lookups[address] = data
-                    _store_lookup(address, data)
+        pool = ThreadPoolExecutor(max_workers=12)
+        futures = {
+            pool.submit(fetch, address): address
+            for address in uncached_ips
+            if cancel_event is None or not cancel_event.is_set()
+        }
+        pending = set(futures)
+        cancelled = False
+        try:
+            while pending:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    break
+                done, pending = wait(pending, timeout=0.05, return_when=FIRST_COMPLETED)
+                for future in done:
+                    if future.cancelled():
+                        continue
+                    try:
+                        address, data = future.result()
+                    except Exception:
+                        continue
+                    if data is not None:
+                        lookups[address] = data
+                        _store_lookup(address, data)
+        finally:
+            if cancelled or (cancel_event is not None and cancel_event.is_set()):
+                for future in pending:
+                    future.cancel()
+                # Running lookups have a finite 3-second HTTP timeout. Do not
+                # block the UI worker while those already-started calls unwind.
+                pool.shutdown(wait=False, cancel_futures=True)
+            else:
+                pool.shutdown(wait=True)
 
     for item in results:
         address = item.get("exit_ip")
