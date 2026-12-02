@@ -4177,6 +4177,8 @@ class MainWindow(QMainWindow):
         format_filter = self.proxy_format_filter.currentText() if hasattr(self, "proxy_format_filter") else "Any format"
         failure_filter = self.proxy_failure_filter.currentData() if hasattr(self, "proxy_failure_filter") else ""
         max_risk = self.proxy_risk_filter.value()
+        min_quality = self.proxy_min_quality_filter.value()
+        max_latency = self.proxy_max_latency_filter.value()
         filtered = []
         for result in self._proxy_results:
             if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
@@ -4189,7 +4191,6 @@ class MainWindow(QMainWindow):
                     continue
             if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
                 continue
-            exit_ip = str(result.get("exit_ip") or "")
             proxy_ip_version = result.get("proxy_ip_version") or proxy_ip_version_from_display(str(result.get("proxy") or ""))
             if ip_version_filter == "IPv4" and proxy_ip_version not in ("IPv4", "Unknown"):
                 continue
@@ -4212,12 +4213,11 @@ class MainWindow(QMainWindow):
                 except (TypeError, ValueError):
                     pass
             try:
-                if int(result.get("quality_score", 0) or 0) < self.proxy_min_quality_filter.value():
+                if int(result.get("quality_score", 0) or 0) < min_quality:
                     continue
             except (TypeError, ValueError):
-                if self.proxy_min_quality_filter.value() > 0:
+                if min_quality > 0:
                     continue
-            max_latency = self.proxy_max_latency_filter.value()
             if max_latency > 0:
                 try:
                     if float(result.get("latency_ms")) > max_latency:
