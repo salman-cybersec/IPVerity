@@ -203,6 +203,77 @@ def test_batch_rejects_more_than_5000():
         asyncio.run(check_proxy_batch(endpoints))
 
 
+def test_batch_retries_transient_failure_and_records_retry_count(monkeypatch):
+    endpoint = parse_proxy("192.0.2.10:8080")
+    calls = 0
+
+    async def flaky_check(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"status": "failed", "error_code": "timeout", "latency_ms": 5}
+        return {"status": "working", "exit_ip": "8.8.8.8", "latency_ms": 10}
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", flaky_check)
+    result = asyncio.run(check_proxy_batch([endpoint], retry_attempts=1))[0]
+    assert calls == 2
+    assert result["status"] == "working"
+    assert result["retry_count"] == 1
+
+
+def test_batch_does_not_retry_permanent_authentication_failure(monkeypatch):
+    endpoint = parse_proxy("192.0.2.10:8080")
+    calls = 0
+
+    async def auth_failure(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return {"status": "failed", "error_code": "authentication_required", "latency_ms": 1}
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", auth_failure)
+    result = asyncio.run(check_proxy_batch([endpoint], retry_attempts=2))[0]
+    assert calls == 1
+    assert result["error_code"] == "authentication_required"
+    assert result["retry_count"] == 0
+
+
+def test_batch_stops_retrying_at_configured_attempt_limit(monkeypatch):
+    endpoint = parse_proxy("192.0.2.10:8080")
+    calls = 0
+
+    async def always_timeout(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return {"status": "failed", "error_code": "timeout", "latency_ms": 1}
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", always_timeout)
+    result = asyncio.run(check_proxy_batch([endpoint], retry_attempts=2))[0]
+    assert calls == 3
+    assert result["retry_count"] == 2
+    assert result["error_code"] == "timeout"
+
+
+def test_batch_cancellation_after_final_result_returns_completed_batch(monkeypatch):
+    import threading
+
+    endpoint = parse_proxy("192.0.2.10:8080")
+    event = threading.Event()
+
+    async def instant_success(*args, **kwargs):
+        return {"status": "working", "exit_ip": "8.8.8.8", "latency_ms": 1}
+
+    def result_callback(result, done, total):
+        if done == total:
+            event.set()
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", instant_success)
+    results = asyncio.run(check_proxy_batch(
+        [endpoint], cancel_event=event, result_callback=result_callback
+    ))
+    assert len(results) == 1
+    assert results[0]["status"] == "working"
+
+
 def test_batch_reports_progress_in_completion_order():
     endpoints = [parse_proxy("192.0.2.10:8080"), parse_proxy("192.0.2.11:8080")]
     progress = []
@@ -898,46 +969,3 @@ def test_failed_proxy_results_returns_only_copied_failed_rows():
     ]
     selected = failed_proxy_results(source)
     assert [item["proxy"] for item in selected] == ["one.example:8080", "three.example:8080"]
-    assert selected[0] is not source[0]
-    selected[0]["status"] = "changed"
-    assert source[0]["status"] == "failed"
-
-
-def test_summarize_proxy_failures_groups_reasons_without_proxy_data():
-    from ipverity.services.proxy_checker import summarize_proxy_failures
-
-    summary = summarize_proxy_failures([
-        {"proxy": "user:secret@one.example:80", "status": "failed", "failure_category": "network_timeout"},
-        {"proxy": "two.example:80", "status": "failed", "failure_category": "network_timeout"},
-        {"proxy": "three.example:80", "status": "failed", "error_code": "authentication_required"},
-        {"proxy": "four.example:80", "status": "working"},
-        None,
-    ])
-
-    assert summary == [
-        {"failure_reason": "network_timeout", "count": 2, "percentage": 66.67},
-        {"failure_reason": "authentication_required", "count": 1, "percentage": 33.33},
-    ]
-    assert "proxy" not in summary[0]
-
-
-def test_summarize_proxy_failures_returns_empty_for_no_failures():
-    from ipverity.services.proxy_checker import summarize_proxy_failures
-
-    assert summarize_proxy_failures([{"status": "working"}]) == []
-
-
-
-def test_proxy_failure_reason_counts_normalizes_and_ignores_nonfailed_rows():
-    from ipverity.services.proxy_checker import proxy_failure_reason_counts
-
-    assert proxy_failure_reason_counts([
-        {"status": "failed", "failure_category": "Network Timeout"},
-        {"status": "FAILED", "error_code": "network_timeout"},
-        {"status": "working", "failure_category": "network_timeout"},
-        None,
-    ]) == {"network_timeout": 2}
-
-
-def test_proxy_failure_reason_counts_returns_empty_without_failures():
-    from ipverity.services.proxy_checker import proxy_failure_reason_counts

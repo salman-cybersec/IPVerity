@@ -381,7 +381,11 @@ async def check_proxy_batch(
         if cancel_event is not None:
             monitor = asyncio.create_task(watch_cancel_event())
         await asyncio.gather(*workers)
-        if cancel_event is not None and cancel_event.is_set():
+        if (
+            cancel_event is not None
+            and cancel_event.is_set()
+            and completed < len(endpoints)
+        ):
             raise asyncio.CancelledError
         return [item if item is not None else _result_base(endpoints[i])
                 for i, item in enumerate(results)]
