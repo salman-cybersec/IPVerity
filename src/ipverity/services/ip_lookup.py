@@ -33,7 +33,7 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     try:
         response = httpx.get(
             f"{API_BASE}/{ip}",
-            params={"fields": "success,message,ip,type,continent,country,country_code,region,region_code,city,postal,latitude,longitude,timezone,connection,security,flag,calling_code"},
+            params={"fields": "success,message,ip,type,continent,country,capital,country_code,region,region_code,city,postal,latitude,longitude,timezone,connection,security,flag,calling_code"},
             timeout=timeout,
             follow_redirects=False,
             headers={"User-Agent": "IPVerity/0.1.0"},
