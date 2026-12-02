@@ -723,3 +723,16 @@ def test_summarize_proxy_failures_returns_empty_for_no_failures():
     from ipverity.services.proxy_checker import summarize_proxy_failures
 
     assert summarize_proxy_failures([{"status": "working"}]) == []
+
+def test_summarize_proxy_failures_sanitizes_formula_like_and_long_labels():
+    from ipverity.services.proxy_checker import summarize_proxy_failures
+
+    summary = summarize_proxy_failures([
+        {"status": "failed", "failure_category": '=HYPERLINK("https://bad.example")'},
+        {"status": "failed", "failure_category": "A" * 100},
+    ])
+
+    assert summary[0]["failure_reason"] == "hyperlink_https_bad_example"
+    assert len(summary[1]["failure_reason"]) == 64
+    assert all(row["failure_reason"][0].isalnum() for row in summary)
+
