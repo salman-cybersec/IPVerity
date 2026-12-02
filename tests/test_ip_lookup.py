@@ -94,3 +94,34 @@ def test_lookup_accepts_missing_optional_nested_objects(monkeypatch):
     assert result["isp"] is None
     assert result["is_proxy"] is None
 
+@pytest.mark.parametrize("reported_ip", ["1.1.1.1", "not-an-ip", 123, "192.168.1.1"])
+def test_lookup_rejects_provider_response_for_wrong_or_invalid_ip(monkeypatch, reported_ip):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "ip": reported_ip}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    with pytest.raises(ip_lookup.IPLookupError, match="Provider returned|does not match"):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
+def test_lookup_allows_provider_response_without_echoed_ip(monkeypatch):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    assert ip_lookup.lookup_ip("8.8.8.8")["ip"] == "8.8.8.8"
+

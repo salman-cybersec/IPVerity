@@ -47,6 +47,17 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
         reason = payload.get("message", "Provider returned an unsuccessful response.") if isinstance(payload, dict) else "Invalid provider response."
         raise IPLookupError(str(reason))
 
+    reported_ip = payload.get("ip")
+    if reported_ip is not None:
+        if not isinstance(reported_ip, str):
+            raise IPLookupError("Provider returned an invalid IP address for this lookup.")
+        try:
+            normalized_reported_ip = normalize_ip(reported_ip)
+        except ValueError as exc:
+            raise IPLookupError("Provider returned an invalid IP address for this lookup.") from exc
+        if normalized_reported_ip != ip:
+            raise IPLookupError("Provider response IP does not match the requested address.")
+
     connection = payload.get("connection")
     security = payload.get("security")
     timezone_data = payload.get("timezone")
