@@ -47,9 +47,15 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
         reason = payload.get("message", "Provider returned an unsuccessful response.") if isinstance(payload, dict) else "Invalid provider response."
         raise IPLookupError(str(reason))
 
-    connection = payload.get("connection") or {}
-    security = payload.get("security") or {}
-    timezone_data = payload.get("timezone") or {}
+    connection = payload.get("connection")
+    security = payload.get("security")
+    timezone_data = payload.get("timezone")
+    if connection is None:
+        connection = {}
+    if security is None:
+        security = {}
+    if timezone_data is None:
+        timezone_data = {}
     if not isinstance(connection, dict) or not isinstance(security, dict):
         raise IPLookupError("Provider returned malformed network or security details.")
     return {

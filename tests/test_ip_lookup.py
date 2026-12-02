@@ -50,3 +50,47 @@ def test_lookup_requests_and_returns_capital(monkeypatch):
 
     assert "capital" in captured["params"]["fields"].split(",")
     assert result["capital"] == "Washington, D.C."
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("connection", []),
+        ("connection", ""),
+        ("connection", 0),
+        ("security", []),
+        ("security", ""),
+        ("security", 0),
+    ],
+)
+def test_lookup_rejects_malformed_empty_nested_objects(monkeypatch, field, bad_value):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, field: bad_value}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    with pytest.raises(ip_lookup.IPLookupError, match="malformed network or security"):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
+def test_lookup_accepts_missing_optional_nested_objects(monkeypatch):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "ip": "8.8.8.8"}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    result = ip_lookup.lookup_ip("8.8.8.8")
+    assert result["isp"] is None
+    assert result["is_proxy"] is None
+
