@@ -3076,7 +3076,8 @@ class MainWindow(QMainWindow):
 
         if len(providers) == 2:
             fields = (
-                ("Country", "country"), ("Region / State", "region"),
+                ("Country", "country"), ("Capital", "capital"),
+                ("Region / State", "region"),
                 ("City", "city"), ("Postal code", "postal"),
                 ("ISP", "isp"), ("ASN", "asn"), ("Network", "network"),
                 ("Timezone", "timezone"), ("Latitude", "latitude"),
