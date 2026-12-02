@@ -158,6 +158,21 @@ def parse_proxy_batch(
     return endpoints, errors
 
 
+
+def proxy_ip_version_from_display(value: str) -> str:
+    """Return the IP family encoded in a displayed proxy endpoint.
+
+    DNS hostnames remain Unknown because their resolved address family is not
+    knowable from the configured hostname alone.
+    """
+    try:
+        endpoint = parse_proxy(value)
+        address = ipaddress.ip_address(endpoint.host)
+    except (ValueError, TypeError):
+        return "Unknown"
+    return f"IPv{address.version}"
+
+
 def filter_proxy_endpoints(
     endpoints: list[ProxyEndpoint],
     *,

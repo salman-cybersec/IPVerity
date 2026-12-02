@@ -122,3 +122,20 @@ def test_parse_proxy_batch_reports_duplicate_entries_without_exposing_credential
     assert len(errors) == 1
     assert duplicates == 1
     assert "secret" not in str(endpoints)
+
+
+@pytest.mark.parametrize(
+    "proxy,expected",
+    [
+        ("192.0.2.10:8080", "IPv4"),
+        ("http://user:pass@192.0.2.10:8080", "IPv4"),
+        ("[2001:db8::10]:8080", "IPv6"),
+        ("socks5://user:pass@[2001:db8::10]:1080", "IPv6"),
+        ("gateway.example.net:8080", "Unknown"),
+        ("not a proxy", "Unknown"),
+    ],
+)
+def test_proxy_ip_version_from_display(proxy, expected):
+    from ipverity.services.proxy_parser import proxy_ip_version_from_display
+
+    assert proxy_ip_version_from_display(proxy) == expected
