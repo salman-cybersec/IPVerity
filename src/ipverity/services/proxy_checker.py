@@ -423,3 +423,19 @@ def failed_proxy_results(results: list[dict[str, Any] | None]) -> list[dict[str,
         dict(item) for item in results
         if isinstance(item, dict) and str(item.get("status", "")).casefold() == "failed"
     ]
+
+
+def summarize_proxy_failures(results: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
+    """Summarize failed checks by reason without including proxy addresses or credentials."""
+    counts: dict[str, int] = {}
+    total = 0
+    for item in results:
+        if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
+            continue
+        category = str(item.get("failure_category") or item.get("error_code") or "unknown").strip() or "unknown"
+        counts[category] = counts.get(category, 0) + 1
+        total += 1
+    return [
+        {"failure_reason": category, "count": count, "percentage": round(count * 100 / total, 2)}
+        for category, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0].casefold()))
+    ]

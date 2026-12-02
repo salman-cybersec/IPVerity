@@ -699,3 +699,27 @@ def test_failed_proxy_results_returns_only_copied_failed_rows():
     assert selected[0] is not source[0]
     selected[0]["status"] = "changed"
     assert source[0]["status"] == "failed"
+
+
+def test_summarize_proxy_failures_groups_reasons_without_proxy_data():
+    from ipverity.services.proxy_checker import summarize_proxy_failures
+
+    summary = summarize_proxy_failures([
+        {"proxy": "user:secret@one.example:80", "status": "failed", "failure_category": "network_timeout"},
+        {"proxy": "two.example:80", "status": "failed", "failure_category": "network_timeout"},
+        {"proxy": "three.example:80", "status": "failed", "error_code": "authentication_required"},
+        {"proxy": "four.example:80", "status": "working"},
+        None,
+    ])
+
+    assert summary == [
+        {"failure_reason": "network_timeout", "count": 2, "percentage": 66.67},
+        {"failure_reason": "authentication_required", "count": 1, "percentage": 33.33},
+    ]
+    assert "proxy" not in summary[0]
+
+
+def test_summarize_proxy_failures_returns_empty_for_no_failures():
+    from ipverity.services.proxy_checker import summarize_proxy_failures
+
+    assert summarize_proxy_failures([{"status": "working"}]) == []
