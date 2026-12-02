@@ -106,10 +106,12 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
             raise IPLookupError(f"Provider returned an invalid network {field} value.")
 
     asn_value = connection.get("asn")
-    if asn_value is not None and (
-        isinstance(asn_value, bool) or not isinstance(asn_value, (int, str))
-    ):
-        raise IPLookupError("Provider returned an invalid ASN value.")
+    if asn_value is not None:
+        if isinstance(asn_value, bool) or not isinstance(asn_value, (int, str)):
+            raise IPLookupError("Provider returned an invalid ASN value.")
+        asn_text = str(asn_value).strip()
+        if asn_text and not asn_text.upper().removeprefix("AS").isdigit():
+            raise IPLookupError("Provider returned an invalid ASN value.")
 
     for flag in ("proxy", "vpn", "tor", "relay", "hosting"):
         flag_value = security.get(flag)

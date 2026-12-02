@@ -257,6 +257,37 @@ def test_lookup_rejects_malformed_asn(monkeypatch, bad_value):
         ip_lookup.lookup_ip("8.8.8.8")
 
 
+@pytest.mark.parametrize("asn", ["AS15169", "15169", 15169, None, ""])
+def test_lookup_accepts_valid_optional_asn_identifiers(monkeypatch, asn):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "connection": {"asn": asn}}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    assert ip_lookup.lookup_ip("8.8.8.8")["asn"] == asn
+
+
+@pytest.mark.parametrize("asn", ["AS", "AS-15169", "not-an-asn", "15169 AS", "  "])
+def test_lookup_rejects_malformed_asn_identifiers(monkeypatch, asn):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "connection": {"asn": asn}}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    with pytest.raises(ip_lookup.IPLookupError, match="invalid ASN"):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
 def test_lookup_accepts_valid_timezone_flag_and_network_metadata(monkeypatch):
     from ipverity.services import ip_lookup
 
