@@ -244,6 +244,21 @@ def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
     assert result["exit_ip"] is None
 
 
+def test_proxy_tls_failure_has_specific_guidance(monkeypatch):
+    import ssl
+
+    class TlsFailureClient(FakeClient):
+        async def get(self, url):
+            error = httpx.ConnectError("TLS handshake failed")
+            raise error from ssl.SSLCertVerificationError("certificate verify failed")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", TlsFailureClient)
+    result = asyncio.run(check_proxy(parse_proxy("https://gateway.example.net:8443")))
+    assert result["error_code"] == "proxy_tls_error"
+    assert result["failure_category"] == "tls_handshake"
+    assert "certificate" in result["recommendation"].lower()
+
+
 def test_hostname_proxy_dns_failure_has_specific_guidance(monkeypatch):
     import socket
 

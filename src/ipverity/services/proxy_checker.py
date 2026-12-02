@@ -10,6 +10,7 @@ import ipaddress
 import math
 import re
 import socket
+import ssl
 import time
 import threading
 from typing import Any, Callable
@@ -28,6 +29,7 @@ _FAILURE_GUIDANCE = {
     "connection_error": ("connectivity", "Check proxy host, port, availability, and local network access."),
     "proxy_connection_error": ("proxy_protocol", "Check proxy protocol compatibility and proxy server availability."),
     "proxy_dns_error": ("dns_resolution", "The proxy gateway hostname could not be resolved; verify its spelling and your DNS/network connection."),
+    "proxy_tls_error": ("tls_handshake", "The proxy TLS handshake or certificate validation failed; verify the HTTPS proxy endpoint and certificate configuration."),
     "authentication_required": ("authentication", "Verify proxy credentials and authentication configuration."),
     "invalid_exit_ip": ("response_validation", "The proxy response did not contain a valid IP address."),
     "non_global_exit_ip": ("response_validation", "The proxy returned a non-public IP; review proxy routing."),
@@ -45,6 +47,26 @@ def _has_dns_resolution_error(exc: BaseException) -> bool:
             continue
         seen.add(id(current))
         if isinstance(current, socket.gaierror):
+            return True
+        cause = getattr(current, "__cause__", None)
+        context = getattr(current, "__context__", None)
+        if cause is not None:
+            pending.append(cause)
+        if context is not None:
+            pending.append(context)
+    return False
+
+
+def _has_tls_error(exc: BaseException) -> bool:
+    """Detect TLS/certificate failures through wrapped transport exceptions."""
+    pending = [exc]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, ssl.SSLError):
             return True
         cause = getattr(current, "__cause__", None)
         context = getattr(current, "__context__", None)
@@ -188,7 +210,10 @@ async def check_proxy(
         result["error_code"] = "proxy_connection_error"
     except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
         # Distinguish gateway hostname resolution from generic socket failures.
-        result["error_code"] = "proxy_dns_error" if _has_dns_resolution_error(exc) else "connection_error"
+        result["error_code"] = (
+            "proxy_dns_error" if _has_dns_resolution_error(exc) else
+            "proxy_tls_error" if _has_tls_error(exc) else "connection_error"
+        )
     except httpx.HTTPStatusError as exc:
         result["error_code"] = f"http_{exc.response.status_code}"
     except (httpx.HTTPError, ValueError, TypeError):
