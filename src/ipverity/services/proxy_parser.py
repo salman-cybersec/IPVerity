@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from functools import lru_cache
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
@@ -159,6 +160,7 @@ def parse_proxy_batch(
 
 
 
+@lru_cache(maxsize=8192)
 def proxy_ip_version_from_display(value: str) -> str:
     """Return the IP family encoded in a displayed proxy endpoint.
 
