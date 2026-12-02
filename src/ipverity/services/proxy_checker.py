@@ -142,7 +142,7 @@ async def check_proxy(
                     # Valid IP text is at most 45 bytes. Bound reads so a broken
                     # endpoint cannot make every worker download a large page.
                     body = bytearray()
-                    async for chunk in response.aiter_bytes():
+                    async for chunk in response.aiter_bytes(chunk_size=64):
                         body.extend(chunk)
                         if len(body) > 64:
                             result["error_code"] = "invalid_exit_ip"

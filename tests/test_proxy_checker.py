@@ -24,7 +24,7 @@ class FakeResponse:
     def json(self):
         return self.payload
 
-    async def aiter_bytes(self):
+    async def aiter_bytes(self, chunk_size=65536):
         yield self.text.encode("ascii")
 
 
