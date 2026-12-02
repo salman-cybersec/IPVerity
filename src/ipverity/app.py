@@ -2437,8 +2437,13 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.proxy_quality_pdf_button)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
+        self.proxy_failed_pdf_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
         controls.addWidget(self.proxy_failed_export_button)
+        self.proxy_failed_pdf_button = QPushButton("Export Failed PDF")
+        self.proxy_failed_pdf_button.setEnabled(False)
+        self.proxy_failed_pdf_button.clicked.connect(self.export_failed_proxy_pdf)
+        controls.addWidget(self.proxy_failed_pdf_button)
         self.proxy_pdf_button = QPushButton("Export PDF")
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
@@ -3757,6 +3762,7 @@ class MainWindow(QMainWindow):
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
         self.proxy_quality_pdf_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(self._proxy_results)))
+        self.proxy_failed_pdf_button.setEnabled(bool(failed_proxy_results(self._proxy_results)))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in self._proxy_results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
         self.proxy_pdf_button.setEnabled(bool(self._proxy_results))
@@ -3885,6 +3891,7 @@ class MainWindow(QMainWindow):
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(results, 75)))
         self.proxy_quality_pdf_button.setEnabled(bool(quality_proxy_results(results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(results)))
+        self.proxy_failed_pdf_button.setEnabled(bool(failed_proxy_results(results)))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(results)))
@@ -3981,6 +3988,26 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText(f"Good+ PDF report exported: {count} records")
         except (OSError, ImportError) as exc:
             QMessageBox.critical(self, "Good+ PDF export failed", str(exc))
+
+    def export_failed_proxy_pdf(self) -> None:
+        """Export a PDF containing only failed proxies in the current filtered view."""
+        visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        failed_rows = failed_proxy_results(visible_rows)
+        if not failed_rows:
+            QMessageBox.information(self, "No failed proxies", "No failed proxies match the current filters.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export failed proxy PDF report", "ipverity-failed-proxies.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            count = write_proxy_pdf(failed_rows, path)
+            self.proxy_status.setText(f"Failed proxy PDF report exported: {count} records")
+        except (OSError, ImportError) as exc:
+            QMessageBox.critical(self, "Failed proxy PDF export failed", str(exc))
 
     def export_failed_proxy_csv(self) -> None:
         """Export failed proxies from the current filtered result view."""
