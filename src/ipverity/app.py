@@ -3685,27 +3685,36 @@ class MainWindow(QMainWindow):
         )).casefold()
         return not query or query in searchable
 
-    def _append_proxy_table_row(self, result: dict[str, Any]) -> None:
-        """Append a single matching result; do not recreate previously rendered rows."""
-        if not self._proxy_result_matches_current_filters(result):
+    def _append_proxy_table_rows(self, results: list[dict[str, Any]]) -> None:
+        """Append a batch of matching results with one table resize."""
+        matching = [
+            result for result in results
+            if self._proxy_result_matches_current_filters(result)
+        ]
+        if not matching:
             return
         table = self.proxy_table
-        # This table is not sorted during live ingestion. Growing the row
-        # count appends at the end without the extra insertRows operation or
-        # repeated sorting-state changes for every completed proxy.
-        row = table.rowCount()
-        table.setRowCount(row + 1)
-        values = [
-            result.get("proxy"), result.get("protocol"), result.get("status"),
-            result.get("exit_ip"), result.get("country"),
-            result.get("isp") or result.get("organization"),
-            result.get("latency_ms"), result.get("risk_score"),
-                    f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
-                    result.get("quality_rank", "—"), result.get("error_code"),
-        ]
-        for column, value in enumerate(values):
-            table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
+        first_row = table.rowCount()
+        # Resize once per batch rather than once per proxy. For 5,000 results
+        # this removes thousands of repeated QTableWidget row-count updates.
+        table.setRowCount(first_row + len(matching))
+        for offset, result in enumerate(matching):
+            row = first_row + offset
+            values = [
+                result.get("proxy"), result.get("protocol"), result.get("status"),
+                result.get("exit_ip"), result.get("country"),
+                result.get("isp") or result.get("organization"),
+                result.get("latency_ms"), result.get("risk_score"),
+                f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
+                result.get("quality_rank", "—"), result.get("error_code"),
+            ]
+            for column, value in enumerate(values):
+                table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
+
+    def _append_proxy_table_row(self, result: dict[str, Any]) -> None:
+        """Compatibility wrapper for appending one live result."""
+        self._append_proxy_table_rows([result])
 
     def show_proxy_live_results(self, results: list[dict[str, Any]], completed: int, total: int) -> None:
         """Queue a batch of live outcomes from the worker using fewer Qt signals."""
@@ -3726,8 +3735,7 @@ class MainWindow(QMainWindow):
         table = self.proxy_table
         table.setUpdatesEnabled(False)
         try:
-            for result in pending:
-                self._append_proxy_table_row(result)
+            self._append_proxy_table_rows(pending)
         finally:
             table.setUpdatesEnabled(True)
             table.viewport().update()
