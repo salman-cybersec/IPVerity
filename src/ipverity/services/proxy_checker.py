@@ -399,7 +399,7 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         protocol = str(item.get("protocol") or "unknown")
         protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
         if item.get("status") != "working":
-            category = str(item.get("failure_category") or item.get("error_code") or "unknown")
+            category = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
             failure_counts[category] = failure_counts.get(category, 0) + 1
     return {
         "total": len(results), "completed": len(completed),

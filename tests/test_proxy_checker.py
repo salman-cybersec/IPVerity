@@ -311,6 +311,22 @@ def test_batch_summary_reports_success_latency_failures_and_pending():
     assert summary["failure_counts"] == {"network_timeout": 1}
 
 
+
+
+def test_batch_summary_normalizes_failure_reason_keys():
+    from ipverity.services.proxy_checker import summarize_proxy_results
+
+    summary = summarize_proxy_results([
+        {"status": "failed", "failure_category": "Network Timeout"},
+        {"status": "failed", "error_code": "network_timeout"},
+        {"status": "failed", "failure_category": '=HYPERLINK("https://bad.example")'},
+    ])
+
+    assert summary["failure_counts"] == {
+        "network_timeout": 2,
+        "hyperlink_https_bad_example": 1,
+    }
+
 def test_batch_summary_empty_and_no_success_latency():
     from ipverity.services.proxy_checker import summarize_proxy_results
     empty = summarize_proxy_results([])
