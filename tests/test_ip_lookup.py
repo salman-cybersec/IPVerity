@@ -314,3 +314,22 @@ def test_lookup_accepts_valid_timezone_flag_and_network_metadata(monkeypatch):
     assert result["flag"] == "🇺🇸"
     assert result["timezone"] == "America/Los_Angeles"
     assert result["asn_number"] == 15169
+
+
+def test_lookup_returns_canonical_requested_ipv6(monkeypatch):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "success": True,
+                "ip": "2606:4700:4700:0:0:0:0:1111",
+            }
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    result = ip_lookup.lookup_ip("2606:4700:4700::1111")
+    assert result["ip"] == "2606:4700:4700::1111"
