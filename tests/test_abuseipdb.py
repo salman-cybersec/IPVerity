@@ -136,3 +136,53 @@ def test_abuseipdb_rejects_malformed_last_reported_at(monkeypatch, last_reported
 
     assert result["status"] == "error"
     assert result["error_code"] == "invalid_last_reported_at"
+
+
+@pytest.mark.parametrize("last_reported_at", ["yesterday", "2026-99-99T00:00:00Z", ""])
+def test_abuseipdb_rejects_unparseable_last_reported_at(monkeypatch, last_reported_at):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"lastReportedAt": last_reported_at}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_last_reported_at"
+
+
+@pytest.mark.parametrize("reported_at", ["not-a-date", 123, False])
+def test_abuseipdb_rejects_malformed_individual_report_timestamp(monkeypatch, reported_at):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"reports": [{"reportedAt": reported_at}]}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_reported_at"
+
+
+@pytest.mark.parametrize("categories", [[True], [None], [{}]])
+def test_abuseipdb_rejects_invalid_category_values(monkeypatch, categories):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"reports": [{"categories": categories}]}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_report_categories"
+
+
+def test_abuseipdb_accepts_valid_iso_report_timestamps(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {
+        "lastReportedAt": "2026-11-20T10:00:00+00:00",
+        "reports": [{"reportedAt": "2026-11-20T10:00:00Z", "categories": [18]}],
+    }}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "available"
+    assert result["categories"] == [18]

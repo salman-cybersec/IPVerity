@@ -10,6 +10,15 @@ import httpx
 
 from ipverity.services.ip_lookup import normalize_ip
 
+
+def _is_iso_timestamp(value: str) -> bool:
+    """Accept only parseable ISO-8601 timestamps from provider evidence."""
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
 API_URL = "https://api.abuseipdb.com/api/v2/check"
 DOCS_URL = "https://docs.abuseipdb.com/"
 PROVIDER = "AbuseIPDB"
@@ -95,15 +104,25 @@ def lookup_abuseipdb(
         return {**base, "status": "error", "error_code": "invalid_evidence_count"}
 
     last_reported_at = data.get("lastReportedAt")
-    if last_reported_at is not None and not isinstance(last_reported_at, str):
+    if last_reported_at is not None and (
+        not isinstance(last_reported_at, str) or not _is_iso_timestamp(last_reported_at)
+    ):
         return {**base, "status": "error", "error_code": "invalid_last_reported_at"}
 
     reports = data.get("reports", [])
     if not isinstance(reports, list) or any(not isinstance(report, dict) for report in reports):
         return {**base, "status": "error", "error_code": "invalid_reports"}
     for report in reports:
+        reported_at = report.get("reportedAt")
+        if reported_at is not None and (
+            not isinstance(reported_at, str) or not _is_iso_timestamp(reported_at)
+        ):
+            return {**base, "status": "error", "error_code": "invalid_reported_at"}
         categories = report.get("categories", [])
-        if not isinstance(categories, list):
+        if not isinstance(categories, list) or any(
+            isinstance(category, bool) or not isinstance(category, (str, int))
+            for category in categories
+        ):
             return {**base, "status": "error", "error_code": "invalid_report_categories"}
 
     return {
