@@ -286,11 +286,19 @@ async def check_proxy_batch(
                 checked = await check_proxy(
                     endpoints[index], timeout=timeout, connect_timeout=connect_timeout
                 )
-                retryable = checked.get("error_code") in {
+                error_code = str(checked.get("error_code") or "")
+                transient_http_status = False
+                if error_code.startswith("http_"):
+                    try:
+                        status_code = int(error_code[5:])
+                        transient_http_status = status_code in {500, 502, 503, 504}
+                    except ValueError:
+                        transient_http_status = False
+                retryable = error_code in {
                     "timeout", "connection_error", "proxy_connection_error",
                     # Gateway DNS failures can be transient resolver hiccups.
                     "proxy_dns_error",
-                }
+                } or transient_http_status
                 if not retryable or attempt >= retry_attempts:
                     checked["retry_count"] = attempt
                     results[index] = calculate_proxy_quality(checked)

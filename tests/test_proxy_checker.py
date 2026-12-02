@@ -950,3 +950,59 @@ def test_wrapped_proxy_transport_failures_keep_specific_classification(
     assert result["error_code"] == expected_code
     assert result["failure_category"] == expected_category
     assert "secret" not in str(result)
+
+
+@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
+def test_batch_retries_transient_http_gateway_status(status_code):
+    from unittest.mock import patch
+
+    attempts = 0
+    class FlakyStatusResponse(FakeResponse):
+        def __init__(self, status):
+            super().__init__({})
+            self.status_code = status
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                request = httpx.Request("GET", "https://api.ipify.org")
+                response = httpx.Response(self.status_code, request=request)
+                raise httpx.HTTPStatusError("temporary upstream response", request=request, response=response)
+
+    class FlakyStatusClient(FakeClient):
+        async def get(self, url):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return FlakyStatusResponse(status_code)
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyStatusClient):
+        results = asyncio.run(check_proxy_batch(
+            [parse_proxy("192.0.2.10:8080")], concurrency=1, retry_attempts=1
+        ))
+
+    assert attempts == 2
+    assert results[0]["status"] == "working"
+    assert results[0]["retry_count"] == 1
+
+
+def test_batch_does_not_retry_permanent_http_status():
+    from unittest.mock import patch
+    attempts = 0
+    class PermanentStatusResponse(FakeResponse):
+        status_code = 407
+        def raise_for_status(self):
+            request = httpx.Request("GET", "https://api.ipify.org")
+            response = httpx.Response(407, request=request)
+            raise httpx.HTTPStatusError("authentication required", request=request, response=response)
+    class PermanentStatusClient(FakeClient):
+        async def get(self, url):
+            nonlocal attempts
+            attempts += 1
+            return PermanentStatusResponse({})
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", PermanentStatusClient):
+        results = asyncio.run(check_proxy_batch(
+            [parse_proxy("192.0.2.10:8080")], concurrency=1, retry_attempts=2
+        ))
+    assert attempts == 1
+    assert results[0]["error_code"] == "http_407"
+    assert results[0]["retry_count"] == 0
