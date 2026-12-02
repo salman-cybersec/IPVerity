@@ -264,3 +264,38 @@ def test_malformed_provider_map_does_not_hide_top_level_risk_flags(provider_resu
     assert result["risk_score"] == 20
     assert any("Proxy infrastructure" in item for item in result["risk_reasons"])
 
+@pytest.mark.parametrize(
+    ("age_days", "expected"),
+    [
+        (0, 1.0),
+        (7, 1.0),
+        (7.01, 0.85),
+        (30, 0.85),
+        (30.01, 0.65),
+        (90, 0.65),
+        (90.01, 0.4),
+        (180, 0.4),
+        (180.01, 0.2),
+        (365, 0.2),
+        (-2, 1.0),
+    ],
+)
+def test_report_recency_factor_boundaries_are_deterministic(age_days, expected):
+    from datetime import datetime, timedelta, timezone
+    from ipverity.services.risk_score import _report_recency_factor
+
+    now = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    reported_at = now - timedelta(days=age_days)
+    assert _report_recency_factor(reported_at.isoformat(), now=now) == expected
+
+
+@pytest.mark.parametrize("value", [None, "", "not-a-date"])
+def test_invalid_report_timestamp_uses_neutral_recency_fallback(value):
+    from datetime import datetime, timezone
+    from ipverity.services.risk_score import _report_recency_factor
+
+    assert _report_recency_factor(
+        value,
+        now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+    ) == 0.65
+

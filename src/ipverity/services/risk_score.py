@@ -46,14 +46,22 @@ def _all_observed_flags(result: dict[str, Any]) -> dict[str, list[bool]]:
     return observed
 
 
-def _report_recency_factor(last_reported_at: Any) -> float:
+def _report_recency_factor(
+    last_reported_at: Any,
+    *,
+    now: datetime | None = None,
+) -> float:
+    """Return the age weight using an injectable UTC reference for deterministic scoring."""
     if not isinstance(last_reported_at, str) or not last_reported_at:
         return 0.65
     try:
         value = datetime.fromisoformat(last_reported_at.replace("Z", "+00:00"))
         if value.tzinfo is None:
             value = value.replace(tzinfo=timezone.utc)
-        age_days = max(0.0, (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds() / 86400)
+        reference_time = now or datetime.now(timezone.utc)
+        if reference_time.tzinfo is None:
+            reference_time = reference_time.replace(tzinfo=timezone.utc)
+        age_days = max(0.0, (reference_time.astimezone(timezone.utc) - value.astimezone(timezone.utc)).total_seconds() / 86400)
     except (TypeError, ValueError):
         return 0.65
     if age_days <= 7:
