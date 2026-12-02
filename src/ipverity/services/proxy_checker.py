@@ -142,10 +142,22 @@ async def check_proxy(
 ) -> dict[str, Any]:
     """Check one proxy against the configured HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
-    if not 0.5 <= timeout <= 60:
-        result["error_code"] = "invalid_timeout"
-        return _add_failure_guidance(result)
-    if connect_timeout is not None and not 0.1 <= connect_timeout <= 60:
+    valid_timeout = (
+        isinstance(timeout, (int, float))
+        and not isinstance(timeout, bool)
+        and math.isfinite(timeout)
+        and 0.5 <= timeout <= 60
+    )
+    valid_connect_timeout = (
+        connect_timeout is None
+        or (
+            isinstance(connect_timeout, (int, float))
+            and not isinstance(connect_timeout, bool)
+            and math.isfinite(connect_timeout)
+            and 0.1 <= connect_timeout <= 60
+        )
+    )
+    if not valid_timeout or not valid_connect_timeout:
         result["error_code"] = "invalid_timeout"
         return _add_failure_guidance(result)
     effective_connect_timeout = min(timeout, connect_timeout if connect_timeout is not None else 2.5)

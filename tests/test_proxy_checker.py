@@ -295,6 +295,17 @@ def test_invalid_timeout_is_rejected_without_network(monkeypatch):
     assert result["error_code"] == "invalid_timeout"
     assert result["latency_ms"] is None
 
+@pytest.mark.parametrize("timeout", [float("nan"), float("inf"), -float("inf"), True, False, "5", None])
+def test_non_finite_or_non_numeric_timeout_is_rejected_without_network(monkeypatch, timeout):
+    def fail_client(**kwargs):
+        raise AssertionError("network client must not be created")
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", fail_client)
+
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080"), timeout=timeout))
+
+    assert result["error_code"] == "invalid_timeout"
+    assert result["latency_ms"] is None
+
 
 
 def test_batch_progress_callback_exception_does_not_abort_checks():
@@ -684,6 +695,20 @@ def test_connect_timeout_is_capped_by_total_timeout(monkeypatch):
         parse_proxy("192.0.2.10:8080"), timeout=1.0, connect_timeout=5.0
     ))
     assert FakeClient.last_kwargs["timeout"].connect == 1.0
+
+
+@pytest.mark.parametrize("connect_timeout", [float("nan"), float("inf"), -float("inf"), True, False, "2"])
+def test_non_finite_or_non_numeric_connect_timeout_is_rejected_without_network(monkeypatch, connect_timeout):
+    def fail_client(**kwargs):
+        raise AssertionError("network client must not be created")
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", fail_client)
+
+    result = asyncio.run(check_proxy(
+        parse_proxy("192.0.2.10:8080"), connect_timeout=connect_timeout
+    ))
+
+    assert result["error_code"] == "invalid_timeout"
+    assert result["latency_ms"] is None
 
 
 def test_invalid_connect_timeout_is_rejected_without_network(monkeypatch):
