@@ -9,6 +9,7 @@ import asyncio
 import ipaddress
 import math
 import re
+import socket
 import time
 import threading
 from typing import Any, Callable
@@ -26,12 +27,33 @@ _FAILURE_GUIDANCE = {
     "timeout": ("network_timeout", "The proxy did not respond within the configured timeout; retry or increase timeout."),
     "connection_error": ("connectivity", "Check proxy host, port, availability, and local network access."),
     "proxy_connection_error": ("proxy_protocol", "Check proxy protocol compatibility and proxy server availability."),
+    "proxy_dns_error": ("dns_resolution", "The proxy gateway hostname could not be resolved; verify its spelling and your DNS/network connection."),
     "authentication_required": ("authentication", "Verify proxy credentials and authentication configuration."),
     "invalid_exit_ip": ("response_validation", "The proxy response did not contain a valid IP address."),
     "non_global_exit_ip": ("response_validation", "The proxy returned a non-public IP; review proxy routing."),
     "request_or_response_error": ("request_error", "Check proxy compatibility and the external check endpoint."),
     "unexpected_error": ("internal", "Review logs locally; sensitive exception details are intentionally hidden."),
 }
+
+def _has_dns_resolution_error(exc: BaseException) -> bool:
+    """Detect DNS resolver failures without exposing low-level error details."""
+    pending = [exc]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, socket.gaierror):
+            return True
+        cause = getattr(current, "__cause__", None)
+        context = getattr(current, "__context__", None)
+        if cause is not None:
+            pending.append(cause)
+        if context is not None:
+            pending.append(context)
+    return False
+
 
 def _add_failure_guidance(result: dict[str, Any]) -> dict[str, Any]:
     code = result.get("error_code")
@@ -164,10 +186,9 @@ async def check_proxy(
         result["error_code"] = "timeout"
     except httpx.ProxyError:
         result["error_code"] = "proxy_connection_error"
-    except (httpx.NetworkError, httpx.RemoteProtocolError):
-        # Transient socket resets and malformed/truncated upstream exchanges
-        # are connection failures too; the batch retry policy can recover them.
-        result["error_code"] = "connection_error"
+    except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
+        # Distinguish gateway hostname resolution from generic socket failures.
+        result["error_code"] = "proxy_dns_error" if _has_dns_resolution_error(exc) else "connection_error"
     except httpx.HTTPStatusError as exc:
         result["error_code"] = f"http_{exc.response.status_code}"
     except (httpx.HTTPError, ValueError, TypeError):

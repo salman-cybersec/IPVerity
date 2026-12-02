@@ -244,6 +244,22 @@ def test_response_with_non_global_exit_ip_is_rejected(monkeypatch):
     assert result["exit_ip"] is None
 
 
+def test_hostname_proxy_dns_failure_has_specific_guidance(monkeypatch):
+    import socket
+
+    class DnsFailureClient(FakeClient):
+        async def get(self, url):
+            error = httpx.ConnectError("name resolution failed")
+            raise error from socket.gaierror(-2, "Name or service not known")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", DnsFailureClient)
+    result = asyncio.run(check_proxy(parse_proxy("alice:secret@gw.example.net:1155")))
+    assert result["error_code"] == "proxy_dns_error"
+    assert result["failure_category"] == "dns_resolution"
+    assert "hostname" in result["recommendation"].lower()
+    assert "secret" not in str(result)
+
+
 def test_proxy_connection_error_has_latency(monkeypatch):
     class ConnectionFailureClient(FakeClient):
         async def get(self, url):
