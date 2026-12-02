@@ -20,8 +20,8 @@ def test_rdap_parser_extracts_network_owner_range_and_registration_events(monkey
         "parentHandle": "NET-PARENT",
         "cidr0_cidrs": [{"v4prefix": "8.8.8.0", "length": 24}],
         "events": [
-            {"eventAction": "registration", "eventDate": "2000-03-14T00:00:00Z"},
-            {"eventAction": "last changed", "eventDate": "2025-01-01T00:00:00Z"},
+            {"eventAction": " Registration ", "eventDate": "2000-03-14T00:00:00Z"},
+            {"eventAction": " Last Changed ", "eventDate": "2025-01-01T00:00:00Z"},
         ],
         "entities": [{
             "roles": ["registrant"],

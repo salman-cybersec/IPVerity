@@ -172,8 +172,9 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
                 raise IPLookupError("RDAP returned an invalid event date.") from exc
             if parsed_date.tzinfo is None or parsed_date.utcoffset() is None:
                 raise IPLookupError("RDAP returned an event date without a timezone.")
-        if action and event_date:
-            events[action.casefold()] = event_date
+        normalized_action = action.strip().casefold() if action else ""
+        if normalized_action and event_date:
+            events[normalized_action] = event_date
 
     return {
         "rdap_status": "Available",
