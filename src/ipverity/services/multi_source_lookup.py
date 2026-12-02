@@ -243,6 +243,7 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
         if normalized_version != ipaddress.ip_address(ip).version:
             raise IPLookupError("ipapi.co returned an IP version that does not match the requested address.")
 
+    normalized_network = None
     if payload.get("network") not in (None, ""):
         try:
             network = ipaddress.ip_network(payload["network"], strict=False)
@@ -250,6 +251,7 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
             raise IPLookupError("ipapi.co returned an invalid network range.") from exc
         if network.version != ipaddress.ip_address(ip).version or ipaddress.ip_address(ip) not in network:
             raise IPLookupError("ipapi.co returned a network range that does not contain the requested IP.")
+        normalized_network = str(network)
 
     return {
         "ip": ip,
@@ -261,7 +263,7 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
         "latitude": payload.get("latitude"),
         "longitude": payload.get("longitude"),
         "timezone": payload.get("timezone"),
-        "network": payload.get("network"),
+        "network": normalized_network,
         "version": f"IPv{normalized_version}" if normalized_version is not None else None,
         "isp": payload.get("org"),
         "asn": payload.get("asn"),

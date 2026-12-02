@@ -679,6 +679,28 @@ def test_ipapi_rejects_version_that_does_not_match_requested_ip(monkeypatch, req
 
 
 @pytest.mark.parametrize(
+    ("requested_ip", "provider_network", "expected_network"),
+    [
+        ("8.8.8.8", "8.8.8.7/24", "8.8.8.0/24"),
+        ("2001:4860:4860::8888", "2001:4860:4860:0:0:0:0:0/64", "2001:4860:4860::/64"),
+    ],
+)
+def test_ipapi_normalizes_network_ranges(
+    monkeypatch, requested_ip, provider_network, expected_network
+):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": requested_ip, "network": provider_network}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_ipapi(requested_ip, 5)
+
+    assert result["network"] == expected_network
+
+
+@pytest.mark.parametrize(
     ("requested_ip", "provider_version", "expected_version"),
     [
         ("8.8.8.8", 4, "IPv4"),
