@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -30,6 +31,13 @@ def normalize_ip(value: str) -> str:
 def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     """Look up a public IP and return normalized, source-attributed data."""
     ip = normalize_ip(value)
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        raise ValueError("timeout must be a finite positive number.")
     try:
         response = httpx.get(
             f"{API_BASE}/{ip}",
@@ -69,6 +77,29 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
         timezone_data = {}
     if not isinstance(connection, dict) or not isinstance(security, dict):
         raise IPLookupError("Provider returned malformed network or security details.")
+
+    for flag in ("proxy", "vpn", "tor", "relay", "hosting"):
+        flag_value = security.get(flag)
+        if flag_value is not None and not isinstance(flag_value, bool):
+            raise IPLookupError(f"Provider returned an invalid security flag: {flag}.")
+
+    latitude = payload.get("latitude")
+    longitude = payload.get("longitude")
+    if latitude is not None and (
+        isinstance(latitude, bool)
+        or not isinstance(latitude, (int, float))
+        or not math.isfinite(latitude)
+        or not -90 <= latitude <= 90
+    ):
+        raise IPLookupError("Provider returned invalid latitude coordinates.")
+    if longitude is not None and (
+        isinstance(longitude, bool)
+        or not isinstance(longitude, (int, float))
+        or not math.isfinite(longitude)
+        or not -180 <= longitude <= 180
+    ):
+        raise IPLookupError("Provider returned invalid longitude coordinates.")
+
     return {
         "ip": payload.get("ip", ip),
         "version": payload.get("type", "Unknown"),

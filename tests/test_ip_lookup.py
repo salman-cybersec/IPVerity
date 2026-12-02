@@ -125,3 +125,88 @@ def test_lookup_allows_provider_response_without_echoed_ip(monkeypatch):
 
     assert ip_lookup.lookup_ip("8.8.8.8")["ip"] == "8.8.8.8"
 
+
+
+@pytest.mark.parametrize("flag", ["proxy", "vpn", "tor", "relay", "hosting"])
+@pytest.mark.parametrize("bad_value", ["false", 0, 1, [], {}])
+def test_lookup_rejects_non_boolean_security_flags(monkeypatch, flag, bad_value):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "security": {flag: bad_value}}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    with pytest.raises(ip_lookup.IPLookupError, match="invalid security flag"):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("latitude", True, "latitude"),
+        ("latitude", "37.7", "latitude"),
+        ("latitude", 91, "latitude"),
+        ("latitude", float("nan"), "latitude"),
+        ("longitude", False, "longitude"),
+        ("longitude", "122.4", "longitude"),
+        ("longitude", 181, "longitude"),
+        ("longitude", float("inf"), "longitude"),
+    ],
+)
+def test_lookup_rejects_invalid_coordinates(monkeypatch, field, bad_value, message):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, field: bad_value}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    with pytest.raises(ip_lookup.IPLookupError, match=message):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
+@pytest.mark.parametrize("timeout", [True, False, 0, -1, float("inf"), float("nan"), "10", None])
+def test_lookup_rejects_invalid_timeout(monkeypatch, timeout):
+    from ipverity.services import ip_lookup
+
+    request = __import__("unittest.mock", fromlist=["Mock"]).Mock()
+    monkeypatch.setattr(ip_lookup.httpx, "get", request)
+
+    with pytest.raises(ValueError, match="finite positive number"):
+        ip_lookup.lookup_ip("8.8.8.8", timeout=timeout)
+
+    request.assert_not_called()
+
+
+def test_lookup_accepts_valid_security_flags_and_coordinates(monkeypatch):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "success": True,
+                "latitude": 37.7,
+                "longitude": -122.4,
+                "security": {"proxy": False, "vpn": True, "tor": None},
+            }
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    result = ip_lookup.lookup_ip("8.8.8.8")
+
+    assert result["latitude"] == 37.7
+    assert result["longitude"] == -122.4
+    assert result["is_proxy"] is False
+    assert result["is_vpn"] is True
+    assert result["is_tor"] is None
