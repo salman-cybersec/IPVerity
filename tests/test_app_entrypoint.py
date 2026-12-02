@@ -206,6 +206,33 @@ def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
 
 
 
+
+def test_proxy_resume_error_restores_snapshot_without_duplicate_live_results():
+    from ipverity.app import restore_proxy_resume_snapshot
+
+    original = [{"proxy": "http://first.example:8080", "status": "working"}]
+    live_partial = [*original, {"proxy": "http://second.example:8080", "status": "failed"}]
+    pending = ["http://second.example:8080", "http://third.example:8080"]
+
+    restored, retry = restore_proxy_resume_snapshot(
+        live_partial, original, pending,
+    )
+
+    assert restored == original
+    assert restored is not original
+    assert retry == pending
+    assert live_partial != restored
+
+
+def test_proxy_initial_run_error_keeps_available_live_results():
+    from ipverity.app import restore_proxy_resume_snapshot
+
+    current = [{"proxy": "http://first.example:8080", "status": "working"}]
+    restored, pending = restore_proxy_resume_snapshot(current, [], [])
+
+    assert restored is current
+    assert pending == []
+
 def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
     import ipverity.app as app
 

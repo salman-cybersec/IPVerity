@@ -802,6 +802,17 @@ class ProxyQualityTrendWidget(QWidget):
         painter.drawText(left, self.height() - 5, "Working connections as a percentage of all checks recorded that day")
 
 
+def restore_proxy_resume_snapshot(
+    current_results: list[dict[str, Any]],
+    base_results: list[dict[str, Any]],
+    inflight_endpoints: list[Any],
+) -> tuple[list[dict[str, Any]], list[Any]]:
+    """Discard uncommitted live rows and restore the exact pre-resume snapshot."""
+    if not inflight_endpoints:
+        return current_results, []
+    return [dict(item) for item in base_results], list(inflight_endpoints)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -3893,8 +3904,11 @@ class MainWindow(QMainWindow):
 
     def show_proxy_error(self, message: str) -> None:
         """Restore the bulk controls without discarding preserved results."""
-        if getattr(self, "_proxy_resume_inflight_endpoints", None):
-            self._proxy_pending_endpoints = list(self._proxy_resume_inflight_endpoints)
+        self._proxy_results, self._proxy_pending_endpoints = restore_proxy_resume_snapshot(
+            self._proxy_results,
+            getattr(self, "_proxy_resume_base_results", []),
+            getattr(self, "_proxy_resume_inflight_endpoints", []),
+        )
         self._proxy_resume_inflight_endpoints = []
         self._proxy_resume_base_results = []
         self.proxy_resume_button.setEnabled(bool(self._proxy_pending_endpoints))
