@@ -181,7 +181,7 @@ def test_parse_proxy_batch_rejects_invalid_entry_limit(limit):
         "http://user:pass%00word@gateway.example.net:8080",
         "user%0d:secret@gateway.example.net:8080",
         "user:pass%7f@gateway.example.net:8080",
-        "http://user:secret@gateway.example.net:8080\\n",
+        "http://user:secret@gateway.example.net:8080\n",
     ],
 )
 def test_parse_proxy_rejects_control_characters_in_entries_and_decoded_credentials(raw):

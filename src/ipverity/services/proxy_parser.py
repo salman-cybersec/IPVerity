@@ -115,7 +115,7 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
         host_text, port_text = endpoint.rsplit(":", 1)
 
     host, port = _validate_host_port(host_text, port_text)
-    username, password = credentials if credentials is not None else (None, None)
+    username, password = (tuple(unquote(part) for part in credentials) if credentials is not None else (None, None))
     if credentials is not None:
         if not username or not password:
             raise ValueError("Proxy username and password must not be empty.")
