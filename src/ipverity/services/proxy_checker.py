@@ -425,6 +425,17 @@ def failed_proxy_results(results: list[dict[str, Any] | None]) -> list[dict[str,
     ]
 
 
+def proxy_failure_reason_counts(results: list[dict[str, Any] | None]) -> dict[str, int]:
+    """Count failed results by normalized reason for filter controls and summaries."""
+    counts: dict[str, int] = {}
+    for item in results:
+        if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
+            continue
+        reason = _safe_failure_reason(item.get("failure_category") or item.get("error_code"))
+        counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
 def _safe_failure_reason(value: Any) -> str:
     """Normalize external/error-derived labels for safe, compact CSV output."""
     raw = str(value or "unknown").strip().casefold()

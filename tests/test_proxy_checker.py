@@ -724,6 +724,24 @@ def test_summarize_proxy_failures_returns_empty_for_no_failures():
 
     assert summarize_proxy_failures([{"status": "working"}]) == []
 
+
+
+def test_proxy_failure_reason_counts_normalizes_and_ignores_nonfailed_rows():
+    from ipverity.services.proxy_checker import proxy_failure_reason_counts
+
+    assert proxy_failure_reason_counts([
+        {"status": "failed", "failure_category": "Network Timeout"},
+        {"status": "FAILED", "error_code": "network_timeout"},
+        {"status": "working", "failure_category": "network_timeout"},
+        None,
+    ]) == {"network_timeout": 2}
+
+
+def test_proxy_failure_reason_counts_returns_empty_without_failures():
+    from ipverity.services.proxy_checker import proxy_failure_reason_counts
+
+    assert proxy_failure_reason_counts([{"status": "working"}]) == {}
+
 def test_summarize_proxy_failures_sanitizes_formula_like_and_long_labels():
     from ipverity.services.proxy_checker import summarize_proxy_failures
 
