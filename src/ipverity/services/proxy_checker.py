@@ -285,6 +285,8 @@ async def check_proxy_batch(
                 )
                 retryable = checked.get("error_code") in {
                     "timeout", "connection_error", "proxy_connection_error",
+                    # Gateway DNS failures can be transient resolver hiccups.
+                    "proxy_dns_error",
                 }
                 if not retryable or attempt >= retry_attempts:
                     checked["retry_count"] = attempt

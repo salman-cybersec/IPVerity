@@ -899,3 +899,29 @@ def test_summarize_proxy_failures_sanitizes_formula_like_and_long_labels():
     assert any(len(reason) == 64 for reason in reasons)
     assert all(row["failure_reason"][0].isalnum() for row in summary)
 
+
+
+def test_batch_retries_transient_proxy_dns_failure():
+    import socket
+    from unittest.mock import patch
+
+    endpoint = parse_proxy("alice:secret@gw.example.net:1155")
+    attempts = 0
+
+    class FlakyDnsClient(FakeClient):
+        async def get(self, url):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                error = httpx.ConnectError("name resolution failed")
+                raise error from socket.gaierror(-2, "temporary resolver failure")
+            return FakeResponse({"ip": "8.8.8.8"})
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyDnsClient):
+        results = asyncio.run(check_proxy_batch([endpoint], concurrency=1, retry_attempts=1))
+
+    assert attempts == 2
+    assert results[0]["status"] == "working"
+    assert results[0]["exit_ip"] == "8.8.8.8"
+    assert results[0]["retry_count"] == 1
+    assert "secret" not in str(results)
