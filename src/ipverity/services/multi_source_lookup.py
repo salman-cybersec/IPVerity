@@ -83,6 +83,7 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
                 raise IPLookupError("RDAP returned an invalid IP range.")
             if not first <= address <= last:
                 raise IPLookupError("RDAP returned a network range that does not contain the requested IP.")
+            start, end = str(first), str(last)
         except ValueError as exc:
             raise IPLookupError("RDAP returned an invalid IP range.") from exc
 

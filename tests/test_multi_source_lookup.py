@@ -42,6 +42,24 @@ def test_rdap_parser_extracts_network_owner_range_and_registration_events(monkey
     assert result["last_network_update"] == "2025-01-01T00:00:00Z"
 
 
+def test_rdap_normalizes_expanded_ipv6_address_ranges(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "startAddress": "2001:4860:4860:0:0:0:0:0",
+        "endAddress": "2001:4860:4860:0:ffff:ffff:ffff:ffff",
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_rdap("2001:4860:4860::8888", 5)
+
+    assert result["network_start_address"] == "2001:4860:4860::"
+    assert result["network_end_address"] == "2001:4860:4860:0:ffff:ffff:ffff:ffff"
+    assert result["rdap_ip_range"] == "2001:4860:4860:: – 2001:4860:4860:0:ffff:ffff:ffff:ffff"
+
+
 def test_rdap_skips_private_addresses_without_external_request(monkeypatch):
     from ipverity.services import multi_source_lookup as service
 
