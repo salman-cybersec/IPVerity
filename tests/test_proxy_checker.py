@@ -969,3 +969,38 @@ def test_failed_proxy_results_returns_only_copied_failed_rows():
     ]
     selected = failed_proxy_results(source)
     assert [item["proxy"] for item in selected] == ["one.example:8080", "three.example:8080"]
+
+def test_batch_cancellation_interrupts_retry_backoff_without_completing_proxy():
+    import threading
+    from unittest.mock import patch
+    from ipverity.services.proxy_checker import BatchCheckCancelled
+
+    endpoint = parse_proxy("192.0.2.10:8080")
+    event = threading.Event()
+    attempts = 0
+
+    class FlakyClient(FakeClient):
+        async def get(self, url):
+            nonlocal attempts
+            attempts += 1
+            raise httpx.ConnectError("temporary network failure")
+
+    async def run():
+        async def cancel_during_backoff():
+            await asyncio.sleep(0.05)
+            event.set()
+
+        cancel_task = asyncio.create_task(cancel_during_backoff())
+        try:
+            with pytest.raises(BatchCheckCancelled) as caught:
+                await check_proxy_batch(
+                    [endpoint], concurrency=1, retry_attempts=2, cancel_event=event
+                )
+            assert caught.value.completed_count == 0
+            assert caught.value.completed_results == [None]
+            assert attempts == 1
+        finally:
+            await cancel_task
+
+    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyClient):
+        asyncio.run(run())
