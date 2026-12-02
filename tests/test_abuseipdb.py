@@ -101,3 +101,38 @@ def test_abuseipdb_allows_provider_to_omit_returned_ip(monkeypatch):
 
     assert result["status"] == "available"
     assert result["ip"] == "8.8.8.8"
+
+
+@pytest.mark.parametrize("reports", ["bad", {"item": "bad"}, [None, "bad"]])
+def test_abuseipdb_rejects_malformed_reports_collection(monkeypatch, reports):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"reports": reports}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_reports"
+
+
+def test_abuseipdb_rejects_malformed_report_categories(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"reports": [{"categories": "18"}]}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_report_categories"
+
+
+@pytest.mark.parametrize("last_reported_at", [123, False, {}])
+def test_abuseipdb_rejects_malformed_last_reported_at(monkeypatch, last_reported_at):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"lastReportedAt": last_reported_at}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_last_reported_at"

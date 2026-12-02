@@ -94,13 +94,25 @@ def lookup_abuseipdb(
     if count is not None and (not isinstance(count, int) or isinstance(count, bool) or count < 0):
         return {**base, "status": "error", "error_code": "invalid_evidence_count"}
 
+    last_reported_at = data.get("lastReportedAt")
+    if last_reported_at is not None and not isinstance(last_reported_at, str):
+        return {**base, "status": "error", "error_code": "invalid_last_reported_at"}
+
+    reports = data.get("reports", [])
+    if not isinstance(reports, list) or any(not isinstance(report, dict) for report in reports):
+        return {**base, "status": "error", "error_code": "invalid_reports"}
+    for report in reports:
+        categories = report.get("categories", [])
+        if not isinstance(categories, list):
+            return {**base, "status": "error", "error_code": "invalid_report_categories"}
+
     return {
         **base,
         "status": "available",
         "evidence_count": count,
         "abuse_confidence_score": score,
-        "last_reported_at": data.get("lastReportedAt"),
-        "categories": sorted({category for report in data.get("reports", []) if isinstance(report, dict) for category in (report.get("categories") or []) if isinstance(category, (str, int))}),
+        "last_reported_at": last_reported_at,
+        "categories": sorted({category for report in reports for category in report.get("categories", []) if isinstance(category, (str, int))}),
         "reports": [
             {
                 "reported_at": report.get("reportedAt"),
@@ -110,7 +122,6 @@ def lookup_abuseipdb(
                 "reporter_country_name": report.get("reporterCountryName"),
                 "comment": str(report.get("comment") or "")[:500],
             }
-            for report in data.get("reports", [])[:100]
-            if isinstance(report, dict)
+            for report in reports[:100]
         ] if isinstance(data.get("reports", []), list) else [],
     }
