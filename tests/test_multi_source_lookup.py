@@ -291,7 +291,7 @@ def test_ipapi_accepts_equivalent_ipv6_address_notation(monkeypatch):
 
     result = service._lookup_ipapi("2001:4860:4860::8888", 5)
 
-    assert result["ip"] == "2001:4860:4860:0:0:0:0:8888"
+    assert result["ip"] == "2001:4860:4860::8888"
 
 
 def test_ipapi_rejects_invalid_or_mismatched_returned_ip(monkeypatch):
@@ -636,3 +636,17 @@ def test_ipapi_rejects_version_that_does_not_match_requested_ip(monkeypatch, req
 
     with pytest.raises(IPLookupError, match="IP version that does not match"):
         service._lookup_ipapi(requested_ip, 5)
+
+
+@pytest.mark.parametrize("returned_ip", [None, ""])
+def test_ipapi_uses_requested_ip_when_provider_omits_address(monkeypatch, returned_ip):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": returned_ip, "country_name": "United States"}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_ipapi("8.8.8.8", 5)
+
+    assert result["ip"] == "8.8.8.8"

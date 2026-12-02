@@ -251,7 +251,7 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
             raise IPLookupError("ipapi.co returned a network range that does not contain the requested IP.")
 
     return {
-        "ip": payload.get("ip", ip),
+        "ip": ip,
         "country": payload.get("country_name"),
         "country_code": payload.get("country"),
         "region": payload.get("region"),
