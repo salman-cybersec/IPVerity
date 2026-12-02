@@ -2474,6 +2474,10 @@ class MainWindow(QMainWindow):
         self.proxy_status_filter.addItems(["All statuses", "Working", "Failed"])
         self.proxy_status_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
         filter_row.addWidget(self.proxy_status_filter)
+        self.proxy_failure_filter = QComboBox()
+        self.proxy_failure_filter.addItem("Any failure reason", "")
+        self.proxy_failure_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_failure_filter)
         self.proxy_protocol_filter = QComboBox()
         self.proxy_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
         self.proxy_protocol_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
@@ -3801,6 +3805,7 @@ class MainWindow(QMainWindow):
         """Persist and expose completed bulk checks when the operator cancels a batch."""
         results_to_save = [dict(item) for item in results]
         self._proxy_results = [dict(item) for item in results]
+        self.refresh_proxy_failure_filter_options()
         self._proxy_pending_endpoints = list(pending_endpoints or [])
         self._proxy_resume_inflight_endpoints = []
         if getattr(self, "_proxy_resume_base_results", None):
@@ -3865,6 +3870,7 @@ class MainWindow(QMainWindow):
         self._proxy_pending_endpoints = []
         self.proxy_resume_button.setEnabled(False)
         self._proxy_results = rank_proxy_results(results)
+        self.refresh_proxy_failure_filter_options()
         results = self._proxy_results
         if hasattr(self, "proxy_run_country_filter"):
             selected_country = self.proxy_run_country_filter.currentText().strip()
@@ -4057,6 +4063,28 @@ class MainWindow(QMainWindow):
         except (OSError, ImportError) as exc:
             QMessageBox.critical(self, "PDF export failed", str(exc))
 
+    def refresh_proxy_failure_filter_options(self) -> None:
+        """Populate failure categories from the current batch without losing selection."""
+        if not hasattr(self, "proxy_failure_filter"):
+            return
+        selected = self.proxy_failure_filter.currentData()
+        counts: dict[str, int] = {}
+        for result in getattr(self, "_proxy_results", []):
+            if not isinstance(result, dict) or str(result.get("status", "")).casefold() != "failed":
+                continue
+            category = str(result.get("failure_category") or result.get("error_code") or "unknown")
+            counts[category] = counts.get(category, 0) + 1
+        combo = self.proxy_failure_filter
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("Any failure reason", "")
+        for category, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+            label = category.replace("_", " ").replace("-", " ").title()
+            combo.addItem(f"{label} ({count})", category)
+        selected_index = combo.findData(selected)
+        combo.setCurrentIndex(selected_index if selected_index >= 0 else 0)
+        combo.blockSignals(False)
+
     def schedule_proxy_filter_refresh(self, *_args: Any) -> None:
         """Coalesce rapid search edits into one large-table refresh."""
         timer = getattr(self, "_proxy_filter_timer", None)
@@ -4077,11 +4105,16 @@ class MainWindow(QMainWindow):
         ip_version_filter = self.proxy_ip_version_filter.currentText() if hasattr(self, "proxy_ip_version_filter") else "Any IP version"
         country_filter = self.proxy_country_filter.currentText() if hasattr(self, "proxy_country_filter") else "Any country"
         format_filter = self.proxy_format_filter.currentText() if hasattr(self, "proxy_format_filter") else "Any format"
+        failure_filter = self.proxy_failure_filter.currentData() if hasattr(self, "proxy_failure_filter") else ""
         max_risk = self.proxy_risk_filter.value()
         filtered = []
         for result in self._proxy_results:
             if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
                 continue
+            if failure_filter:
+                category = str(result.get("failure_category") or result.get("error_code") or "unknown")
+                if category != failure_filter:
+                    continue
             if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
                 continue
             exit_ip = str(result.get("exit_ip") or "")
@@ -4201,6 +4234,7 @@ class MainWindow(QMainWindow):
     def reset_proxy_filters(self) -> None:
         self.proxy_search.clear()
         self.proxy_status_filter.setCurrentIndex(0)
+        self.proxy_failure_filter.setCurrentIndex(0)
         self.proxy_protocol_filter.setCurrentIndex(0)
         self.proxy_ip_version_filter.setCurrentIndex(0)
         self.proxy_country_filter.setCurrentIndex(0)
