@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from ipverity.services.proxy_parser import parse_proxy
+
 
 _PROXY_HISTORY_FIELDS = (
     "proxy", "protocol", "status", "exit_ip", "latency_ms", "error_code",
@@ -106,8 +108,16 @@ def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -
         status = safe.get("status")
         if not isinstance(proxy, str) or not proxy or not isinstance(status, str):
             continue
-        latest_by_proxy[proxy] = (
-            checked_at, proxy, status, json.dumps(safe, ensure_ascii=False)
+        try:
+            # Re-parse at the persistence boundary: never trust a caller's
+            # display string to have already had credentials masked.
+            masked_proxy = parse_proxy(proxy).masked
+        except ValueError:
+            # Malformed identifiers are not safe or useful history keys.
+            continue
+        safe["proxy"] = masked_proxy
+        latest_by_proxy[masked_proxy] = (
+            checked_at, masked_proxy, status, json.dumps(safe, ensure_ascii=False)
         )
     records = list(latest_by_proxy.values())
     if not records:

@@ -33,7 +33,7 @@ def test_proxy_history_persists_only_allowlisted_masked_fields(tmp_path):
     assert save_proxy_checks(results, db) == 1
     saved = recent_proxy_checks(path=db)
     assert len(saved) == 1
-    assert saved[0]["proxy"] == "http://user:****@192.0.2.10:8080"
+    assert saved[0]["proxy"] == "http://***:***@192.0.2.10:8080"
     assert saved[0]["exit_ip"] == "8.8.8.8"
     assert "username" not in saved[0]
     assert "password" not in saved[0]
@@ -65,6 +65,26 @@ def test_proxy_history_deduplicates_within_save_but_keeps_separate_runs(tmp_path
     history = recent_proxy_checks(limit=10, path=db)
     assert len(history) == 2
     assert [item["status"] for item in history] == ["failed", "working"]
+
+
+def test_proxy_history_masks_untrusted_raw_credentials_and_skips_malformed_ids(tmp_path):
+    db = tmp_path / "proxy-credentials.sqlite3"
+    raw = "socks5://alice:top-secret@gateway.example.net:1080"
+
+    assert save_proxy_checks([
+        {"proxy": raw, "status": "working"},
+        {"proxy": "not a valid proxy identifier", "status": "failed"},
+    ], db) == 1
+    saved = recent_proxy_checks(path=db)
+    assert len(saved) == 1
+    assert saved[0]["proxy"] == "socks5://***:***@gateway.example.net:1080"
+
+    with sqlite3.connect(db) as connection:
+        raw_database = " ".join(row[0] for row in connection.execute(
+            "SELECT proxy, result_json FROM proxy_checks"
+        ))
+    assert "alice" not in raw_database
+    assert "top-secret" not in raw_database
 
 def test_proxy_history_skips_invalid_records_and_bounds_limit(tmp_path):
     db = tmp_path / "test.sqlite3"
