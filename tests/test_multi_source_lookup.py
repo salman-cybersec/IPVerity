@@ -433,3 +433,90 @@ def test_ipapi_accepts_valid_provider_metadata_and_network(monkeypatch):
     assert result["country"] == "United States"
     assert result["network"] == "8.8.8.0/24"
     assert result["asn"] == "AS15169"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", []),
+        ("handle", 123),
+        ("type", {}),
+        ("parentHandle", False),
+        ("port43", ["whois"]),
+        ("startAddress", 134744064),
+        ("endAddress", 134744319),
+    ],
+)
+def test_rdap_rejects_invalid_metadata_and_address_types(monkeypatch, field, value):
+    from ipverity.services import multi_source_lookup as service
+
+    payload = {"startAddress": "8.8.8.0", "endAddress": "8.8.8.255", field: value}
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = payload
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+@pytest.mark.parametrize(
+    "cidrs",
+    [
+        ["not-an-object"],
+        [{"v4prefix": 123, "length": 24}],
+        [{"v4prefix": "8.8.8.0", "v6prefix": "2001:4860::", "length": 24}],
+        [{"v4prefix": "8.8.8.0", "length": "24"}],
+    ],
+)
+def test_rdap_rejects_malformed_cidr_entries(monkeypatch, cidrs):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"cidr0_cidrs": cidrs}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("entities", "not-a-list"),
+        ("entities", [None]),
+        ("entities", [{"roles": "registrant"}]),
+        ("entities", [{"roles": [None]}]),
+        ("entities", [{"vcardArray": ["vcard", "not-a-list"]}]),
+        ("events", "not-a-list"),
+        ("events", [None]),
+        ("events", [{"eventAction": ["registration"]}]),
+        ("events", [{"eventDate": 123}]),
+    ],
+)
+def test_rdap_rejects_malformed_entities_and_events(monkeypatch, field, value):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {field: value}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+def test_rdap_accepts_optional_missing_metadata_and_collections(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"startAddress": "8.8.8.0", "endAddress": "8.8.8.255"}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_rdap("8.8.8.8", 5)
+
+    assert result["rdap_status"] == "Available"
+    assert result["network_name"] is None
+    assert result["network_owner"] is None

@@ -50,11 +50,17 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise IPLookupError("RDAP returned an invalid registration record.")
 
+    for field in ("name", "handle", "type", "parentHandle", "port43"):
+        if payload.get(field) is not None and not isinstance(payload[field], str):
+            raise IPLookupError(f"RDAP returned an invalid {field} value.")
+
     start = payload.get("startAddress")
     end = payload.get("endAddress")
     if (start is None) != (end is None):
         raise IPLookupError("RDAP returned an incomplete IP range.")
     if start is not None:
+        if not isinstance(start, str) or not isinstance(end, str):
+            raise IPLookupError("RDAP returned an invalid IP range.")
         try:
             first, last = ipaddress.ip_address(start), ipaddress.ip_address(end)
             if first.version != address.version or last.version != address.version or first > last:
@@ -70,17 +76,20 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
         raise IPLookupError("RDAP returned an invalid CIDR collection.")
     for item in raw_cidrs or []:
         if not isinstance(item, dict):
-            continue
-        prefix = item.get("v4prefix") or item.get("v6prefix")
+            raise IPLookupError("RDAP returned an invalid CIDR entry.")
+        v4prefix, v6prefix = item.get("v4prefix"), item.get("v6prefix")
+        if v4prefix is not None and v6prefix is not None:
+            raise IPLookupError("RDAP returned an ambiguous CIDR entry.")
+        prefix = v4prefix if v4prefix is not None else v6prefix
         length = item.get("length")
-        if prefix is None and length is None:
-            continue
-        if prefix is None or not isinstance(length, int) or isinstance(length, bool):
+        if prefix is None or not isinstance(prefix, str) or not isinstance(length, int) or isinstance(length, bool):
             raise IPLookupError("RDAP returned an incomplete CIDR entry.")
         try:
             network = ipaddress.ip_network(f"{prefix}/{length}", strict=False)
         except ValueError as exc:
             raise IPLookupError("RDAP returned an invalid CIDR entry.") from exc
+        if (v4prefix is not None and network.version != 4) or (v6prefix is not None and network.version != 6):
+            raise IPLookupError("RDAP returned a CIDR with a mismatched prefix family.")
         if network.version != address.version:
             raise IPLookupError("RDAP returned a CIDR for a different IP version.")
         cidrs.append(str(network))
@@ -89,10 +98,35 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
 
     owner = None
     entities = payload.get("entities")
+    if entities is not None and not isinstance(entities, list):
+        raise IPLookupError("RDAP returned an invalid entity collection.")
     if isinstance(entities, list):
         preferred = {"registrant", "administrative", "technical"}
+        for entity in entities:
+            if not isinstance(entity, dict):
+                raise IPLookupError("RDAP returned an invalid entity entry.")
+            roles = entity.get("roles")
+            if roles is not None and (
+                not isinstance(roles, list)
+                or any(not isinstance(role, str) for role in roles)
+            ):
+                raise IPLookupError("RDAP returned invalid entity roles.")
+            vcard = entity.get("vcardArray")
+            if vcard is not None and (
+                not isinstance(vcard, list)
+                or len(vcard) != 2
+                or vcard[0] != "vcard"
+                or not isinstance(vcard[1], list)
+                or any(
+                    not isinstance(item, list)
+                    or len(item) < 4
+                    or not isinstance(item[0], str)
+                    for item in vcard[1]
+                )
+            ):
+                raise IPLookupError("RDAP returned an invalid vCard value.")
         ordered = sorted(
-            (entity for entity in entities if isinstance(entity, dict)),
+            entities,
             key=lambda entity: 0 if preferred.intersection(entity.get("roles", [])) else 1,
         )
         for entity in ordered:
@@ -101,9 +135,19 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
                 break
 
     events = {}
-    for event in payload.get("events", []) if isinstance(payload.get("events"), list) else []:
-        if isinstance(event, dict) and event.get("eventAction") and event.get("eventDate"):
-            events[str(event["eventAction"]).casefold()] = event["eventDate"]
+    raw_events = payload.get("events", [])
+    if raw_events is not None and not isinstance(raw_events, list):
+        raise IPLookupError("RDAP returned an invalid event collection.")
+    for event in raw_events or []:
+        if not isinstance(event, dict):
+            raise IPLookupError("RDAP returned an invalid event entry.")
+        action, event_date = event.get("eventAction"), event.get("eventDate")
+        if action is not None and not isinstance(action, str):
+            raise IPLookupError("RDAP returned an invalid event action.")
+        if event_date is not None and not isinstance(event_date, str):
+            raise IPLookupError("RDAP returned an invalid event date.")
+        if action and event_date:
+            events[action.casefold()] = event_date
 
     return {
         "rdap_status": "Available",
