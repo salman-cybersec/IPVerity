@@ -71,3 +71,33 @@ def test_abuseipdb_validates_max_age(monkeypatch):
     with pytest.raises(ValueError, match="between 1 and 365"):
         lookup_abuseipdb("8.8.8.8", api_key="test-secret", max_age_days=500)
     request.assert_not_called()
+
+
+@pytest.mark.parametrize("returned_ip", ["", "not-an-ip", "127.0.0.1", 1234, False])
+def test_abuseipdb_rejects_invalid_returned_ip(monkeypatch, returned_ip):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {
+        "ipAddress": returned_ip,
+        "abuseConfidenceScore": 0,
+        "totalReports": 0,
+    }}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "error"
+    assert result["error_code"] == "invalid_response_ip"
+
+
+def test_abuseipdb_allows_provider_to_omit_returned_ip(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {
+        "abuseConfidenceScore": 0,
+        "totalReports": 0,
+    }}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "available"
+    assert result["ip"] == "8.8.8.8"

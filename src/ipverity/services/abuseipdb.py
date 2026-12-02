@@ -77,8 +77,15 @@ def lookup_abuseipdb(
 
     data = payload["data"]
     returned_ip = data.get("ipAddress")
-    if returned_ip and returned_ip != ip:
-        return {**base, "status": "error", "error_code": "ip_mismatch"}
+    if returned_ip is not None:
+        if not isinstance(returned_ip, str):
+            return {**base, "status": "error", "error_code": "invalid_response_ip"}
+        try:
+            normalized_returned_ip = normalize_ip(returned_ip)
+        except ValueError:
+            return {**base, "status": "error", "error_code": "invalid_response_ip"}
+        if normalized_returned_ip != ip:
+            return {**base, "status": "error", "error_code": "ip_mismatch"}
 
     score = data.get("abuseConfidenceScore")
     count = data.get("totalReports")
