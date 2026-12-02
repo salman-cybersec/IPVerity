@@ -200,3 +200,37 @@ def test_abuseipdb_normalizes_mixed_category_ids_before_sorting(monkeypatch):
 
     assert result["status"] == "available"
     assert result["categories"] == ["18", "3", "7"]
+
+
+@pytest.mark.parametrize("max_age_days", [True, False, 1.5, "90", 0, 366])
+def test_abuseipdb_rejects_invalid_max_age_types_and_values(monkeypatch, max_age_days):
+    request = Mock()
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", request)
+
+    with pytest.raises(ValueError, match="integer between 1 and 365"):
+        lookup_abuseipdb("8.8.8.8", api_key="test-secret", max_age_days=max_age_days)
+
+    request.assert_not_called()
+
+
+@pytest.mark.parametrize("timeout", [True, False, 0, -1, float("inf"), float("nan"), "10", None])
+def test_abuseipdb_rejects_invalid_timeout(monkeypatch, timeout):
+    request = Mock()
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", request)
+
+    with pytest.raises(ValueError, match="finite positive number"):
+        lookup_abuseipdb("8.8.8.8", api_key="test-secret", timeout=timeout)
+
+    request.assert_not_called()
+
+
+def test_abuseipdb_accepts_positive_fractional_timeout(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"abuseConfidenceScore": 0, "totalReports": 0}}
+    request = Mock(return_value=response)
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", request)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret", timeout=2.5)
+
+    assert result["status"] == "available"
+    assert request.call_args.kwargs["timeout"] == 2.5

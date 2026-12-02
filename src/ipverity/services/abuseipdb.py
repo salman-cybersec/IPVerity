@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -33,8 +34,19 @@ def lookup_abuseipdb(
 ) -> dict[str, Any]:
     """Return source-attributed reputation evidence; never submit reports."""
     ip = normalize_ip(value)
-    if not isinstance(max_age_days, int) or not 1 <= max_age_days <= 365:
-        raise ValueError("max_age_days must be between 1 and 365.")
+    if (
+        not isinstance(max_age_days, int)
+        or isinstance(max_age_days, bool)
+        or not 1 <= max_age_days <= 365
+    ):
+        raise ValueError("max_age_days must be an integer between 1 and 365.")
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        raise ValueError("timeout must be a finite positive number.")
 
     key = (api_key or os.getenv("ABUSEIPDB_API_KEY", "")).strip()
     checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
