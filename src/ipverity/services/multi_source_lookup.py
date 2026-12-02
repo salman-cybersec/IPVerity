@@ -242,7 +242,7 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
         if reported_version != ipaddress.ip_address(ip).version:
             raise IPLookupError("ipapi.co returned an IP version that does not match the requested address.")
 
-    if payload.get("network" not in (None, ""):
+    if payload.get("network") not in (None, ""):
         try:
             network = ipaddress.ip_network(payload["network"], strict=False)
         except ValueError as exc:
