@@ -813,7 +813,7 @@ class MainWindow(QMainWindow):
         self._proxy_live_pending: list[dict[str, Any]] = []
         self._proxy_live_timer = QTimer(self)
         self._proxy_live_timer.setSingleShot(True)
-        self._proxy_live_timer.setInterval(75)
+        self._proxy_live_timer.setInterval(100)
         self._proxy_live_timer.timeout.connect(self.flush_proxy_live_results)
         self._last_lookup_result: dict[str, Any] | None = None
         self.preferences = load_preferences()
@@ -3722,7 +3722,7 @@ class MainWindow(QMainWindow):
             return
         self._proxy_results.extend(results)
         self._proxy_live_pending.extend(results)
-        if len(self._proxy_live_pending) >= 50:
+        if len(self._proxy_live_pending) >= 100:
             self.flush_proxy_live_results()
         elif not self._proxy_live_timer.isActive():
             self._proxy_live_timer.start()
