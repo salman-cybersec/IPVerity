@@ -26,6 +26,24 @@ def test_enriches_unique_successful_exit_ips_and_copies_details(monkeypatch):
     assert enriched[2]["country"] if "country" in enriched[2] else True
 
 
+def test_cache_store_prunes_expired_entries_before_lru_eviction(monkeypatch):
+    import ipverity.services.proxy_intelligence as intelligence
+
+    intelligence._intelligence_cache.clear()
+    monkeypatch.setattr(intelligence, "INTELLIGENCE_CACHE_MAX_ENTRIES", 1)
+    monkeypatch.setattr(intelligence, "INTELLIGENCE_CACHE_TTL_SECONDS", 10)
+    clock = [100.0]
+    monkeypatch.setattr(intelligence.time, "monotonic", lambda: clock[0])
+
+    intelligence._store_lookup("192.0.2.1", {"country": "Old"})
+    clock[0] = 111.0
+    intelligence._store_lookup("192.0.2.2", {"country": "Fresh"})
+
+    assert list(intelligence._intelligence_cache) == ["192.0.2.2"]
+    assert intelligence._cached_lookup("192.0.2.2") == {"country": "Fresh"}
+    intelligence._intelligence_cache.clear()
+
+
 def test_enrichment_failure_does_not_change_working_status(monkeypatch):
     def fail(address, *, timeout):
         raise RuntimeError("provider unavailable")

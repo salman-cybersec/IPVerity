@@ -36,9 +36,18 @@ def _cached_lookup(address: str) -> dict[str, Any] | None:
 
 
 def _store_lookup(address: str, data: dict[str, Any]) -> None:
+    now = time.monotonic()
     with _intelligence_cache_lock:
+        # Remove expired entries before applying the LRU capacity limit so dead
+        # records cannot evict still-valid lookups unnecessarily.
+        expired = [
+            key for key, (expires_at, _) in _intelligence_cache.items()
+            if expires_at <= now
+        ]
+        for key in expired:
+            del _intelligence_cache[key]
         _intelligence_cache[address] = (
-            time.monotonic() + INTELLIGENCE_CACHE_TTL_SECONDS, dict(data)
+            now + INTELLIGENCE_CACHE_TTL_SECONDS, dict(data)
         )
         _intelligence_cache.move_to_end(address)
         while len(_intelligence_cache) > INTELLIGENCE_CACHE_MAX_ENTRIES:
