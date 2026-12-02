@@ -684,9 +684,8 @@ class ProxyBatchWorker(QObject):
                         line for line in raw_lines
                         if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
                     ]
-                if self.cancel_event.is_set():
-                    emit_cancelled()
-                    return
+                # Parse before honoring cancellation so every valid input can be
+                # returned as a resumable endpoint instead of being stranded as raw text.
                 self.stage.emit("Parsing proxy entries…")
                 endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines))
                 parsed_count = len(endpoints)

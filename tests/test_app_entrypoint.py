@@ -233,6 +233,28 @@ def test_proxy_initial_run_error_keeps_available_live_results():
     assert restored is current
     assert pending == []
 
+
+def test_proxy_batch_worker_cancel_before_parse_preserves_all_pending_endpoints(monkeypatch):
+    import ipverity.app as app
+
+    endpoints = ["http://one.example:8080", "http://two.example:8080"]
+    parse_errors = [(3, "invalid proxy")]
+    monkeypatch.setattr(
+        app, "parse_proxy_batch_detailed",
+        lambda raw: (endpoints, parse_errors, 0),
+    )
+    monkeypatch.setattr(app, "filter_proxy_endpoints", lambda values, **kwargs: values)
+
+    worker = app.ProxyBatchWorker("input", 2)
+    worker.cancel()
+    cancelled = []
+    worker.cancelled_with_results.connect(
+        lambda results, errors, pending: cancelled.append((results, errors, pending))
+    )
+    worker.run()
+
+    assert cancelled == [([], parse_errors, endpoints)]
+
 def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
     import ipverity.app as app
 
