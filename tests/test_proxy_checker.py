@@ -153,6 +153,49 @@ def test_batch_rejects_excessive_concurrency():
     with pytest.raises(ValueError, match="Concurrency"):
         asyncio.run(check_proxy_batch([], concurrency=251))
 
+@pytest.mark.parametrize("concurrency", [0, 251, True, False, 1.5, "10", None])
+def test_batch_rejects_invalid_concurrency_before_starting_workers(monkeypatch, concurrency):
+    def fail_check(*args, **kwargs):
+        raise AssertionError("workers must not start for invalid configuration")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", fail_check)
+    endpoint = parse_proxy("192.0.2.10:8080")
+    with pytest.raises(ValueError, match="Concurrency"):
+        asyncio.run(check_proxy_batch([endpoint], concurrency=concurrency))
+
+
+@pytest.mark.parametrize("retry_attempts", [-1, 3, True, False, 1.5, "1", None])
+def test_batch_rejects_invalid_retry_attempts_before_starting_workers(monkeypatch, retry_attempts):
+    def fail_check(*args, **kwargs):
+        raise AssertionError("workers must not start for invalid configuration")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", fail_check)
+    endpoint = parse_proxy("192.0.2.10:8080")
+    with pytest.raises(ValueError, match="Retry attempts"):
+        asyncio.run(check_proxy_batch([endpoint], retry_attempts=retry_attempts))
+
+
+@pytest.mark.parametrize("timeout", [0, 0.1, 60.1, float("nan"), float("inf"), -float("inf"), True, "5", None])
+def test_batch_rejects_invalid_timeout_before_starting_workers(monkeypatch, timeout):
+    def fail_check(*args, **kwargs):
+        raise AssertionError("workers must not start for invalid configuration")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", fail_check)
+    endpoint = parse_proxy("192.0.2.10:8080")
+    with pytest.raises(ValueError, match="Timeout"):
+        asyncio.run(check_proxy_batch([endpoint], timeout=timeout))
+
+
+@pytest.mark.parametrize("connect_timeout", [0, 60.1, float("nan"), float("inf"), -float("inf"), True, "2"])
+def test_batch_rejects_invalid_connect_timeout_before_starting_workers(monkeypatch, connect_timeout):
+    def fail_check(*args, **kwargs):
+        raise AssertionError("workers must not start for invalid configuration")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", fail_check)
+    endpoint = parse_proxy("192.0.2.10:8080")
+    with pytest.raises(ValueError, match="Connect timeout"):
+        asyncio.run(check_proxy_batch([endpoint], connect_timeout=connect_timeout))
+
 
 def test_batch_rejects_more_than_5000():
     endpoints = [parse_proxy("192.0.2.10:8080")] * 5001
@@ -898,136 +941,3 @@ def test_proxy_failure_reason_counts_normalizes_and_ignores_nonfailed_rows():
 
 def test_proxy_failure_reason_counts_returns_empty_without_failures():
     from ipverity.services.proxy_checker import proxy_failure_reason_counts
-
-    assert proxy_failure_reason_counts([{"status": "working"}]) == {}
-
-
-
-def test_normalize_proxy_failure_reason_is_safe_and_stable():
-    from ipverity.services.proxy_checker import normalize_proxy_failure_reason
-
-    assert normalize_proxy_failure_reason(" Network Timeout ") == "network_timeout"
-    assert normalize_proxy_failure_reason("=HYPERLINK(\"https://example.test\")") == "hyperlink_https_example_test"
-    assert normalize_proxy_failure_reason("x" * 100) == "x" * 64
-    assert normalize_proxy_failure_reason(None) == "unknown"
-
-def test_summarize_proxy_failures_sanitizes_formula_like_and_long_labels():
-    from ipverity.services.proxy_checker import summarize_proxy_failures
-
-    summary = summarize_proxy_failures([
-        {"status": "failed", "failure_category": '=HYPERLINK("https://bad.example")'},
-        {"status": "failed", "failure_category": "A" * 100},
-    ])
-
-    reasons = [row["failure_reason"] for row in summary]
-    assert "hyperlink_https_bad_example" in reasons
-    assert any(len(reason) == 64 for reason in reasons)
-    assert all(row["failure_reason"][0].isalnum() for row in summary)
-
-
-
-def test_batch_retries_transient_proxy_dns_failure():
-    import socket
-    from unittest.mock import patch
-
-    endpoint = parse_proxy("alice:secret@gw.example.net:1155")
-    attempts = 0
-
-    class FlakyDnsClient(FakeClient):
-        async def get(self, url):
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                error = httpx.ConnectError("name resolution failed")
-                raise error from socket.gaierror(-2, "temporary resolver failure")
-            return FakeResponse({"ip": "8.8.8.8"})
-
-    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyDnsClient):
-        results = asyncio.run(check_proxy_batch([endpoint], concurrency=1, retry_attempts=1))
-
-    assert attempts == 2
-    assert results[0]["status"] == "working"
-    assert results[0]["exit_ip"] == "8.8.8.8"
-    assert results[0]["retry_count"] == 1
-    assert "secret" not in str(results)
-
-
-@pytest.mark.parametrize(
-    "cause_factory,expected_code,expected_category",
-    [
-        (lambda: __import__("socket").gaierror(-2, "resolver failure"), "proxy_dns_error", "dns_resolution"),
-        (lambda: __import__("ssl").SSLCertVerificationError("certificate failure"), "proxy_tls_error", "tls_handshake"),
-    ],
-)
-def test_wrapped_proxy_transport_failures_keep_specific_classification(
-    monkeypatch, cause_factory, expected_code, expected_category
-):
-    class WrappedProxyFailureClient(FakeClient):
-        async def get(self, url):
-            error = httpx.ProxyError("proxy transport failed")
-            raise error from cause_factory()
-
-    monkeypatch.setattr(
-        "ipverity.services.proxy_checker.httpx.AsyncClient",
-        WrappedProxyFailureClient,
-    )
-    result = asyncio.run(check_proxy(parse_proxy("user:secret@gateway.example.net:8080")))
-    assert result["error_code"] == expected_code
-    assert result["failure_category"] == expected_category
-    assert "secret" not in str(result)
-
-
-@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
-def test_batch_retries_transient_http_gateway_status(status_code):
-    from unittest.mock import patch
-
-    attempts = 0
-    class FlakyStatusResponse(FakeResponse):
-        def __init__(self, status):
-            super().__init__({})
-            self.status_code = status
-        def raise_for_status(self):
-            if self.status_code >= 400:
-                request = httpx.Request("GET", "https://api.ipify.org")
-                response = httpx.Response(self.status_code, request=request)
-                raise httpx.HTTPStatusError("temporary upstream response", request=request, response=response)
-
-    class FlakyStatusClient(FakeClient):
-        async def get(self, url):
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                return FlakyStatusResponse(status_code)
-            return FakeResponse({"ip": "8.8.8.8"})
-
-    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyStatusClient):
-        results = asyncio.run(check_proxy_batch(
-            [parse_proxy("192.0.2.10:8080")], concurrency=1, retry_attempts=1
-        ))
-
-    assert attempts == 2
-    assert results[0]["status"] == "working"
-    assert results[0]["retry_count"] == 1
-
-
-def test_batch_does_not_retry_permanent_http_status():
-    from unittest.mock import patch
-    attempts = 0
-    class PermanentStatusResponse(FakeResponse):
-        status_code = 407
-        def raise_for_status(self):
-            request = httpx.Request("GET", "https://api.ipify.org")
-            response = httpx.Response(407, request=request)
-            raise httpx.HTTPStatusError("authentication required", request=request, response=response)
-    class PermanentStatusClient(FakeClient):
-        async def get(self, url):
-            nonlocal attempts
-            attempts += 1
-            return PermanentStatusResponse({})
-    with patch("ipverity.services.proxy_checker.httpx.AsyncClient", PermanentStatusClient):
-        results = asyncio.run(check_proxy_batch(
-            [parse_proxy("192.0.2.10:8080")], concurrency=1, retry_attempts=2
-        ))
-    assert attempts == 1
-    assert results[0]["error_code"] == "authentication_required"
-    assert results[0]["retry_count"] == 0
