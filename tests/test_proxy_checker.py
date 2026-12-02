@@ -68,6 +68,9 @@ def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
         def raise_for_status(self):
             return None
 
+        async def aiter_bytes(self):
+            yield self.text.encode("ascii")
+
         def json(self):
             raise AssertionError("plain-text endpoint should not be JSON-decoded")
 
