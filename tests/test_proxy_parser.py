@@ -172,3 +172,32 @@ def test_parse_proxy_batch_rejects_invalid_entry_limit(limit):
 
     with pytest.raises(ValueError, match="integer between 1 and 5000"):
         parse_proxy_batch_detailed("192.0.2.1:8080", max_entries=limit)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "http://user%0d%0apass:secret@gateway.example.net:8080",
+        "http://user:pass%00word@gateway.example.net:8080",
+        "user%0d:secret@gateway.example.net:8080",
+        "user:pass%7f@gateway.example.net:8080",
+        "http://user:secret@gateway.example.net:8080\\n",
+    ],
+)
+def test_parse_proxy_rejects_control_characters_in_entries_and_decoded_credentials(raw):
+    with pytest.raises(ValueError, match="control characters"):
+        parse_proxy(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "http://:secret@gateway.example.net:8080",
+        "http://user:@gateway.example.net:8080",
+        ":secret@gateway.example.net:8080",
+        "user:@gateway.example.net:8080",
+    ],
+)
+def test_parse_proxy_rejects_empty_credentials(raw):
+    with pytest.raises(ValueError, match="must not be empty"):
+        parse_proxy(raw)

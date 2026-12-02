@@ -57,6 +57,8 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
     if not isinstance(default_scheme, str):
         raise ValueError("Default proxy scheme must be text.")
     default_scheme = default_scheme.casefold()
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("Proxy entry must not contain control characters.")
     raw = value.strip()
     if not raw:
         raise ValueError("Proxy entry is empty.")
@@ -82,6 +84,11 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
         password = unquote(parts.password) if parts.password is not None else None
         if (username is None) != (password is None):
             raise ValueError("Provide both proxy username and password.")
+        if username is not None:
+            if not username or not password:
+                raise ValueError("Proxy username and password must not be empty.")
+            if any(ord(char) < 32 or ord(char) == 127 for char in username + password):
+                raise ValueError("Proxy credentials must not contain control characters.")
         return ProxyEndpoint(scheme, host, port, username, password)
 
     credentials: tuple[str, str] | None = None
@@ -109,6 +116,11 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
 
     host, port = _validate_host_port(host_text, port_text)
     username, password = credentials if credentials is not None else (None, None)
+    if credentials is not None:
+        if not username or not password:
+            raise ValueError("Proxy username and password must not be empty.")
+        if any(ord(char) < 32 or ord(char) == 127 for char in username + password):
+            raise ValueError("Proxy credentials must not contain control characters.")
     return ProxyEndpoint(default_scheme, host, port, username, password)
 
 
