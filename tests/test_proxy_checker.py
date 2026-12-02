@@ -187,6 +187,8 @@ def test_proxy_request_is_https_no_redirects_and_uses_bounded_timeout(monkeypatc
     assert kwargs["timeout"].connect == 2.5
     assert kwargs["timeout"].pool == 0.5
     assert kwargs["headers"]["User-Agent"].startswith("IPVerity/")
+    assert kwargs["headers"]["Accept"] == "text/plain"
+    assert kwargs["headers"]["Accept-Encoding"] == "identity"
     assert kwargs["trust_env"] is False
     assert kwargs["limits"].max_connections == 1
     assert kwargs["limits"].max_keepalive_connections == 0

@@ -110,7 +110,13 @@ async def check_proxy(
             "timeout": httpx.Timeout(timeout, connect=effective_connect_timeout, pool=0.5),
             "trust_env": False,
             "follow_redirects": False,
-            "headers": {"User-Agent": "IPVerity/0.1.0"},
+            "headers": {
+                "User-Agent": "IPVerity/0.1.0",
+                "Accept": "text/plain",
+                # The endpoint returns only a short IP string; avoid compression
+                # negotiation and decompression work for every proxy request.
+                "Accept-Encoding": "identity",
+            },
             # Each client checks exactly one proxy and is closed immediately.
             # Disable idle keep-alive sockets and cap the per-proxy pool to one
             # connection; batch parallelism is managed by the outer worker pool.
