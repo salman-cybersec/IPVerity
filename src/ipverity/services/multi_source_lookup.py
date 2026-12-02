@@ -235,12 +235,14 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
     ):
         raise IPLookupError("ipapi.co returned an invalid ASN value.")
     version = payload.get("version")
-    if version is not None and (
-        isinstance(version, bool) or version not in (4, 6, "4", "6", "IPv4", "IPv6")
-    ):
-        raise IPLookupError("ipapi.co returned an invalid IP version.")
+    if version is not None:
+        if isinstance(version, bool) or version not in (4, 6, "4", "6", "IPv4", "IPv6"):
+            raise IPLookupError("ipapi.co returned an invalid IP version.")
+        reported_version = 6 if str(version).casefold() in {"6", "ipv6"} else 4
+        if reported_version != ipaddress.ip_address(ip).version:
+            raise IPLookupError("ipapi.co returned an IP version that does not match the requested address.")
 
-    if payload.get("network") not in (None, ""):
+    if payload.get("network" not in (None, ""):
         try:
             network = ipaddress.ip_network(payload["network"], strict=False)
         except ValueError as exc:

@@ -620,3 +620,19 @@ def test_rdap_accepts_timezone_aware_event_date_without_changing_source_value(mo
     result = service._lookup_rdap("8.8.8.8", 5)
 
     assert result["allocation_date"] == "2025-01-01T00:00:00+05:00"
+
+
+@pytest.mark.parametrize(
+    ("requested_ip", "reported_version"),
+    [("8.8.8.8", "IPv6"), ("2001:4860:4860::8888", 4)],
+)
+def test_ipapi_rejects_version_that_does_not_match_requested_ip(monkeypatch, requested_ip, reported_version):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": requested_ip, "version": reported_version}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="IP version that does not match"):
+        service._lookup_ipapi(requested_ip, 5)
