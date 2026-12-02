@@ -116,6 +116,8 @@ def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -
             # Malformed identifiers are not safe or useful history keys.
             continue
         safe["proxy"] = masked_proxy
+        # The database timestamp is authoritative and always timezone-aware UTC.
+        safe["checked_at"] = checked_at
         latest_by_proxy[masked_proxy] = (
             checked_at, masked_proxy, status, json.dumps(safe, ensure_ascii=False)
         )
@@ -138,7 +140,14 @@ def recent_proxy_checks(limit: int = 100, path: Path | None = None) -> list[dict
             "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT ?",
             (bounded_limit,),
         ).fetchall()
-    return [{**json.loads(row[0]), "history_checked_at": row[1]} for row in rows]
+    history: list[dict[str, Any]] = []
+    for result_json, checked_at in rows:
+        result = json.loads(result_json)
+        # Use the indexed UTC timestamp for both display and export fields.
+        result["checked_at"] = checked_at
+        result["history_checked_at"] = checked_at
+        history.append(result)
+    return history
 
 
 def clear_history(path: Path | None = None) -> None:

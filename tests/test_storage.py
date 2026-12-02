@@ -47,6 +47,22 @@ def test_proxy_history_persists_only_allowlisted_masked_fields(tmp_path):
 
 
 
+
+def test_proxy_history_uses_one_authoritative_timezone_aware_utc_timestamp(tmp_path):
+    db = tmp_path / "proxy-timezone.sqlite3"
+    proxy = "http://192.0.2.30:8080"
+    assert save_proxy_checks([{
+        "proxy": proxy, "status": "working", "checked_at": "2020-01-01T00:00:00",
+    }], db) == 1
+
+    saved = recent_proxy_checks(path=db)
+    assert len(saved) == 1
+    assert saved[0]["checked_at"] == saved[0]["history_checked_at"]
+    parsed = datetime.fromisoformat(saved[0]["checked_at"])
+    assert parsed.tzinfo is not None
+    assert parsed.utcoffset().total_seconds() == 0
+    assert parsed.year != 2020
+
 def test_proxy_history_deduplicates_within_save_but_keeps_separate_runs(tmp_path):
     db = tmp_path / "proxy-dedup.sqlite3"
     proxy = "http://192.0.2.10:8080"
