@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 100, "theme": "Light"}
+DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light"}
 
 
 def preferences_path() -> Path:

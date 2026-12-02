@@ -3612,8 +3612,8 @@ class MainWindow(QMainWindow):
         settings = {
             # Quick avoids retry delays; Thorough spends more time recovering
             # transient failures. Balanced keeps the existing default behavior.
-            "Quick": {"concurrency": 200, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0},
-            "Balanced": {"concurrency": 100, "timeout": 4.0, "connect_timeout": 2.5, "retry_attempts": 1},
+            "Quick": {"concurrency": 250, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0},
+            "Balanced": {"concurrency": 150, "timeout": 4.0, "connect_timeout": 2.5, "retry_attempts": 1},
             "Thorough": {"concurrency": 75, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 2},
         }
         selected = settings.get(preset)
