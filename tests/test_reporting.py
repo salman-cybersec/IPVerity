@@ -55,6 +55,20 @@ def test_csv_export_contains_only_allowlisted_fields(tmp_path):
     assert "raw_proxy_url" not in content
 
 
+
+def test_csv_export_masks_raw_proxy_credentials_and_rejects_malformed_ids(tmp_path):
+    path = tmp_path / "proxy-secrets.csv"
+    results = [
+        {"proxy": "socks5://alice:top-secret@gateway.example.net:1080", "status": "working"},
+        {"proxy": "not a valid proxy identifier", "status": "failed"},
+    ]
+    assert export_csv(results, path) == 2
+    content = path.read_text(encoding="utf-8-sig")
+    assert "top-secret" not in content
+    assert "alice" not in content
+    assert "socks5://***:***@gateway.example.net:1080" in content
+    assert "[invalid proxy identifier]" in content
+
 def test_pdf_export_creates_branded_readable_pdf_without_credentials(tmp_path):
     path = tmp_path / "report.pdf"
     assert export_pdf(_sample_results(), path) == 2

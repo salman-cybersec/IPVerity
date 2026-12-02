@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ipverity.services.proxy_parser import parse_proxy
+
 REPORT_FIELDS = (
     ("proxy", "Proxy"),
     ("protocol", "Protocol"),
@@ -73,7 +75,16 @@ def _safe_rows(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for item in results:
         if not isinstance(item, dict):
             continue
-        safe.append({key: item.get(key) for key, _ in REPORT_FIELDS})
+        row = {key: item.get(key) for key, _ in REPORT_FIELDS}
+        proxy = row.get("proxy")
+        if isinstance(proxy, str):
+            try:
+                row["proxy"] = parse_proxy(proxy).masked
+            except ValueError:
+                # Never export an unvalidated proxy identifier that could
+                # contain credentials in an unexpected format.
+                row["proxy"] = "[invalid proxy identifier]"
+        safe.append(row)
     return safe
 
 
