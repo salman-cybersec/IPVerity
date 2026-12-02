@@ -2431,6 +2431,10 @@ class MainWindow(QMainWindow):
         self.proxy_quality_export_button.setEnabled(False)
         self.proxy_quality_export_button.clicked.connect(self.export_quality_proxy_csv)
         controls.addWidget(self.proxy_quality_export_button)
+        self.proxy_quality_pdf_button = QPushButton("Export Good+ PDF")
+        self.proxy_quality_pdf_button.setEnabled(False)
+        self.proxy_quality_pdf_button.clicked.connect(self.export_quality_proxy_pdf)
+        controls.addWidget(self.proxy_quality_pdf_button)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
@@ -3556,6 +3560,7 @@ class MainWindow(QMainWindow):
         self.proxy_export_button.setEnabled(False)
         self.proxy_working_export_button.setEnabled(False)
         self.proxy_quality_export_button.setEnabled(False)
+        self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_failed_export_button.setEnabled(False)
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_progress.setValue(0)
@@ -3750,6 +3755,7 @@ class MainWindow(QMainWindow):
         self.proxy_export_button.setEnabled(bool(self._proxy_results))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in self._proxy_results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
+        self.proxy_quality_pdf_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(self._proxy_results)))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in self._proxy_results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(self._proxy_results, 75)))
@@ -3877,6 +3883,7 @@ class MainWindow(QMainWindow):
         self.proxy_export_button.setEnabled(bool(results))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(results, 75)))
+        self.proxy_quality_pdf_button.setEnabled(bool(quality_proxy_results(results, 75)))
         self.proxy_failed_export_button.setEnabled(bool(failed_proxy_results(results)))
         self.proxy_working_export_button.setEnabled(any(item.get("status") == "working" for item in results))
         self.proxy_quality_export_button.setEnabled(bool(quality_proxy_results(results, 75)))
@@ -3954,6 +3961,26 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText(f"Good+ proxy CSV exported: {count} records")
         except OSError as exc:
             QMessageBox.critical(self, "Good+ proxy export failed", str(exc))
+
+    def export_quality_proxy_pdf(self) -> None:
+        """Export a PDF containing only Good or Excellent proxies in the current view."""
+        visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        quality_rows = quality_proxy_results(visible_rows, minimum_score=75)
+        if not quality_rows:
+            QMessageBox.information(self, "No Good+ proxies", "No Good or Excellent proxies match the current filters.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Good+ PDF report", "ipverity-good-quality-proxies.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            count = write_proxy_pdf(quality_rows, path)
+            self.proxy_status.setText(f"Good+ PDF report exported: {count} records")
+        except (OSError, ImportError) as exc:
+            QMessageBox.critical(self, "Good+ PDF export failed", str(exc))
 
     def export_failed_proxy_csv(self) -> None:
         """Export failed proxies from the current filtered result view."""
