@@ -77,6 +77,20 @@ def test_pdf_export_creates_branded_readable_pdf_without_credentials(tmp_path):
     assert b"must-not-export" not in content
 
 
+
+def test_pdf_export_masks_untrusted_proxy_credentials_and_replaces_invalid_ids(tmp_path):
+    path = tmp_path / "proxy-secrets.pdf"
+    results = [
+        {"proxy": "socks5://alice:top-secret@gateway.example.net:1080", "status": "working"},
+        {"proxy": "not a valid proxy identifier", "status": "failed"},
+    ]
+    assert export_pdf(results, path) == 2
+    rendered = _extract_pdf_text(path)
+    assert "top-secret" not in rendered
+    assert "alice" not in rendered
+    assert "socks5://***:***@gateway.example.net:1080" in rendered
+    assert "[invalid proxy identifier]" in rendered
+
 def test_proxy_pdf_uses_the_red_location_pin_brand_mark():
     from pathlib import Path
 
