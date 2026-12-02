@@ -1004,5 +1004,5 @@ def test_batch_does_not_retry_permanent_http_status():
             [parse_proxy("192.0.2.10:8080")], concurrency=1, retry_attempts=2
         ))
     assert attempts == 1
-    assert results[0]["error_code"] == "http_407"
+    assert results[0]["error_code"] == "authentication_required"
     assert results[0]["retry_count"] == 0
