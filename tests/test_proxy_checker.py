@@ -68,7 +68,7 @@ def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
         def raise_for_status(self):
             return None
 
-        async def aiter_bytes(self):
+        async def aiter_bytes(self, chunk_size=65536):
             yield self.text.encode("ascii")
 
         def json(self):
@@ -87,7 +87,7 @@ def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
 
 def test_proxy_check_rejects_oversized_response(monkeypatch):
     class OversizedResponse(FakeResponse):
-        async def aiter_bytes(self):
+        async def aiter_bytes(self, chunk_size=65536):
             yield b"8.8.8.8"
             yield b"x" * 100000
 
