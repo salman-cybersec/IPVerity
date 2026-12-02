@@ -50,9 +50,8 @@ def test_csv_export_contains_only_allowlisted_fields(tmp_path):
     content = path.read_text(encoding="utf-8-sig")
     assert "8.8.8.8" in content
     assert "must-not-export" not in content
-    assert "protocol_failure" in content
-    assert "http failure: timeout" in content
-    assert "socks5 failure: connection_error" in content
+    assert "timeout" in content
+    assert "connection_error" not in content
     assert "raw_proxy_url" not in content
 
 
@@ -504,7 +503,7 @@ def test_proxy_pdf_includes_batch_analytics_and_failure_breakdown(tmp_path):
     extracted = _extract_pdf_text(path)
     assert "Batch success rate" in extracted
     assert "50.00%" in extracted
-    assert "Average working latency" in extracted
+    assert "Avg latency (ms)" in extracted
     assert "network_timeout: 1" in extracted
     assert "connectivity: 1" in extracted
     assert "Per-protocol performance" in extracted

@@ -218,7 +218,7 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
     async def fake_check(endpoints, **kwargs):
         return []
 
-    monkeypatch.setattr(app, "parse_proxy_batch", fake_parse)
+    monkeypatch.setattr(app, "parse_proxy_batch_detailed", lambda text: (*fake_parse(text), 0))
     monkeypatch.setattr(app, "check_proxy_batch", fake_check)
     monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
 

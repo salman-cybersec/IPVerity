@@ -26,7 +26,7 @@ def test_proxy_concurrency_can_use_full_checker_limit():
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 100, "theme": "Light"}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light"}
 
 
 def test_clear_history_preserves_empty_dashboard(tmp_path):

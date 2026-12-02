@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import math
+import re
 import time
 import threading
 from typing import Any, Callable
@@ -457,7 +458,8 @@ def normalize_proxy_failure_reason(value: Any) -> str:
     normalized = "".join(
         char if char.isascii() and (char.isalnum() or char in "_-") else "_"
         for char in raw
-    )[:64].strip("_-")
+    )
+    normalized = re.sub(r"[_-]{2,}", "_", normalized)[:64].strip("_-")
     return normalized or "unknown"
 
 

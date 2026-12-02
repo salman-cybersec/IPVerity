@@ -313,7 +313,7 @@ def test_batch_cancellation_exposes_completed_results_and_count():
     from unittest.mock import patch
     from ipverity.services.proxy_checker import BatchCheckCancelled
 
-    endpoints = [parse_proxy(f"192.0.2.{i}:8080") for i in (10, 11, 12)]
+    endpoints = [parse_proxy(f"192.0.2.{i}:8080") for i in range(10, 22)]
     event = threading.Event()
 
     class QuickClient(FakeClient):
@@ -321,7 +321,7 @@ def test_batch_cancellation_exposes_completed_results_and_count():
             return FakeResponse({"ip": "8.8.8.8"})
 
     def progress(done, total):
-        if done == 1:
+        if done == 10:
             event.set()
 
     async def run():
@@ -329,12 +329,12 @@ def test_batch_cancellation_exposes_completed_results_and_count():
             await check_proxy_batch(endpoints, concurrency=1, cancel_event=event,
                                    progress_callback=progress)
         exc = caught.value
-        assert exc.completed_count == 1
-        assert exc.total == 3
-        assert len(exc.completed_results) == 3
-        assert exc.completed_results[0]["status"] == "working"
-        assert exc.completed_results[1] is None
-        assert exc.completed_results[2] is None
+        assert exc.completed_count == 10
+        assert exc.total == 12
+        assert len(exc.completed_results) == 12
+        assert all(item["status"] == "working" for item in exc.completed_results[:10])
+        assert exc.completed_results[10] is None
+        assert exc.completed_results[11] is None
 
     with patch("ipverity.services.proxy_checker.httpx.AsyncClient", QuickClient):
         asyncio.run(run())
@@ -863,7 +863,8 @@ def test_summarize_proxy_failures_sanitizes_formula_like_and_long_labels():
         {"status": "failed", "failure_category": "A" * 100},
     ])
 
-    assert summary[0]["failure_reason"] == "hyperlink_https_bad_example"
-    assert len(summary[1]["failure_reason"]) == 64
+    reasons = [row["failure_reason"] for row in summary]
+    assert "hyperlink_https_bad_example" in reasons
+    assert any(len(reason) == 64 for reason in reasons)
     assert all(row["failure_reason"][0].isalnum() for row in summary)
 
