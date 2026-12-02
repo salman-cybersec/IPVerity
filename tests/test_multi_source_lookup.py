@@ -678,6 +678,32 @@ def test_ipapi_rejects_version_that_does_not_match_requested_ip(monkeypatch, req
         service._lookup_ipapi(requested_ip, 5)
 
 
+@pytest.mark.parametrize(
+    ("requested_ip", "provider_version", "expected_version"),
+    [
+        ("8.8.8.8", 4, "IPv4"),
+        ("8.8.8.8", "4", "IPv4"),
+        ("8.8.8.8", "IPv4", "IPv4"),
+        ("2001:4860:4860::8888", 6, "IPv6"),
+        ("2001:4860:4860::8888", "6", "IPv6"),
+        ("2001:4860:4860::8888", "IPv6", "IPv6"),
+    ],
+)
+def test_ipapi_normalizes_valid_ip_version_labels(
+    monkeypatch, requested_ip, provider_version, expected_version
+):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": requested_ip, "version": provider_version}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_ipapi(requested_ip, 5)
+
+    assert result["version"] == expected_version
+
+
 @pytest.mark.parametrize("returned_ip", [None, ""])
 def test_ipapi_uses_requested_ip_when_provider_omits_address(monkeypatch, returned_ip):
     from ipverity.services import multi_source_lookup as service
