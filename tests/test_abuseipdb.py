@@ -185,4 +185,18 @@ def test_abuseipdb_accepts_valid_iso_report_timestamps(monkeypatch):
     result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
 
     assert result["status"] == "available"
-    assert result["categories"] == [18]
+    assert result["categories"] == ["18"]
+
+
+def test_abuseipdb_normalizes_mixed_category_ids_before_sorting(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {"data": {"reports": [
+        {"categories": [18, "7", 3]},
+        {"categories": ["18", 7]},
+    ]}}
+    monkeypatch.setattr("ipverity.services.abuseipdb.httpx.get", lambda *a, **k: response)
+
+    result = lookup_abuseipdb("8.8.8.8", api_key="test-secret")
+
+    assert result["status"] == "available"
+    assert result["categories"] == ["18", "3", "7"]

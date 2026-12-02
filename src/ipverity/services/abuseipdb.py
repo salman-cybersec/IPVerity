@@ -131,7 +131,12 @@ def lookup_abuseipdb(
         "evidence_count": count,
         "abuse_confidence_score": score,
         "last_reported_at": last_reported_at,
-        "categories": sorted({category for report in reports for category in report.get("categories", []) if isinstance(category, (str, int))}),
+        "categories": sorted({
+            str(category)
+            for report in reports
+            for category in report.get("categories", [])
+            if isinstance(category, (str, int)) and not isinstance(category, bool)
+        }),
         "reports": [
             {
                 "reported_at": report.get("reportedAt"),
