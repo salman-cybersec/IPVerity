@@ -3610,9 +3610,11 @@ class MainWindow(QMainWindow):
     def apply_proxy_speed_preset(self, preset: str) -> None:
         """Apply transparent speed/reliability trade-offs for bulk proxy checks."""
         settings = {
-            "Quick": {"concurrency": 200, "timeout": 2.5, "connect_timeout": 0.8},
-            "Balanced": {"concurrency": 100, "timeout": 4.0, "connect_timeout": 2.5},
-            "Thorough": {"concurrency": 75, "timeout": 8.0, "connect_timeout": 4.0},
+            # Quick avoids retry delays; Thorough spends more time recovering
+            # transient failures. Balanced keeps the existing default behavior.
+            "Quick": {"concurrency": 200, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0},
+            "Balanced": {"concurrency": 100, "timeout": 4.0, "connect_timeout": 2.5, "retry_attempts": 1},
+            "Thorough": {"concurrency": 75, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 2},
         }
         selected = settings.get(preset)
         if selected is None:
@@ -3620,6 +3622,7 @@ class MainWindow(QMainWindow):
         self.proxy_concurrency.setValue(selected["concurrency"])
         self.proxy_timeout.setValue(selected["timeout"])
         self.proxy_connect_timeout.setValue(selected["connect_timeout"])
+        self.proxy_retry_attempts.setValue(selected["retry_attempts"])
 
     def resume_proxy_check(self) -> None:
         """Retry only endpoints that were still pending when the last run stopped."""
