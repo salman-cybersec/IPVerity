@@ -231,10 +231,12 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
             raise IPLookupError(f"ipapi.co returned invalid {field} coordinates.")
 
     asn = payload.get("asn")
-    if asn is not None and (
-        isinstance(asn, bool) or not isinstance(asn, (int, str))
-    ):
-        raise IPLookupError("ipapi.co returned an invalid ASN value.")
+    if asn is not None:
+        if isinstance(asn, bool) or not isinstance(asn, (int, str)):
+            raise IPLookupError("ipapi.co returned an invalid ASN value.")
+        asn_text = str(asn).strip()
+        if asn_text and not asn_text.upper().removeprefix("AS").isdigit():
+            raise IPLookupError("ipapi.co returned an invalid ASN value.")
     version = payload.get("version")
     normalized_version = None
     if version is not None:

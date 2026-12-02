@@ -696,6 +696,31 @@ def test_ipapi_rejects_version_that_does_not_match_requested_ip(monkeypatch, req
         service._lookup_ipapi(requested_ip, 5)
 
 
+@pytest.mark.parametrize("asn", ["AS15169", "15169", 15169, None, ""])
+def test_ipapi_accepts_valid_optional_asn_values(monkeypatch, asn):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": "8.8.8.8", "asn": asn}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    assert service._lookup_ipapi("8.8.8.8", 5)["asn"] == asn
+
+
+@pytest.mark.parametrize("asn", [True, False, 15169.0, "AS", "AS-15169", "not-an-asn", "15169 AS"])
+def test_ipapi_rejects_malformed_asn_values(monkeypatch, asn):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": "8.8.8.8", "asn": asn}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="invalid ASN"):
+        service._lookup_ipapi("8.8.8.8", 5)
+
+
 @pytest.mark.parametrize(
     ("requested_ip", "provider_network", "expected_network"),
     [
