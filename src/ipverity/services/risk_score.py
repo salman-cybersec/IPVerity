@@ -33,6 +33,9 @@ def _all_observed_flags(result: dict[str, Any]) -> dict[str, list[bool]]:
     providers = result.get("provider_results")
     if isinstance(providers, dict) and providers:
         candidates = [value for value in providers.values() if isinstance(value, dict)]
+        if not candidates:
+            # A malformed provider map must not hide valid top-level evidence.
+            candidates = [result]
     else:
         candidates = [result]
     for candidate in candidates:

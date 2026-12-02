@@ -247,3 +247,20 @@ def test_provider_name_context_is_capped_for_multiple_matches():
     result = calculate_risk({"isp": "Bulletproof anonymous VPN proxy network"})
     contribution = next(item for item in result["risk_contributions"] if item["factor"] == "Network provider-name risk context")
     assert contribution["points"] <= 8
+
+@pytest.mark.parametrize(
+    "provider_results",
+    [
+        {"provider-a": None},
+        {"provider-a": "malformed"},
+        {"provider-a": []},
+    ],
+)
+def test_malformed_provider_map_does_not_hide_top_level_risk_flags(provider_results):
+    result = calculate_risk({
+        "is_proxy": True,
+        "provider_results": provider_results,
+    })
+    assert result["risk_score"] == 20
+    assert any("Proxy infrastructure" in item for item in result["risk_reasons"])
+
