@@ -78,6 +78,39 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     if not isinstance(connection, dict) or not isinstance(security, dict):
         raise IPLookupError("Provider returned malformed network or security details.")
 
+    if not isinstance(timezone_data, (dict, str)):
+        raise IPLookupError("Provider returned malformed timezone details.")
+    if isinstance(timezone_data, dict):
+        timezone_id = timezone_data.get("id")
+        if timezone_id is not None and not isinstance(timezone_id, str):
+            raise IPLookupError("Provider returned an invalid timezone identifier.")
+    if "flag" in payload and payload["flag"] is not None:
+        flag_data = payload["flag"]
+        if not isinstance(flag_data, dict):
+            raise IPLookupError("Provider returned malformed country flag details.")
+        flag_emoji = flag_data.get("emoji")
+        if flag_emoji is not None and not isinstance(flag_emoji, str):
+            raise IPLookupError("Provider returned an invalid country flag value.")
+
+    for field in (
+        "type", "continent", "country", "capital", "country_code",
+        "region", "region_code", "city", "postal", "calling_code",
+    ):
+        field_value = payload.get(field)
+        if field_value is not None and not isinstance(field_value, str):
+            raise IPLookupError(f"Provider returned an invalid {field} value.")
+
+    for field in ("isp", "org", "domain", "range"):
+        field_value = connection.get(field)
+        if field_value is not None and not isinstance(field_value, str):
+            raise IPLookupError(f"Provider returned an invalid network {field} value.")
+
+    asn_value = connection.get("asn")
+    if asn_value is not None and (
+        isinstance(asn_value, bool) or not isinstance(asn_value, (int, str))
+    ):
+        raise IPLookupError("Provider returned an invalid ASN value.")
+
     for flag in ("proxy", "vpn", "tor", "relay", "hosting"):
         flag_value = security.get(flag)
         if flag_value is not None and not isinstance(flag_value, bool):

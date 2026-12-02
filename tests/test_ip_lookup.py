@@ -210,3 +210,76 @@ def test_lookup_accepts_valid_security_flags_and_coordinates(monkeypatch):
     assert result["is_proxy"] is False
     assert result["is_vpn"] is True
     assert result["is_tor"] is None
+
+
+@pytest.mark.parametrize(
+    ("payload_field", "bad_value", "message"),
+    [
+        ("timezone", [], "timezone"),
+        ("timezone", 42, "timezone"),
+        ("flag", "not-an-object", "country flag"),
+        ("flag", {"emoji": []}, "country flag"),
+        ("country", 123, "country"),
+        ("city", {}, "city"),
+        ("postal", 12345, "postal"),
+    ],
+)
+def test_lookup_rejects_malformed_display_fields(monkeypatch, payload_field, bad_value, message):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, payload_field: bad_value}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    with pytest.raises(ip_lookup.IPLookupError, match=message):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
+@pytest.mark.parametrize("bad_value", [True, [], {}, 3.14])
+def test_lookup_rejects_malformed_asn(monkeypatch, bad_value):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "connection": {"asn": bad_value}}
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+
+    with pytest.raises(ip_lookup.IPLookupError, match="invalid ASN"):
+        ip_lookup.lookup_ip("8.8.8.8")
+
+
+def test_lookup_accepts_valid_timezone_flag_and_network_metadata(monkeypatch):
+    from ipverity.services import ip_lookup
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "success": True,
+                "country": "United States",
+                "city": "Mountain View",
+                "postal": "94043",
+                "flag": {"emoji": "🇺🇸"},
+                "timezone": {"id": "America/Los_Angeles"},
+                "connection": {"isp": "Example ISP", "asn": 15169},
+            }
+
+    monkeypatch.setattr(ip_lookup.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    result = ip_lookup.lookup_ip("8.8.8.8")
+
+    assert result["country"] == "United States"
+    assert result["city"] == "Mountain View"
+    assert result["flag"] == "🇺🇸"
+    assert result["timezone"] == "America/Los_Angeles"
+    assert result["asn_number"] == 15169
