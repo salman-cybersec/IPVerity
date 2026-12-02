@@ -357,3 +357,79 @@ def test_two_providers_report_field_level_coverage_without_inventing_missing_fla
     assert result["provider_field_coverage"]["ipapi.co"]["coverage_percent"] < 100
     assert result["is_proxy"] is False
     assert "is_proxy" in result["provider_field_coverage"]["ipapi.co"]["missing_fields"]
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("country_name", 123, "country_name"),
+        ("region", [], "region"),
+        ("city", {}, "city"),
+        ("postal", 94043, "postal"),
+        ("timezone", False, "timezone"),
+        ("org", [], "org"),
+        ("latitude", True, "latitude"),
+        ("latitude", "37.4", "latitude"),
+        ("latitude", 91, "latitude"),
+        ("longitude", float("nan"), "longitude"),
+        ("longitude", 181, "longitude"),
+        ("asn", True, "ASN"),
+        ("asn", [], "ASN"),
+        ("version", True, "IP version"),
+        ("version", 5, "IP version"),
+    ],
+)
+def test_ipapi_rejects_malformed_provider_fields(monkeypatch, field, bad_value, message):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": "8.8.8.8", field: bad_value}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match=message):
+        service._lookup_ipapi("8.8.8.8", 5)
+
+
+@pytest.mark.parametrize(
+    "network",
+    ["not-a-network", "1.1.1.0/24", "2001:4860::/32"],
+)
+def test_ipapi_rejects_invalid_or_non_containing_network(monkeypatch, network):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"ip": "8.8.8.8", "network": network}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="network range"):
+        service._lookup_ipapi("8.8.8.8", 5)
+
+
+def test_ipapi_accepts_valid_provider_metadata_and_network(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "ip": "8.8.8.8",
+        "country_name": "United States",
+        "region": "California",
+        "city": "Mountain View",
+        "postal": "94043",
+        "latitude": 37.4,
+        "longitude": -122.1,
+        "timezone": "America/Los_Angeles",
+        "network": "8.8.8.0/24",
+        "org": "Example ISP",
+        "asn": "AS15169",
+        "version": 4,
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_ipapi("8.8.8.8", 5)
+
+    assert result["country"] == "United States"
+    assert result["network"] == "8.8.8.0/24"
+    assert result["asn"] == "AS15169"

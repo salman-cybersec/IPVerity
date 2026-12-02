@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import ipaddress
+import math
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -135,12 +136,49 @@ def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
         raise IPLookupError(str(message or "ipapi.co returned an unsuccessful response."))
     returned_ip = payload.get("ip")
     if returned_ip not in (None, ""):
+        if not isinstance(returned_ip, str):
+            raise IPLookupError("ipapi.co returned an invalid IP address.")
         try:
-            matches = ipaddress.ip_address(str(returned_ip)) == ipaddress.ip_address(ip)
+            matches = ipaddress.ip_address(returned_ip) == ipaddress.ip_address(ip)
         except ValueError:
             matches = False
         if not matches:
             raise IPLookupError("ipapi.co returned data for a different or invalid IP address.")
+
+    for field in ("country_name", "country", "region", "city", "postal", "timezone", "network", "org"):
+        field_value = payload.get(field)
+        if field_value is not None and not isinstance(field_value, str):
+            raise IPLookupError(f"ipapi.co returned an invalid {field} value.")
+
+    for field, lower, upper in (("latitude", -90, 90), ("longitude", -180, 180)):
+        coordinate = payload.get(field)
+        if coordinate is not None and (
+            isinstance(coordinate, bool)
+            or not isinstance(coordinate, (int, float))
+            or not math.isfinite(coordinate)
+            or not lower <= coordinate <= upper
+        ):
+            raise IPLookupError(f"ipapi.co returned invalid {field} coordinates.")
+
+    asn = payload.get("asn")
+    if asn is not None and (
+        isinstance(asn, bool) or not isinstance(asn, (int, str))
+    ):
+        raise IPLookupError("ipapi.co returned an invalid ASN value.")
+    version = payload.get("version")
+    if version is not None and (
+        isinstance(version, bool) or version not in (4, 6, "4", "6", "IPv4", "IPv6")
+    ):
+        raise IPLookupError("ipapi.co returned an invalid IP version.")
+
+    if payload.get("network") not in (None, ""):
+        try:
+            network = ipaddress.ip_network(payload["network"], strict=False)
+        except ValueError as exc:
+            raise IPLookupError("ipapi.co returned an invalid network range.") from exc
+        if network.version != ipaddress.ip_address(ip).version or ipaddress.ip_address(ip) not in network:
+            raise IPLookupError("ipapi.co returned a network range that does not contain the requested IP.")
+
     return {
         "ip": payload.get("ip", ip),
         "country": payload.get("country_name"),
