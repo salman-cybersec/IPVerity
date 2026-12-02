@@ -230,6 +230,36 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
     assert captured["text"] == "192.0.2.10:8080\n192.0.2.11:8080"
     assert completed == [([], [])]
 
+def test_proxy_batch_worker_completes_when_filters_remove_all_entries(monkeypatch):
+    import ipverity.app as app
+
+    parse_errors = [(2, "Invalid proxy entry")]
+    monkeypatch.setattr(
+        app,
+        "parse_proxy_batch_detailed",
+        lambda text: ([object()], parse_errors, 0),
+    )
+    monkeypatch.setattr(
+        app,
+        "filter_proxy_endpoints",
+        lambda endpoints, **kwargs: [],
+    )
+    monkeypatch.setattr(
+        app,
+        "check_proxy_batch",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("An empty filtered batch must not start checks")
+        ),
+    )
+
+    worker = app.ProxyBatchWorker("invalid\n192.0.2.10:8080", 2)
+    completed = []
+    worker.finished.connect(lambda results, errors: completed.append((results, errors)))
+    worker.run()
+
+    assert completed == [([], parse_errors)]
+
+
 def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     renderer = source.split("def _add_provider_comparison", 1)[1].split("def show_result", 1)[0]
