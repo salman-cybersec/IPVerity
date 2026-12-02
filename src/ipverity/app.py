@@ -3639,11 +3639,18 @@ class MainWindow(QMainWindow):
         query = self.proxy_search.text().strip().casefold()
         status_filter = self.proxy_status_filter.currentText().casefold()
         protocol_filter = self.proxy_protocol_filter.currentText().casefold()
+        failure_filter = self.proxy_failure_filter.currentData()
         ip_version_filter = self.proxy_ip_version_filter.currentText()
         country_filter = self.proxy_country_filter.currentText()
         format_filter = self.proxy_format_filter.currentText()
         if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
             return False
+        if failure_filter:
+            category = normalize_proxy_failure_reason(
+                result.get("failure_category") or result.get("error_code")
+            )
+            if category != failure_filter:
+                return False
         if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
             return False
         proxy_value = str(result.get("proxy") or "")
