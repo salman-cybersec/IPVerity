@@ -431,12 +431,12 @@ def proxy_failure_reason_counts(results: list[dict[str, Any] | None]) -> dict[st
     for item in results:
         if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
             continue
-        reason = _safe_failure_reason(item.get("failure_category") or item.get("error_code"))
+        reason = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
         counts[reason] = counts.get(reason, 0) + 1
     return counts
 
 
-def _safe_failure_reason(value: Any) -> str:
+def normalize_proxy_failure_reason(value: Any) -> str:
     """Normalize external/error-derived labels for safe, compact CSV output."""
     raw = str(value or "unknown").strip().casefold()
     normalized = "".join(
@@ -453,7 +453,7 @@ def summarize_proxy_failures(results: list[dict[str, Any] | None]) -> list[dict[
     for item in results:
         if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
             continue
-        category = _safe_failure_reason(item.get("failure_category") or item.get("error_code"))
+        category = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
         counts[category] = counts.get(category, 0) + 1
         total += 1
     return [

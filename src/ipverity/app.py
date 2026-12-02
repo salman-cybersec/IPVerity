@@ -29,7 +29,7 @@ from ipverity.services.reporting import (
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
 )
-from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results, summarize_proxy_failures
+from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results, summarize_proxy_failures, proxy_failure_reason_counts, normalize_proxy_failure_reason
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
@@ -4100,12 +4100,7 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "proxy_failure_filter"):
             return
         selected = self.proxy_failure_filter.currentData()
-        counts: dict[str, int] = {}
-        for result in getattr(self, "_proxy_results", []):
-            if not isinstance(result, dict) or str(result.get("status", "")).casefold() != "failed":
-                continue
-            category = str(result.get("failure_category") or result.get("error_code") or "unknown")
-            counts[category] = counts.get(category, 0) + 1
+        counts = proxy_failure_reason_counts(getattr(self, "_proxy_results", []))
         combo = self.proxy_failure_filter
         combo.blockSignals(True)
         combo.clear()
@@ -4144,7 +4139,9 @@ class MainWindow(QMainWindow):
             if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
                 continue
             if failure_filter:
-                category = str(result.get("failure_category") or result.get("error_code") or "unknown")
+                category = normalize_proxy_failure_reason(
+                    result.get("failure_category") or result.get("error_code")
+                )
                 if category != failure_filter:
                     continue
             if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:

@@ -742,6 +742,16 @@ def test_proxy_failure_reason_counts_returns_empty_without_failures():
 
     assert proxy_failure_reason_counts([{"status": "working"}]) == {}
 
+
+
+def test_normalize_proxy_failure_reason_is_safe_and_stable():
+    from ipverity.services.proxy_checker import normalize_proxy_failure_reason
+
+    assert normalize_proxy_failure_reason(" Network Timeout ") == "network_timeout"
+    assert normalize_proxy_failure_reason("=HYPERLINK(\"https://example.test\")") == "hyperlink_https_example_test"
+    assert normalize_proxy_failure_reason("x" * 100) == "x" * 64
+    assert normalize_proxy_failure_reason(None) == "unknown"
+
 def test_summarize_proxy_failures_sanitizes_formula_like_and_long_labels():
     from ipverity.services.proxy_checker import summarize_proxy_failures
 
