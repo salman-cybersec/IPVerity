@@ -29,7 +29,7 @@ from ipverity.services.reporting import (
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
 )
-from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results
+from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
@@ -3903,11 +3903,24 @@ class MainWindow(QMainWindow):
         duplicates = int(getattr(self, "_proxy_duplicate_count", 0))
         quality_scores = [int(item["quality_score"]) for item in results if isinstance(item.get("quality_score"), int)]
         average_quality = round(sum(quality_scores) / len(quality_scores)) if quality_scores else 0
+        batch_summary = summarize_proxy_results(results)
+        failure_reasons = sorted(
+            batch_summary["failure_counts"].items(),
+            key=lambda item: (-item[1], item[0]),
+        )
+        failure_detail = (
+            " | Top failure reasons: " + ", ".join(
+                f"{category.replace('_', ' ')} ({count})"
+                for category, count in failure_reasons[:3]
+            )
+            if failure_reasons else ""
+        )
         self.proxy_status.setText(
             f"Completed: {len(results)} unique proxies | Working: {working} | "
             f"Failed: {len(results) - working} | Duplicates skipped: {duplicates} | "
             f"Average quality: {average_quality}/100 | Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
             f"Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
+            f"{failure_detail}"
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
