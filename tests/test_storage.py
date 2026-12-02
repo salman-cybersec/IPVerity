@@ -46,6 +46,26 @@ def test_proxy_history_persists_only_allowlisted_masked_fields(tmp_path):
     assert "super-secret" not in raw_database
 
 
+
+def test_proxy_history_deduplicates_within_save_but_keeps_separate_runs(tmp_path):
+    db = tmp_path / "proxy-dedup.sqlite3"
+    proxy = "http://192.0.2.10:8080"
+    first_run = [
+        {"proxy": proxy, "status": "failed", "quality_score": 0},
+        {"proxy": proxy, "status": "working", "quality_score": 92},
+    ]
+
+    assert save_proxy_checks(first_run, db) == 1
+    saved = recent_proxy_checks(path=db)
+    assert len(saved) == 1
+    assert saved[0]["status"] == "working"
+    assert saved[0]["quality_score"] == 92
+
+    assert save_proxy_checks([{"proxy": proxy, "status": "failed", "quality_score": 0}], db) == 1
+    history = recent_proxy_checks(limit=10, path=db)
+    assert len(history) == 2
+    assert [item["status"] for item in history] == ["failed", "working"]
+
 def test_proxy_history_skips_invalid_records_and_bounds_limit(tmp_path):
     db = tmp_path / "test.sqlite3"
     assert save_proxy_checks([{"status": "working"}, {"proxy": "", "status": "failed"}], db) == 0

@@ -97,14 +97,19 @@ def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -
     """Persist sanitized proxy results; only masked proxy identifiers are stored."""
     target = initialize_database(path)
     checked_at = datetime.now(timezone.utc).isoformat()
-    records: list[tuple[str, str, str, str]] = []
+    # Collapse duplicate masked identifiers within this save operation only.
+    # Separate calls remain separate historical snapshots for trend analysis.
+    latest_by_proxy: dict[str, tuple[str, str, str, str]] = {}
     for result in results:
         safe = {key: result.get(key) for key in _PROXY_HISTORY_FIELDS if key in result}
         proxy = safe.get("proxy")
         status = safe.get("status")
         if not isinstance(proxy, str) or not proxy or not isinstance(status, str):
             continue
-        records.append((checked_at, proxy, status, json.dumps(safe, ensure_ascii=False)))
+        latest_by_proxy[proxy] = (
+            checked_at, proxy, status, json.dumps(safe, ensure_ascii=False)
+        )
+    records = list(latest_by_proxy.values())
     if not records:
         return 0
     with sqlite3.connect(target) as connection:
