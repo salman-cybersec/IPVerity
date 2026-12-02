@@ -520,3 +520,43 @@ def test_rdap_accepts_optional_missing_metadata_and_collections(monkeypatch):
     assert result["rdap_status"] == "Available"
     assert result["network_name"] is None
     assert result["network_owner"] is None
+
+
+@pytest.mark.parametrize(
+    "vcard",
+    [
+        ["vcard", [["org", {}, "text", 123]]],
+        ["vcard", [["fn", {}, "text", {"name": "owner"}]]],
+        ["vcard", [["org", {}, "text", ["valid", 123]]]],
+        ["wrong", [["org", {}, "text", "Example Owner"]]],
+        ["vcard", [["org", {}, "text"]]],
+    ],
+)
+def test_rdap_rejects_malformed_owner_vcard_values(monkeypatch, vcard):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"entities": [{"vcardArray": vcard}]}
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+def test_rdap_accepts_structured_string_owner_vcard(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "entities": [{
+            "roles": ["registrant"],
+            "vcardArray": ["vcard", [["org", {}, "text", ["Example", "Network"]]]],
+        }]
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_rdap("8.8.8.8", 5)
+
+    assert result["network_owner"] == "Example Network"

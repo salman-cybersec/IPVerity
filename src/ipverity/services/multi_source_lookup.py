@@ -19,15 +19,31 @@ RDAP_BASE = "https://rdap.org/ip"
 
 def _rdap_vcard_value(entity: dict[str, Any], field_name: str) -> str | None:
     vcard = entity.get("vcardArray")
-    if not isinstance(vcard, list) or len(vcard) < 2 or not isinstance(vcard[1], list):
+    if vcard is None:
         return None
+    if (
+        not isinstance(vcard, list)
+        or len(vcard) != 2
+        or vcard[0] != "vcard"
+        or not isinstance(vcard[1], list)
+    ):
+        raise IPLookupError("RDAP returned an invalid vCard value.")
     for item in vcard[1]:
-        if isinstance(item, list) and len(item) >= 4 and item[0] == field_name:
-            value = item[3]
-            if isinstance(value, list):
-                value = " ".join(str(part) for part in value if part)
-            if value not in (None, ""):
-                return str(value)
+        if not isinstance(item, list) or len(item) < 4 or not isinstance(item[0], str):
+            raise IPLookupError("RDAP returned an invalid vCard property.")
+        if item[0] != field_name:
+            continue
+        value = item[3]
+        if isinstance(value, str):
+            normalized = value.strip()
+        elif isinstance(value, list) and all(isinstance(part, str) for part in value):
+            normalized = " ".join(part.strip() for part in value if part.strip())
+        elif value is None:
+            normalized = ""
+        else:
+            raise IPLookupError(f"RDAP returned an invalid vCard {field_name} value.")
+        if normalized:
+            return normalized
     return None
 
 
