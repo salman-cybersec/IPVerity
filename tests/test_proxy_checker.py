@@ -24,6 +24,20 @@ class FakeResponse:
     def json(self):
         return self.payload
 
+    async def aiter_bytes(self):
+        yield self.text.encode("ascii")
+
+
+class FakeStream:
+    def __init__(self, client, url):
+        self.client, self.url = client, url
+
+    async def __aenter__(self):
+        return await self.client.get(self.url)
+
+    async def __aexit__(self, *args):
+        return False
+
 
 class FakeClient:
     response = FakeResponse({"ip": "8.8.8.8"})
@@ -40,6 +54,10 @@ class FakeClient:
 
     async def get(self, url):
         return type(self).response
+
+    def stream(self, method, url):
+        assert method == "GET"
+        return FakeStream(self, url)
 
 
 def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
@@ -62,6 +80,22 @@ def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
     result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
     assert result["status"] == "working"
     assert result["exit_ip"] == "8.8.4.4"
+
+
+def test_proxy_check_rejects_oversized_response(monkeypatch):
+    class OversizedResponse(FakeResponse):
+        async def aiter_bytes(self):
+            yield b"8.8.8.8"
+            yield b"x" * 100000
+
+    class OversizedClient(FakeClient):
+        async def get(self, url):
+            return OversizedResponse({})
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", OversizedClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["status"] == "failed"
+    assert result["error_code"] == "invalid_exit_ip"
 
 
 def test_working_proxy_returns_public_exit_ip(monkeypatch):

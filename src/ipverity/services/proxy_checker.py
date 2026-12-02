@@ -132,15 +132,21 @@ async def check_proxy(
             client_context = httpx.AsyncClient(proxy=proxy_url, **client_options)
         async with client_context as client:
             async with asyncio.timeout(timeout + 0.5):
-                response = await client.get(DEFAULT_TEST_URL)
-        result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
-        if response.status_code == 407:
-            result["error_code"] = "authentication_required"
-            return _add_failure_guidance(result)
-        response.raise_for_status()
-        # ipify's default response is the address as plain text. Avoid JSON
-        # decoding and the extra query parameter on every single proxy check.
-        raw_ip = response.text.strip()
+                async with client.stream("GET", DEFAULT_TEST_URL) as response:
+                    result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
+                    if response.status_code == 407:
+                        result["error_code"] = "authentication_required"
+                        return _add_failure_guidance(result)
+                    response.raise_for_status()
+                    # Valid IP text is at most 45 bytes. Bound reads so a broken
+                    # endpoint cannot make every worker download a large page.
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > 64:
+                            result["error_code"] = "invalid_exit_ip"
+                            return _add_failure_guidance(result)
+        raw_ip = body.decode("ascii", errors="strict").strip()
         try:
             exit_ip = ipaddress.ip_address(raw_ip)
         except ValueError:
