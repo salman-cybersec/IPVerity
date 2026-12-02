@@ -584,3 +584,38 @@ def test_multi_source_lookup_accepts_positive_numeric_timeout(monkeypatch, timeo
 
     assert result["ip"] == "8.8.8.8"
     assert result["provider_count"] == 1
+
+
+@pytest.mark.parametrize("event_date", [
+    "not-a-date",
+    "2025-13-01T00:00:00Z",
+    "2025-01-01T00:00:00",
+    123,
+])
+def test_rdap_rejects_invalid_or_timezone_naive_event_dates(monkeypatch, event_date):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "events": [{"eventAction": "registration", "eventDate": event_date}]
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    with pytest.raises(IPLookupError, match="event date|without a timezone"):
+        service._lookup_rdap("8.8.8.8", 5)
+
+
+def test_rdap_accepts_timezone_aware_event_date_without_changing_source_value(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "events": [{"eventAction": "registration", "eventDate": "2025-01-01T00:00:00+05:00"}]
+    }
+    monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
+
+    result = service._lookup_rdap("8.8.8.8", 5)
+
+    assert result["allocation_date"] == "2025-01-01T00:00:00+05:00"
