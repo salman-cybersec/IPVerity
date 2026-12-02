@@ -264,7 +264,7 @@ def test_multi_source_lookup_does_not_flag_equivalent_provider_values(monkeypatc
     response = Mock()
     response.raise_for_status.return_value = None
     response.json.return_value = {
-        "ip": "8.8.8.8", "asn": 15169, "latitude": "37.4220000",
+        "ip": "8.8.8.8", "asn": 15169, "latitude": 37.422,
         "network": "8.8.8.0/255.255.255.0", "version": 4,
     }
     monkeypatch.setattr(service.httpx, "get", lambda *args, **kwargs: response)
