@@ -813,3 +813,12 @@ def test_proxy_batch_worker_any_format_keeps_mixed_supported_inputs(monkeypatch)
 
     assert captured["text"] == raw
     assert completed == [([], [])]
+
+
+def test_bulk_proxy_checker_defaults_to_connectivity_only_for_speed():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    controls = source.split('self.proxy_enrich_exit_ips = QCheckBox("Enrich exit IPs")', 1)[1].split(
+        "controls.addWidget(self.proxy_enrich_exit_ips)", 1
+    )[0]
+    assert "self.proxy_enrich_exit_ips.setChecked(False)" in controls
+    assert "leave off for the fastest connectivity-only run" in controls

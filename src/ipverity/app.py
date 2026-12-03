@@ -2456,10 +2456,13 @@ class MainWindow(QMainWindow):
         self.proxy_speed_preset.currentTextChanged.connect(self.apply_proxy_speed_preset)
         controls.addWidget(self.proxy_speed_preset)
         self.proxy_enrich_exit_ips = QCheckBox("Enrich exit IPs")
-        self.proxy_enrich_exit_ips.setChecked(True)
+        # Keep the speed-first default focused on connectivity. Exit-IP
+        # enrichment remains optional because it adds external lookups after
+        # the bulk connectivity checks have completed.
+        self.proxy_enrich_exit_ips.setChecked(False)
         self.proxy_enrich_exit_ips.setToolTip(
-            "Adds country, ISP, ASN and risk intelligence for up to 25 unique exit IPs. "
-            "Disable for a faster connectivity-only run."
+            "Optional: adds country, ISP, ASN and risk intelligence for up to 25 unique exit IPs. "
+            "Enable when you want enrichment; leave off for the fastest connectivity-only run."
         )
         controls.addWidget(self.proxy_enrich_exit_ips)
         controls.addWidget(QLabel("Retries"))
