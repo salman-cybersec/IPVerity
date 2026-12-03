@@ -91,54 +91,39 @@ def _load_feed(name: str, url: str, timeout: float) -> tuple[set[str], dict[str,
     return addresses, first_seen
 
 
-def lookup_public_reputation(value: str, *, timeout: float = 8.0) -> dict[str, Any]:
-    """Check a public IP against independent credential-free threat feeds."""
-    ip = str(ipaddress.ip_address(value.strip()))
-    if not ipaddress.ip_address(ip).is_global:
-        raise ValueError("Public reputation lookup requires a globally routable IP.")
-    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+def _build_reputation_result(
+    ip: str,
+    feed_data: dict[str, tuple[set[str], dict[str, str]]],
+    errors: dict[str, str],
+    checked_at: str,
+) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
-    errors: dict[str, str] = {}
-
-    def fetch(item: tuple[str, str]) -> tuple[str, set[str], dict[str, str]]:
-        name, url = item
-        addresses, first_seen = _load_feed(name, url, timeout)
-        return name, addresses, first_seen
-
-    with ThreadPoolExecutor(max_workers=len(FEEDS)) as pool:
-        futures = [pool.submit(fetch, item) for item in FEEDS.items()]
-        for future in futures:
-            try:
-                name, addresses, first_seen = future.result()
-                if ip in addresses:
-                    results.append({
-                        "source": name,
-                        "url": FEEDS[name],
-                        "first_seen": first_seen.get(ip),
-                    })
-            except Exception as exc:
-                # Error details are bounded and never include proxy credentials.
-                errors[str(exc.__class__.__name__)] = str(exc)[:160]
-
-    successful_feeds = len(FEEDS) - len(errors)
-    # DShield includes descriptive labels, not all of which are malicious.
-    # Preserve its historical dates and label separately from risk evidence.
-    dshield_entry = next(
-        (hit for hit in results if hit["source"] == "SANS DShield Threat Intelligence"),
-        None,
-    )
-    if dshield_entry and dshield_entry.get("first_seen"):
-        first, last, label, country = (dshield_entry["first_seen"].split("|", 3) + ["", "", "", ""])[:4]
-        dshield_entry["history"] = {
-            "first_seen": first, "last_seen": last, "label": label, "country": country,
+    for name, (addresses, first_seen) in feed_data.items():
+        if ip not in addresses:
+            continue
+        hit: dict[str, Any] = {
+            "source": name,
+            "url": FEEDS[name],
+            "first_seen": first_seen.get(ip),
         }
-        dshield_entry["first_seen"] = first
-        dshield_entry["last_seen"] = last
-        dshield_entry["label"] = label
-        dshield_entry["country"] = country
-        dshield_entry["risk_relevant"] = label.casefold() in {
-            "miner", "torexit", "bruteforce", "sshscanner", "scanner", "botnet",
-        }
+        if name == "SANS DShield Threat Intelligence" and hit.get("first_seen"):
+            first, last, label, country = (
+                hit["first_seen"].split("|", 3) + ["", "", "", ""]
+            )[:4]
+            hit["history"] = {
+                "first_seen": first, "last_seen": last,
+                "label": label, "country": country,
+            }
+            hit.update({
+                "first_seen": first, "last_seen": last,
+                "label": label, "country": country,
+                "risk_relevant": label.casefold() in {
+                    "miner", "torexit", "bruteforce", "sshscanner", "scanner", "botnet",
+                },
+            })
+        results.append(hit)
+
+    successful_feeds = len(feed_data)
     return {
         "provider": "Public threat intelligence",
         "source": " + ".join(hit["source"] for hit in results) or "Public threat feeds",
@@ -157,7 +142,62 @@ def lookup_public_reputation(value: str, *, timeout: float = 8.0) -> dict[str, A
         "public_feed_hits": results,
         "feeds_checked": successful_feeds,
         "feeds_total": len(FEEDS),
-        "feed_errors": errors,
+        "feed_errors": dict(errors),
         "error_code": None if successful_feeds else "all_feeds_unavailable",
         "checked_at": checked_at,
     }
+
+
+def lookup_public_reputation_batch(
+    values: list[str] | tuple[str, ...],
+    *,
+    timeout: float = 8.0,
+) -> dict[str, dict[str, Any]]:
+    """Check many public IPs against each public feed with one feed refresh."""
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or timeout <= 0
+    ):
+        raise ValueError("timeout must be a positive number.")
+    addresses: list[str] = []
+    for value in values:
+        ip = str(ipaddress.ip_address(value.strip()))
+        if not ipaddress.ip_address(ip).is_global:
+            continue
+        if ip not in addresses:
+            addresses.append(ip)
+    if not addresses:
+        return {}
+
+    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    feed_data: dict[str, tuple[set[str], dict[str, str]]] = {}
+    errors: dict[str, str] = {}
+
+    def fetch(item: tuple[str, str]) -> tuple[str, set[str], dict[str, str]]:
+        name, url = item
+        found, first_seen = _load_feed(name, url, timeout)
+        return name, found, first_seen
+
+    with ThreadPoolExecutor(max_workers=len(FEEDS)) as pool:
+        futures = [pool.submit(fetch, item) for item in FEEDS.items()]
+        for future in futures:
+            try:
+                name, found, first_seen = future.result()
+                feed_data[name] = (found, first_seen)
+            except Exception as exc:
+                errors[exc.__class__.__name__] = str(exc)[:160]
+
+    return {
+        ip: _build_reputation_result(ip, feed_data, errors, checked_at)
+        for ip in addresses
+    }
+
+
+def lookup_public_reputation(value: str, *, timeout: float = 8.0) -> dict[str, Any]:
+    """Check one public IP against independent credential-free threat feeds."""
+    ip = str(ipaddress.ip_address(value.strip()))
+    if not ipaddress.ip_address(ip).is_global:
+        raise ValueError("Public reputation lookup requires a globally routable IP.")
+    result = lookup_public_reputation_batch([ip], timeout=timeout)
+    return result[ip]
