@@ -13,25 +13,15 @@ from typing import Any
 import httpx
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip, normalize_ip
+from ipverity.services.provider_http import provider_get
 
 IPAPI_BASE = "https://ipapi.co"
 RDAP_BASE = "https://rdap.org/ip"
 
 
 def _get_with_rate_limit_retry(url: str, **kwargs: Any) -> httpx.Response:
-    """Retry one rate-limited/transient provider response without unbounded waits."""
-    for attempt in range(2):
-        response = httpx.get(url, **kwargs)
-        if response.status_code not in {429, 503} or attempt:
-            return response
-        retry_after = response.headers.get("Retry-After", "")
-        try:
-            delay = float(retry_after)
-        except (TypeError, ValueError):
-            delay = 0.25
-        # Never let an upstream Retry-After value stall a bulk scan.
-        time.sleep(max(0.0, min(delay, 1.0)))
-    return response
+    """Compatibility wrapper for the shared bounded provider HTTP client."""
+    return provider_get(url, **kwargs)
 
 
 def _rdap_vcard_value(entity: dict[str, Any], field_name: str) -> str | None:
