@@ -972,3 +972,17 @@ def test_proxy_detector_workspace_uses_public_lookup_without_required_api_key():
     assert '("Tor exit", display_flag(result.get("is_tor"))' in detector
     assert "No paid API key is required" in detector
     assert "official IPQualityScore Fraud Score" in detector
+
+def test_adspower_export_uses_original_source_line_and_supports_txt_download():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    builder = source.split("def _build_proxy_tab", 1)[1].split("def _build_auth_proxy_tab", 1)[0]
+    export = source.split("def _working_proxy_source_lines", 1)[1].split(
+        "def export_quality_proxy_csv", 1
+    )[0]
+    assert 'QPushButton("Export AdsPower TXT")' in builder
+    assert "self._proxy_source_lines = raw.splitlines()" in source
+    assert 'line_number = item.get("source_line_number")' in export
+    assert "source_lines[line_number - 1]" in export
+    assert "def export_working_proxies_adspower" in export
+    assert 'Text files (*.txt)' in export
+    assert 'ipverity-adspower-proxies.txt' in export
