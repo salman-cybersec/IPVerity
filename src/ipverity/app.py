@@ -2769,11 +2769,11 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 12)
+        self.proxy_table = QTableWidget(0, 13)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
-            "Rank", "Error code", "Failure reason",
+            "Rank", "Error code", "Failure reason", "Threat feed hits",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -2786,7 +2786,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170)):
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170, 110)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -4081,7 +4081,8 @@ class MainWindow(QMainWindow):
                 result.get("latency_ms"), result.get("risk_score"),
                 f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
                 result.get("quality_rank", "—"), result.get("error_code"),
-                    str(result.get("failure_category") or "—").replace("_", " ").title(),
+                str(result.get("failure_category") or "—").replace("_", " ").title(),
+                result.get("public_feed_matches", "—"),
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4097,6 +4098,14 @@ class MainWindow(QMainWindow):
                     cell.setToolTip(details)
                 elif column == 11:
                     cell.setToolTip(result.get("recommendation") or "")
+                elif column == 12:
+                    reputation = result.get("reputation") or {}
+                    hits = reputation.get("public_feed_hits") or []
+                    sources = [
+                        f'{hit.get("source")}: {hit.get("label") or hit.get("first_seen") or "match"}'
+                        for hit in hits if isinstance(hit, dict)
+                    ]
+                    cell.setToolTip("\n".join(sources) if sources else "No matching record in the checked public feeds.")
                 table.setItem(row, column, cell)
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
@@ -4706,6 +4715,7 @@ class MainWindow(QMainWindow):
                     f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
                     result.get("quality_rank", "—"), result.get("error_code"),
                     str(result.get("failure_category") or "—").replace("_", " ").title(),
+                    result.get("public_feed_matches", "—"),
                 ]
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4721,6 +4731,14 @@ class MainWindow(QMainWindow):
                         cell.setToolTip(details)
                     elif column == 11:
                         cell.setToolTip(result.get("recommendation") or "")
+                    elif column == 12:
+                        reputation = result.get("reputation") or {}
+                        hits = reputation.get("public_feed_hits") or []
+                        sources = [
+                            f'{hit.get("source")}: {hit.get("label") or hit.get("first_seen") or "match"}'
+                            for hit in hits if isinstance(hit, dict)
+                        ]
+                        cell.setToolTip("\n".join(sources) if sources else "No matching record in the checked public feeds.")
                     table.setItem(row_index, column, cell)
             table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
         finally:
