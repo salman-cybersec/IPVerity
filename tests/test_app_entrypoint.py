@@ -841,4 +841,4 @@ def test_proxy_failed_pdf_button_is_created_before_it_is_used_during_tab_build()
     builder = source.split("def _build_proxy_tab", 1)[1].split("def ", 1)[0]
     create = builder.index('self.proxy_failed_pdf_button = QPushButton("Export Failed PDF")')
     first_use = builder.index("self.proxy_failed_pdf_button.")
-    assert create == first_use
+    assert create < first_use
