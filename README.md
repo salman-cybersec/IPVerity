@@ -18,7 +18,9 @@ The application includes:
 - A local SQLite history and SOC-style dashboard with risk trends, risk distribution, network intelligence summaries, security events, risk-change timelines, IP investigation drill-down, and side-by-side IP comparison.
 - Per-IP local investigation case notes and status tracking.
 - Branded PDF and CSV exports for IP investigations, saved timelines, comparisons, and matching analyst case notes.
-- Authorized bulk proxy connectivity checking with bounded concurrency, cancellation, progress reporting, filtering, and separate authenticated-proxy handling.
+- Authorized bulk proxy connectivity checking with bounded concurrency, cancellation, progress reporting, filtering, exact imported/checked counts, and separate authenticated-proxy handling.
+- A focused public-source Proxy Detector for proxy, VPN, Tor, hosting, residential-proxy and threat-feed indicators without requiring a paid API key.
+- AdsPower-ready copy and TXT export of working proxies in their original input format, with source-line tracking so credential variants are not mixed up.
 
 The bulk proxy checker auto-detects mixed input formats in **Any format** mode:
 
