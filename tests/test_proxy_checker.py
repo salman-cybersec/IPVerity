@@ -85,6 +85,45 @@ def test_proxy_check_uses_plain_text_ipify_response(monkeypatch):
     assert result["exit_ip"] == "8.8.4.4"
 
 
+
+def test_proxy_check_falls_back_when_primary_ip_endpoint_is_unreachable(monkeypatch):
+    class FallbackClient(FakeClient):
+        async def get(self, url):
+            if url == "https://api.ipify.org":
+                raise httpx.ConnectError("primary endpoint blocked")
+            assert url == "https://api64.ipify.org"
+            return FakeResponse("1.1.1.1")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", FallbackClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["status"] == "working"
+    assert result["exit_ip"] == "1.1.1.1"
+    assert result["check_endpoint"] == "https://api64.ipify.org"
+    assert result["endpoint_attempt_count"] == 2
+    assert result["endpoint_attempts"][0]["error_code"] == "connection_error"
+
+
+def test_proxy_check_reports_all_endpoint_attempts_when_all_checks_fail(monkeypatch):
+    calls = []
+
+    class UnavailableClient(FakeClient):
+        async def get(self, url):
+            calls.append(url)
+            raise httpx.ConnectError("endpoint unavailable")
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.httpx.AsyncClient", UnavailableClient)
+    result = asyncio.run(check_proxy(parse_proxy("192.0.2.10:8080")))
+    assert result["status"] == "failed"
+    assert result["endpoint_attempt_count"] == 4
+    assert calls == [
+        "https://api.ipify.org",
+        "https://api64.ipify.org",
+        "https://checkip.amazonaws.com",
+        "https://ipv4.icanhazip.com",
+    ]
+    assert result["check_endpoint"] is None
+
+
 def test_proxy_check_rejects_oversized_response(monkeypatch):
     class OversizedResponse(FakeResponse):
         async def aiter_bytes(self, chunk_size=65536):
