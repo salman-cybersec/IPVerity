@@ -6,6 +6,51 @@ from ipverity.services.ip_lookup import IPLookupError
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 
 
+def test_ipapi_retries_once_after_rate_limit(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    limited = Mock(status_code=429, headers={"Retry-After": "0"})
+    ok = Mock(status_code=200, headers={})
+    ok.raise_for_status.return_value = None
+    ok.json.return_value = {"ip": "8.8.8.8", "country_name": "United States"}
+    responses = iter([limited, ok])
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return next(responses)
+
+    monkeypatch.setattr(service.httpx, "get", fake_get)
+    monkeypatch.setattr(service.time, "sleep", lambda delay: None)
+
+    result = service._lookup_ipapi("8.8.8.8", 5)
+
+    assert result["country"] == "United States"
+    assert len(calls) == 2
+
+
+def test_rate_limit_retry_does_not_retry_more_than_once(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    responses = iter([
+        Mock(status_code=503, headers={"Retry-After": "0"}),
+        Mock(status_code=503, headers={"Retry-After": "0"}),
+    ])
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return next(responses)
+
+    monkeypatch.setattr(service.httpx, "get", fake_get)
+    monkeypatch.setattr(service.time, "sleep", lambda delay: None)
+
+    response = service._get_with_rate_limit_retry("https://example.test", timeout=1)
+
+    assert response.status_code == 503
+    assert len(calls) == 2
+
+
 def test_rdap_parser_extracts_network_owner_range_and_registration_events(monkeypatch):
     from ipverity.services import multi_source_lookup as service
 
