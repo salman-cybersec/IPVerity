@@ -3785,7 +3785,8 @@ class MainWindow(QMainWindow):
         )
 
     def start_proxy_check(self, resume: bool = False) -> None:
-        self._proxy_duplicate_count = 0
+        if not resume:
+            self._proxy_duplicate_count = 0
         resume_endpoints = list(getattr(self, "_proxy_pending_endpoints", [])) if resume else None
         raw = self.proxy_input.toPlainText()
         if resume and not resume_endpoints:
@@ -4214,12 +4215,15 @@ class MainWindow(QMainWindow):
             )
             if failure_reasons else ""
         )
+        invalid_count = len(parse_errors)
+        valid_unique_count = max(0, len(results) - invalid_count)
+        imported_count = len(results) + duplicates
         self.proxy_status.setText(
-            f"Completed: {len(results)} unique proxies | Working: {working} | "
-            f"Failed: {len(results) - working} | Duplicates skipped: {duplicates} | "
+            f"Imported entries: {imported_count} | Checked unique valid proxies: {valid_unique_count} | "
+            f"Working: {working} | Failed: {len(results) - working} | "
+            f"Duplicates skipped: {duplicates} | Invalid lines: {invalid_count} | "
             f"Average quality: {average_quality}/100 | Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
-            f"Invalid lines: {len(parse_errors)} | Saved locally: {saved_count}"
-            f"{failure_detail}"
+            f"Saved locally: {saved_count}{failure_detail}"
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
