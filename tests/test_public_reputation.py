@@ -1,4 +1,4 @@
-from ipverity.services.public_reputation import _parse_feed, lookup_public_reputation
+from ipverity.services.public_reputation import _parse_feed, lookup_public_reputation, lookup_public_reputation_batch
 
 
 def test_parse_feodo_tracker_csv_and_first_seen():
@@ -36,3 +36,25 @@ def test_parse_dshield_history_and_label():
     addresses, history = _parse_feed("SANS DShield Threat Intelligence", body)
     assert addresses == {"8.8.8.8"}
     assert history["8.8.8.8"] == "2024-01-02|2026-12-02|miner|US"
+
+def test_public_reputation_batch_fetches_each_feed_once_for_many_ips(monkeypatch):
+    import ipverity.services.public_reputation as module
+
+    calls = []
+
+    def fake_load(name, url, timeout):
+        calls.append(name)
+        if name == "Feodo Tracker":
+            return {"8.8.8.8"}, {}
+        if name == "SANS DShield Threat Intelligence":
+            return {"1.1.1.1"}, {"1.1.1.1": "2026-12-01|2026-12-02|miner|US"}
+        return set(), {}
+
+    monkeypatch.setattr(module, "_load_feed", fake_load)
+    results = lookup_public_reputation_batch(["8.8.8.8", "1.1.1.1", "8.8.8.8"])
+
+    assert set(results) == {"8.8.8.8", "1.1.1.1"}
+    assert sorted(calls) == sorted(module.FEEDS)
+    assert results["8.8.8.8"]["public_feed_hits"][0]["source"] == "Feodo Tracker"
+    assert results["1.1.1.1"]["public_feed_hits"][0]["risk_relevant"] is True
+    assert results["1.1.1.1"]["public_feed_hits"][0]["last_seen"] == "2026-12-02"
