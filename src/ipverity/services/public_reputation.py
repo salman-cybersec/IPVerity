@@ -21,7 +21,7 @@ FEEDS = {
     "Blocklist.de": "https://www.blocklist.de/downloads/export-ips_all.txt",
     "SANS DShield Threat Intelligence": "https://isc.sans.edu/feeds/threatintel.txt",
 }
-_CACHE_TTL = 1800
+_CACHE_TTL = 3600  # Respect SANS DShield's once-per-hour feed guidance.
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, set[str], dict[str, str]]] = {}
 
