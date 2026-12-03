@@ -707,10 +707,9 @@ class ProxyBatchWorker(QObject):
                 parsed_count = len(endpoints)
             self.duplicate_count_ready.emit(duplicate_count)
             self.stage.emit(f"Parsed {parsed_count:,} unique entries. Preparing checks…")
-            if self.endpoints_override is None:
-                endpoints = filter_proxy_endpoints(
-                    endpoints, protocol=self.protocol_filter, ip_version=self.ip_version_filter,
-                )
+            # Never discard imported entries before checking them. Protocol and IP
+            # version selections are retained as result-view filters; every unique,
+            # valid parsed proxy must produce one working or failed outcome.
             if not endpoints:
                 # An empty or fully filtered batch is a completed no-op, not a
                 # reason to start an asyncio loop or leave the UI waiting.
@@ -719,7 +718,10 @@ class ProxyBatchWorker(QObject):
             if self.cancel_event.is_set():
                 emit_cancelled(pending=endpoints)
                 return
-            self.stage.emit(f"Checking {len(endpoints):,} proxies with concurrency {self.concurrency}…")
+            self.stage.emit(
+                f"Checking all {len(endpoints):,} unique imported proxies "
+                f"(concurrency {self.concurrency})…"
+            )
             results = asyncio.run(check_proxy_batch(
                 endpoints,
                 concurrency=self.concurrency,
