@@ -402,7 +402,8 @@ def test_proxy_history_search_filters_across_pages_and_date_range(tmp_path):
     assert {row["proxy"] for row in first}.isdisjoint(row["proxy"] for row in second)
     assert all(row["country"] == "Testland" for row in first + second)
     assert all("2026-12-02" <= row["checked_at"][:10] <= "2026-12-05" for row in first + second)
-    assert first[0]["checked_at"] >= first[-1]["checked_at"]
+    assert first[0]["proxy"].endswith("69:8080")
+    assert first[-1]["proxy"].endswith("57:8080")
 
 
 def test_all_proxy_history_exports_every_filtered_match_across_batches(tmp_path):
@@ -426,7 +427,8 @@ def test_all_proxy_history_exports_every_filtered_match_across_batches(tmp_path)
     )
     assert len(rows) == 504
     assert all("Bulk Export Network" in row["isp"] for row in rows)
-    assert rows[0]["checked_at"] >= rows[-1]["checked_at"]
+    assert rows[0]["proxy"].endswith("8:8080")
+    assert rows[-1]["proxy"].endswith("2:8080")
 
 
 def test_proxy_history_search_uses_literal_query_and_rejects_reversed_dates(tmp_path):

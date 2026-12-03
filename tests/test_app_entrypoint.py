@@ -757,3 +757,16 @@ def test_windows_zip_includes_one_time_desktop_installer():
     assert "Programs\\IPVerity" in installer
     assert "IPVerity.lnk" in installer
     assert "$Shortcut.TargetPath = $Executable" in installer
+
+
+def test_proxy_history_search_filters_and_full_export_are_connected():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    history = source.split("def _build_history_tab", 1)[1].split("def _build_proxy_tab", 1)[0]
+    refresh = source.split("def refresh_history", 1)[1].split("def _reset_proxy_history_page", 1)[0]
+    assert 'self.proxy_history_search = QLineEdit()' in history
+    assert 'self.proxy_history_date_filter = QCheckBox("Date range")' in history
+    assert 'export_proxy_history.clicked.connect(self.export_proxy_history_csv)' in history
+    assert "search_proxy_history(" in refresh
+    assert "proxy_total" in refresh
+    assert "def export_proxy_history_csv" in source
+    assert "all_proxy_history(query=query, start_date=start_date, end_date=end_date)" in source
