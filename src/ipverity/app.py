@@ -599,6 +599,7 @@ class LookupWorker(QObject):
                 reputation = dict(public_reputation)
                 reputation["optional_provider"] = optional_abuse
                 if optional_abuse.get("status") == "available":
+                    reputation["status"] = "available"
                     reputation["abuse_confidence_score"] = optional_abuse.get("abuse_confidence_score")
                     reputation["evidence_count"] = max(
                         int(reputation.get("evidence_count") or 0),

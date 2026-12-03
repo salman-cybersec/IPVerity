@@ -9,6 +9,10 @@ def test_lookup_worker_adds_reputation_without_changing_primary_fields(monkeypat
         "is_proxy": False,
     }
     monkeypatch.setattr(app, "lookup_ip_multi_source", lambda address, timeout: dict(primary))
+    monkeypatch.setattr(app, "lookup_public_reputation", lambda address, timeout: {
+        "status": "available", "evidence_count": 0, "public_feed_hits": [],
+        "abuse_confidence_score": None,
+    })
     monkeypatch.setattr(
         app,
         "lookup_abuseipdb",
@@ -34,6 +38,10 @@ def test_lookup_worker_adds_reputation_without_changing_primary_fields(monkeypat
 def test_lookup_worker_keeps_primary_result_when_reputation_adapter_crashes(monkeypatch):
     primary = {"ip": "8.8.8.8", "checked_at": "now", "source": "multi-source"}
     monkeypatch.setattr(app, "lookup_ip_multi_source", lambda address, timeout: dict(primary))
+    monkeypatch.setattr(app, "lookup_public_reputation", lambda address, timeout: {
+        "status": "unavailable", "evidence_count": None, "public_feed_hits": [],
+        "abuse_confidence_score": None,
+    })
 
     def fail_reputation(*args, **kwargs):
         raise RuntimeError("provider internal failure")
