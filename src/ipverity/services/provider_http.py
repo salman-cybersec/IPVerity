@@ -18,9 +18,9 @@ def provider_get(url: str, **kwargs: Any) -> httpx.Response:
     with _PROVIDER_REQUEST_SLOTS:
         for attempt in range(2):
             response = httpx.get(url, **kwargs)
-            if response.status_code not in _RETRYABLE_STATUSES or attempt:
+            if getattr(response, "status_code", 200) not in _RETRYABLE_STATUSES or attempt:
                 return response
-            retry_after = response.headers.get("Retry-After", "")
+            retry_after = getattr(response, "headers", {}).get("Retry-After", "")
             try:
                 delay = float(retry_after)
             except (TypeError, ValueError):
