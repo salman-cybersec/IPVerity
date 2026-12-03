@@ -59,3 +59,19 @@ def test_public_reputation_batch_fetches_each_feed_once_for_many_ips(monkeypatch
     assert results["1.1.1.1"]["public_feed_hits"][0]["risk_relevant"] is True
     assert results["1.1.1.1"]["public_feed_hits"][0]["last_seen"] == "2026-12-02"
     assert results["1.1.1.1"]["last_reported_at"] == "2026-12-02"
+
+
+def test_public_reputation_batch_returns_immediately_when_cancelled(monkeypatch):
+    import threading
+    import ipverity.services.public_reputation as module
+
+    called = []
+    monkeypatch.setattr(
+        module, "_load_feed",
+        lambda *args, **kwargs: called.append(args) or ({"8.8.8.8"}, {}),
+    )
+    event = threading.Event()
+    event.set()
+
+    assert lookup_public_reputation_batch(["8.8.8.8"], cancel_event=event) == {}
+    assert called == []
