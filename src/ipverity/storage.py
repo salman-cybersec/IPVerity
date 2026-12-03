@@ -73,16 +73,19 @@ def save_lookup(result: dict[str, Any], path: Path | None = None) -> None:
         )
 
 
-def recent_lookups(limit: int = 20, path: Path | None = None) -> list[dict[str, Any]]:
-    """Return valid lookup records, skipping malformed rows in a damaged history DB."""
-    bounded_limit = max(0, min(int(limit), 500))
+def recent_lookups(
+    limit: int = 20, path: Path | None = None, *, offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return a bounded page of valid lookup records, newest first."""
+    bounded_limit = max(0, min(int(limit), 1000))
+    bounded_offset = max(0, min(int(offset), 1_000_000))
     if bounded_limit == 0:
         return []
     target = initialize_database(path)
     with sqlite3.connect(target) as connection:
         rows = connection.execute(
-            "SELECT result_json FROM ip_lookups ORDER BY id DESC LIMIT ?",
-            (bounded_limit,),
+            "SELECT result_json FROM ip_lookups ORDER BY id DESC LIMIT ? OFFSET ?",
+            (bounded_limit, bounded_offset),
         ).fetchall()
     results: list[dict[str, Any]] = []
     for (raw_json,) in rows:

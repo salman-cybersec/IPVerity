@@ -2275,6 +2275,8 @@ class MainWindow(QMainWindow):
         refresh_history_button.clicked.connect(self.refresh_history)
         history_controls.addWidget(refresh_history_button)
         layout.addLayout(history_controls)
+        self.lookup_history_page = 0
+        self.lookup_history_page_size = 25
         self.lookup_history_table = QTableWidget(0, 6)
         self.lookup_history_table.setHorizontalHeaderLabels([
             "Checked at", "IP address", "Source", "ISP / Organization", "Risk", "Reputation",
@@ -2286,6 +2288,17 @@ class MainWindow(QMainWindow):
         self.lookup_history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.lookup_history_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.lookup_history_table, 1)
+        lookup_paging = QHBoxLayout()
+        self.lookup_history_previous = QPushButton("Previous")
+        self.lookup_history_previous.clicked.connect(self.previous_lookup_history_page)
+        self.lookup_history_page_label = QLabel("Page 1")
+        self.lookup_history_next = QPushButton("Next")
+        self.lookup_history_next.clicked.connect(self.next_lookup_history_page)
+        lookup_paging.addWidget(self.lookup_history_previous)
+        lookup_paging.addWidget(self.lookup_history_page_label)
+        lookup_paging.addWidget(self.lookup_history_next)
+        lookup_paging.addStretch()
+        layout.addLayout(lookup_paging)
         trend_title = QLabel("IP RISK SCORE HISTORY & TREND")
         trend_title.setObjectName("sectionTitle")
         layout.addWidget(trend_title)
@@ -3438,12 +3451,16 @@ class MainWindow(QMainWindow):
 
 
     def _toggle_history_date_filter(self, enabled: bool) -> None:
+        self.lookup_history_page = 0
         self.lookup_history_start_date.setEnabled(enabled)
         self.lookup_history_end_date.setEnabled(enabled)
         self.refresh_history()
 
     def _filtered_lookup_history(self) -> tuple[list[dict[str, Any]], bool]:
-        rows = recent_lookups(500)
+        page_size = self.lookup_history_page_size
+        rows = recent_lookups(page_size + 1, offset=self.lookup_history_page * page_size)
+        self._lookup_history_has_next = len(rows) > page_size
+        rows = rows[:page_size]
         query = self.lookup_history_search.text() if hasattr(self, "lookup_history_search") else ""
         start_date = end_date = None
         invalid_date_range = False
@@ -3458,6 +3475,9 @@ class MainWindow(QMainWindow):
             rows, invalid_date_range = self._filtered_lookup_history()
             self.lookup_history_table.setSortingEnabled(False)
             self.lookup_history_table.setRowCount(len(rows))
+            self.lookup_history_page_label.setText(f"Page {self.lookup_history_page + 1}")
+            self.lookup_history_previous.setEnabled(self.lookup_history_page > 0)
+            self.lookup_history_next.setEnabled(bool(getattr(self, "_lookup_history_has_next", False)))
             if invalid_date_range:
                 self.history_label.setText("Invalid date range: start date must be on or before end date.")
             else:
@@ -3535,6 +3555,16 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.history_label.setText(f"History unavailable: {exc}")
 
+
+    def previous_lookup_history_page(self) -> None:
+        if self.lookup_history_page > 0:
+            self.lookup_history_page -= 1
+            self.refresh_history()
+
+    def next_lookup_history_page(self) -> None:
+        if getattr(self, "_lookup_history_has_next", False):
+            self.lookup_history_page += 1
+            self.refresh_history()
 
     def previous_proxy_history_page(self) -> None:
         if self.proxy_history_page > 0:

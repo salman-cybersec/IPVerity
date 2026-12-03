@@ -281,3 +281,19 @@ def test_proxy_history_pages_are_newest_first_without_overlap(tmp_path):
     assert {row["proxy"] for row in first_page}.isdisjoint(row["proxy"] for row in second_page)
     assert len(final_page) == 1
     assert recent_proxy_checks(limit=3, path=db, offset=-10) == first_page
+
+
+def test_lookup_history_pages_are_newest_first_and_bounded(tmp_path):
+    db = tmp_path / "lookup-pages.sqlite3"
+    for index in range(1, 8):
+        save_lookup({
+            "ip": f"192.0.2.{index}", "checked_at": f"2026-12-0{index}T00:00:00+00:00",
+            "source": "test",
+        }, db)
+    first = recent_lookups(limit=3, path=db)
+    second = recent_lookups(limit=3, path=db, offset=3)
+    last = recent_lookups(limit=3, path=db, offset=6)
+    assert [row["ip"] for row in first] == ["192.0.2.7", "192.0.2.6", "192.0.2.5"]
+    assert {row["ip"] for row in first}.isdisjoint(row["ip"] for row in second)
+    assert [row["ip"] for row in last] == ["192.0.2.1"]
+    assert recent_lookups(limit=3, path=db, offset=-5) == first
