@@ -3826,6 +3826,9 @@ class MainWindow(QMainWindow):
             self._proxy_resume_inflight_endpoints = []
             self._proxy_pending_endpoints = []
             self.proxy_table.setRowCount(0)
+            # A new import must show every outcome by default; stale filters
+            # from the previous run must never hide newly checked proxies.
+            self.reset_proxy_filters()
             self.refresh_proxy_failure_filter_options()
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
@@ -4190,12 +4193,6 @@ class MainWindow(QMainWindow):
         self._proxy_results = rank_proxy_results(results)
         self.refresh_proxy_failure_filter_options()
         results = self._proxy_results
-        if hasattr(self, "proxy_run_country_filter"):
-            selected_country = self.proxy_run_country_filter.currentText().strip()
-            if selected_country and selected_country != "Any country":
-                self.proxy_country_filter.setCurrentText(selected_country)
-        if hasattr(self, "proxy_run_format_filter"):
-            self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())
         try:
             saved_count = save_proxy_checks(results_to_save)
             self.refresh_dashboard()
