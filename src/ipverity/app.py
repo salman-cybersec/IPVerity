@@ -2506,7 +2506,6 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.proxy_quality_pdf_button)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
-        self.proxy_failed_pdf_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
         controls.addWidget(self.proxy_failed_export_button)
         self.proxy_failure_summary_button = QPushButton("Export Failure Summary CSV")

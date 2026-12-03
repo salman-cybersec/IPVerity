@@ -834,3 +834,11 @@ def test_proxy_result_filters_compare_original_input_format():
     )[0]
     assert 'result.get("input_format", "Unknown") != format_filter' in live
     assert 'result.get("input_format", "Unknown") != format_filter' in full
+
+
+def test_proxy_failed_pdf_button_is_created_before_it_is_used_during_tab_build():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    builder = source.split("def _build_proxy_tab", 1)[1].split("def ", 1)[0]
+    create = builder.index('self.proxy_failed_pdf_button = QPushButton("Export Failed PDF")')
+    first_use = builder.index("self.proxy_failed_pdf_button.")
+    assert create == first_use
