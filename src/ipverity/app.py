@@ -4084,6 +4084,7 @@ class MainWindow(QMainWindow):
                 result.get("quality_rank", "—"), result.get("error_code"),
                 str(result.get("failure_category") or "—").replace("_", " ").title(),
                 result.get("public_feed_matches", "—"),
+                result.get("intelligence_provider_count", "—"),
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4107,6 +4108,13 @@ class MainWindow(QMainWindow):
                         for hit in hits if isinstance(hit, dict)
                     ]
                     cell.setToolTip("\n".join(sources) if sources else "No matching record in the checked public feeds.")
+                elif column == 13:
+                    cell.setToolTip("\n".join(filter(None, [
+                        result.get("intelligence_provider_status") or "",
+                        "Field coverage: " + str(result.get("intelligence_field_coverage") or "Not available"),
+                        "Comparison: " + str(result.get("intelligence_comparison") or "Not available"),
+                        "Provider errors: " + str(result.get("intelligence_provider_errors") or "None"),
+                    ])))
                 table.setItem(row, column, cell)
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
