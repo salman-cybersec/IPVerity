@@ -8,7 +8,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from functools import lru_cache
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import unquote, urlsplit
 
 SUPPORTED_SCHEMES = {"http", "https", "socks4", "socks5"}
@@ -22,6 +22,7 @@ class ProxyEndpoint:
     username: str | None = field(default=None, repr=False)
     password: str | None = field(default=None, repr=False)
     input_format: str = "Unknown"
+    source_line_number: int | None = None
 
     @property
     def masked(self) -> str:
@@ -163,7 +164,7 @@ def parse_proxy_batch_detailed(
         )
         if identity not in seen:
             seen.add(identity)
-            endpoints.append(endpoint)
+            endpoints.append(replace(endpoint, source_line_number=line_number))
         else:
             duplicate_count += 1
     return endpoints, errors, duplicate_count
