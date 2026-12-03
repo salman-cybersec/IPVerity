@@ -864,4 +864,4 @@ def test_ip_quality_zero_is_not_called_excellent_or_ipqs_score():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'return "No indicators", "#64748b"' in source
     assert "IPVERITY RISK ESTIMATE — NOT IPQS FRAUD SCORE" in source
-    assert "IPQualityScore Fraud Score" in source
+    assert "IPQualityScore Fraud Score" not in source
