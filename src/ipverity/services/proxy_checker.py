@@ -402,6 +402,21 @@ async def check_proxy_batch(
             await asyncio.gather(monitor, return_exceptions=True)
 
 
+def proxy_risk_matches_filter(risk_score: Any, maximum: int) -> bool:
+    """Match a max-risk filter without treating missing intelligence as zero risk."""
+    if isinstance(maximum, bool) or not isinstance(maximum, int) or not 0 <= maximum <= 100:
+        raise ValueError("Maximum risk must be an integer between 0 and 100.")
+    if maximum == 100:
+        return True
+    if isinstance(risk_score, bool) or risk_score is None:
+        return False
+    try:
+        value = float(risk_score)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(value) and 0 <= value <= maximum
+
+
 def calculate_proxy_quality(result: dict[str, Any]) -> dict[str, Any]:
     """Attach a transparent 0–100 quality score based on observed check outcomes."""
     if result.get("status") != "working":

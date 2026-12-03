@@ -1004,3 +1004,35 @@ def test_batch_cancellation_interrupts_retry_backoff_without_completing_proxy():
 
     with patch("ipverity.services.proxy_checker.httpx.AsyncClient", FlakyClient):
         asyncio.run(run())
+
+
+
+@pytest.mark.parametrize(
+    ("risk_score", "maximum", "expected"),
+    [
+        (15, 20, True),
+        (20, 20, True),
+        (21, 20, False),
+        (None, 20, False),
+        ("unknown", 20, False),
+        (True, 20, False),
+        (-1, 20, False),
+        (101, 20, False),
+        (None, 100, True),
+        (75, 100, True),
+    ],
+)
+def test_proxy_risk_filter_does_not_treat_missing_intelligence_as_zero(
+    risk_score, maximum, expected,
+):
+    from ipverity.services.proxy_checker import proxy_risk_matches_filter
+
+    assert proxy_risk_matches_filter(risk_score, maximum) is expected
+
+
+@pytest.mark.parametrize("maximum", [True, False, -1, 101, 20.5, "20"])
+def test_proxy_risk_filter_rejects_invalid_threshold(maximum):
+    from ipverity.services.proxy_checker import proxy_risk_matches_filter
+
+    with pytest.raises(ValueError, match="Maximum risk"):
+        proxy_risk_matches_filter(10, maximum)
