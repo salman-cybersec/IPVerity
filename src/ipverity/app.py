@@ -2310,6 +2310,8 @@ class MainWindow(QMainWindow):
         proxy_title = QLabel("Recent proxy checks")
         proxy_title.setObjectName("sectionTitle")
         layout.addWidget(proxy_title)
+        self.proxy_history_page = 0
+        self.proxy_history_page_size = 25
         self.proxy_history_table = QTableWidget(0, 7)
         self.proxy_history_table.setHorizontalHeaderLabels([
             "Saved at", "Proxy", "Status", "Exit IP", "Country", "ISP / Organization", "Risk",
@@ -2319,6 +2321,17 @@ class MainWindow(QMainWindow):
         self.proxy_history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.proxy_history_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.proxy_history_table, 1)
+        history_paging = QHBoxLayout()
+        self.proxy_history_previous = QPushButton("Previous")
+        self.proxy_history_previous.clicked.connect(self.previous_proxy_history_page)
+        self.proxy_history_page_label = QLabel("Page 1")
+        self.proxy_history_next = QPushButton("Next")
+        self.proxy_history_next.clicked.connect(self.next_proxy_history_page)
+        history_paging.addWidget(self.proxy_history_previous)
+        history_paging.addWidget(self.proxy_history_page_label)
+        history_paging.addWidget(self.proxy_history_next)
+        history_paging.addStretch()
+        layout.addLayout(history_paging)
         self.refresh_history()
         layout.addStretch()
         return history
@@ -3498,8 +3511,16 @@ class MainWindow(QMainWindow):
                         trend_index, column, QTableWidgetItem(str(value))
                     )
             self.lookup_risk_trend_table.setSortingEnabled(True)
-            proxy_rows = recent_proxy_checks(100)
+            page_size = self.proxy_history_page_size
+            proxy_rows = recent_proxy_checks(
+                page_size + 1, offset=self.proxy_history_page * page_size
+            )
+            has_next_page = len(proxy_rows) > page_size
+            proxy_rows = proxy_rows[:page_size]
             self.proxy_history_table.setRowCount(len(proxy_rows))
+            self.proxy_history_page_label.setText(f"Page {self.proxy_history_page + 1}")
+            self.proxy_history_previous.setEnabled(self.proxy_history_page > 0)
+            self.proxy_history_next.setEnabled(has_next_page)
             for row_index, result in enumerate(proxy_rows):
                 values = [
                     result.get("history_checked_at"), result.get("proxy"), result.get("status"),
@@ -3514,6 +3535,15 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.history_label.setText(f"History unavailable: {exc}")
 
+
+    def previous_proxy_history_page(self) -> None:
+        if self.proxy_history_page > 0:
+            self.proxy_history_page -= 1
+            self.refresh_history()
+
+    def next_proxy_history_page(self) -> None:
+        self.proxy_history_page += 1
+        self.refresh_history()
 
     def export_lookup_history_csv(self) -> None:
         try:

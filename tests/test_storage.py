@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import datetime
 
 from ipverity.storage import recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
 
@@ -263,3 +264,20 @@ def test_investigation_case_rejects_invalid_ip_status_and_oversized_notes(tmp_pa
         save_investigation_case("8.8.8.8", "Unknown", "notes", db)
     with pytest.raises(ValueError):
         save_investigation_case("8.8.8.8", "New", "x" * 10001, db)
+
+
+def test_proxy_history_pages_are_newest_first_without_overlap(tmp_path):
+    db = tmp_path / "proxy-pages.sqlite3"
+    proxies = [f"http://192.0.2.{index}:8080" for index in range(1, 8)]
+    assert save_proxy_checks([{"proxy": proxy, "status": "working"} for proxy in proxies], db) == 7
+
+    first_page = recent_proxy_checks(limit=3, path=db)
+    second_page = recent_proxy_checks(limit=3, path=db, offset=3)
+    final_page = recent_proxy_checks(limit=3, path=db, offset=6)
+
+    assert [row["proxy"] for row in first_page] == [
+        "http://192.0.2.7:8080", "http://192.0.2.6:8080", "http://192.0.2.5:8080",
+    ]
+    assert {row["proxy"] for row in first_page}.isdisjoint(row["proxy"] for row in second_page)
+    assert len(final_page) == 1
+    assert recent_proxy_checks(limit=3, path=db, offset=-10) == first_page

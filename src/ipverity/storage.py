@@ -132,13 +132,17 @@ def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -
     return len(records)
 
 
-def recent_proxy_checks(limit: int = 100, path: Path | None = None) -> list[dict[str, Any]]:
+def recent_proxy_checks(
+    limit: int = 100, path: Path | None = None, *, offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return a bounded page of newest proxy history rows without loading older pages."""
     target = initialize_database(path)
     bounded_limit = max(1, min(int(limit), 1000))
+    bounded_offset = max(0, min(int(offset), 1_000_000))
     with sqlite3.connect(target) as connection:
         rows = connection.execute(
-            "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT ?",
-            (bounded_limit,),
+            "SELECT result_json, checked_at FROM proxy_checks ORDER BY id DESC LIMIT ? OFFSET ?",
+            (bounded_limit, bounded_offset),
         ).fetchall()
     history: list[dict[str, Any]] = []
     for result_json, checked_at in rows:
