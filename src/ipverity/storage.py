@@ -14,7 +14,7 @@ from ipverity.services.proxy_parser import parse_proxy
 
 
 _PROXY_HISTORY_FIELDS = (
-    "proxy", "protocol", "status", "exit_ip", "latency_ms", "error_code",
+    "proxy", "protocol", "input_format", "status", "exit_ip", "latency_ms", "error_code",
     "country", "region", "city", "isp", "organization", "asn",
     "is_proxy", "is_vpn", "is_tor", "intelligence_source",
     "intelligence_checked_at", "risk_score", "risk_level", "risk_reasons",
