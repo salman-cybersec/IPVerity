@@ -251,7 +251,7 @@ def test_proxy_batch_worker_cancel_before_parse_preserves_all_pending_endpoints(
     parse_errors = [(3, "invalid proxy")]
     monkeypatch.setattr(
         app, "parse_proxy_batch_detailed",
-        lambda raw: (endpoints, parse_errors, 0),
+        lambda raw, **kwargs: (endpoints, parse_errors, 0),
     )
     monkeypatch.setattr(app, "filter_proxy_endpoints", lambda values, **kwargs: values)
 
@@ -270,14 +270,14 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
 
     captured = {}
 
-    def fake_parse(text):
+    def fake_parse(text, **kwargs):
         captured["text"] = text
         return [], []
 
     async def fake_check(endpoints, **kwargs):
         return []
 
-    monkeypatch.setattr(app, "parse_proxy_batch_detailed", lambda text: (*fake_parse(text), 0))
+    monkeypatch.setattr(app, "parse_proxy_batch_detailed", lambda text, **kwargs: (*fake_parse(text, **kwargs), 0))
     monkeypatch.setattr(app, "check_proxy_batch", fake_check)
     monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
 
@@ -298,7 +298,7 @@ def test_proxy_batch_worker_checks_imported_entries_instead_of_dropping_them(mon
     monkeypatch.setattr(
         app,
         "parse_proxy_batch_detailed",
-        lambda text: ([endpoint], parse_errors, 0),
+        lambda text, **kwargs: ([endpoint], parse_errors, 0),
     )
     monkeypatch.setattr(
         app,
@@ -901,7 +901,7 @@ def test_bulk_proxy_checker_keeps_invalid_rows_when_no_valid_endpoint_exists(mon
     parse_errors = [(1, "Invalid proxy entry"), (2, "Missing port")]
     monkeypatch.setattr(
         app, "parse_proxy_batch_detailed",
-        lambda text: ([], parse_errors, 0),
+        lambda text, **kwargs: ([], parse_errors, 0),
     )
     monkeypatch.setattr(
         app, "check_proxy_batch",
@@ -954,10 +954,10 @@ def test_bulk_proxy_summary_reports_imported_valid_invalid_and_duplicate_counts(
     start = source.split("def start_proxy_check", 1)[1].split(
         "def apply_proxy_speed_preset", 1
     )[0]
-    assert "imported_count = len(results) + duplicates" in finish
-    assert "valid_unique_count = max(0, len(results) - invalid_count)" in finish
+    assert "imported_count = len(results)" in finish
+    assert "checked_valid_count = max(0, len(results) - invalid_count)" in finish
     assert "Imported entries: {imported_count}" in finish
-    assert "Checked unique valid proxies: {valid_unique_count}" in finish
+    assert "Checked valid entries: {checked_valid_count}" in finish
     assert "if not resume:" in start
     assert "self._proxy_duplicate_count = 0" in start
 
@@ -1010,5 +1010,5 @@ def test_bulk_proxy_checker_keeps_duplicate_input_rows_for_individual_results():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     worker = source.split("class ProxyBatchWorker", 1)[1].split("class ProxyQualityTrendWidget", 1)[0]
     assert 'parse_proxy_batch_detailed("\\n".join(raw_lines), preserve_duplicates=True)' in worker
-    assert "Duplicate entries included:" in source
+    assert "Duplicate entries included: {duplicates}" in source
     assert "Duplicates skipped:" not in source
