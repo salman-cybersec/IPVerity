@@ -22,6 +22,7 @@ from httpx_socks import AsyncProxyTransport
 from ipverity.services.proxy_parser import ProxyEndpoint
 
 DEFAULT_TEST_URL = "https://api.ipify.org"
+FALLBACK_TEST_URLS = (DEFAULT_TEST_URL, "https://api64.ipify.org", "https://checkip.amazonaws.com", "https://ipv4.icanhazip.com")
 MAX_CONCURRENCY = 250
 
 _FAILURE_GUIDANCE = {
@@ -135,13 +136,14 @@ def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
     }
 
 
-async def check_proxy(
+async def _check_proxy_endpoint(
     endpoint: ProxyEndpoint,
     *,
+    test_url: str,
     timeout: float = 4.0,
     connect_timeout: float | None = None,
 ) -> dict[str, Any]:
-    """Check one proxy against the configured HTTPS egress-IP endpoint."""
+    """Check one proxy against one HTTPS egress-IP endpoint."""
     result = _result_base(endpoint)
     valid_timeout = (
         isinstance(timeout, (int, float))
@@ -190,7 +192,7 @@ async def check_proxy(
             client_context = httpx.AsyncClient(proxy=proxy_url, **client_options)
         async with client_context as client:
             async with asyncio.timeout(timeout + 0.5):
-                async with client.stream("GET", DEFAULT_TEST_URL) as response:
+                async with client.stream("GET", test_url) as response:
                     result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
                     if response.status_code == 407:
                         result["error_code"] = "authentication_required"
@@ -242,6 +244,31 @@ async def check_proxy(
         if result["latency_ms"] is None:
             result["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
     return _add_failure_guidance(result)
+
+
+async def check_proxy(
+    endpoint: ProxyEndpoint,
+    *,
+    timeout: float = 4.0,
+    connect_timeout: float | None = None,
+) -> dict[str, Any]:
+    """Try independent HTTPS egress services before declaring a proxy failed."""
+    attempts: list[dict[str, Any]] = []
+    last_result: dict[str, Any] | None = None
+    for test_url in FALLBACK_TEST_URLS:
+        checked = await _check_proxy_endpoint(endpoint, test_url=test_url, timeout=timeout, connect_timeout=connect_timeout)
+        attempts.append({"endpoint": test_url, "status": checked.get("status"), "error_code": checked.get("error_code")})
+        last_result = checked
+        if checked.get("status") == "working":
+            checked["check_endpoint"] = test_url
+            checked["endpoint_attempts"] = attempts
+            checked["endpoint_attempt_count"] = len(attempts)
+            return checked
+    result = last_result or _result_base(endpoint)
+    result["check_endpoint"] = None
+    result["endpoint_attempts"] = attempts
+    result["endpoint_attempt_count"] = len(attempts)
+    return result
 
 
 async def check_proxy_batch(
