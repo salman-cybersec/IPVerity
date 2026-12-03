@@ -221,6 +221,63 @@ def recent_proxy_checks(
     return history
 
 
+def search_proxy_history(query: str = "", start_date: str | None = None, end_date: str | None = None, limit: int = 25, offset: int = 0, path: Path | None = None) -> tuple[list[dict[str, Any]], int]:
+    """Return a filtered proxy-history page and total match count from SQLite."""
+    bounded_limit = max(0, min(int(limit), 1000))
+    bounded_offset = max(0, min(int(offset), 1_000_000))
+    normalized_query = str(query or "").strip().casefold()
+    if start_date is not None and end_date is not None and start_date > end_date:
+        return [], 0
+    clauses = ["json_valid(result_json) = 1", "substr(result_json, 1, 1) = '{'"]
+    parameters: list[Any] = []
+    if normalized_query:
+        clauses.append("instr(lower(result_json), ?) > 0")
+        parameters.append(normalized_query)
+    if start_date is not None:
+        clauses.append("substr(checked_at, 1, 10) >= ?")
+        parameters.append(start_date)
+    if end_date is not None:
+        clauses.append("substr(checked_at, 1, 10) <= ?")
+        parameters.append(end_date)
+    where = " AND ".join(clauses)
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        total = connection.execute(
+            f"SELECT COUNT(*) FROM proxy_checks WHERE {where}", parameters,
+        ).fetchone()[0]
+        rows = connection.execute(
+            f"SELECT result_json, checked_at FROM proxy_checks WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*parameters, bounded_limit, bounded_offset),
+        ).fetchall() if bounded_limit else []
+    history: list[dict[str, Any]] = []
+    for raw_json, checked_at in rows:
+        try:
+            item = json.loads(raw_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(item, dict):
+            item["checked_at"] = checked_at
+            item["history_checked_at"] = checked_at
+            history.append(item)
+    return history, int(total)
+
+
+def all_proxy_history(query: str = "", start_date: str | None = None, end_date: str | None = None, path: Path | None = None, batch_size: int = 1000) -> list[dict[str, Any]]:
+    """Load all matching proxy-history records in bounded database pages."""
+    batch = max(1, min(int(batch_size), 1000))
+    records: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        page, total = search_proxy_history(query, start_date, end_date, batch, offset, path)
+        if not page:
+            break
+        records.extend(page)
+        offset += len(page)
+        if offset >= total:
+            break
+    return records
+
+
 def clear_history(path: Path | None = None) -> None:
     """Delete saved lookup and proxy history while preserving database schema."""
     target = initialize_database(path)
