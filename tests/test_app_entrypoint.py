@@ -308,7 +308,7 @@ def test_proxy_batch_worker_checks_imported_entries_instead_of_dropping_them(mon
         ),
     )
 
-    def fake_check_proxy_batch(endpoints, **kwargs):
+    async def fake_check_proxy_batch(endpoints, **kwargs):
         checked_batches.append(list(endpoints))
         return [{
             "proxy": "192.0.2.10:8080",
