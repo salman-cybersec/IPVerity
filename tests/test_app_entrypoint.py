@@ -289,35 +289,49 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
     assert captured["text"] == "192.0.2.10:8080\n192.0.2.11:8080"
     assert completed == [([], [])]
 
-def test_proxy_batch_worker_completes_when_filters_remove_all_entries(monkeypatch):
+def test_proxy_batch_worker_checks_imported_entries_instead_of_dropping_them(monkeypatch):
     import ipverity.app as app
 
     parse_errors = [(2, "Invalid proxy entry")]
+    endpoint = object()
+    checked_batches = []
     monkeypatch.setattr(
         app,
         "parse_proxy_batch_detailed",
-        lambda text: ([object()], parse_errors, 0),
+        lambda text: ([endpoint], parse_errors, 0),
     )
     monkeypatch.setattr(
         app,
         "filter_proxy_endpoints",
-        lambda endpoints, **kwargs: [],
-    )
-    monkeypatch.setattr(
-        app,
-        "check_proxy_batch",
         lambda *args, **kwargs: (_ for _ in ()).throw(
-            AssertionError("An empty filtered batch must not start checks")
+            AssertionError("Import filters must not remove entries before checking")
         ),
     )
 
-    worker = app.ProxyBatchWorker("invalid\n192.0.2.10:8080", 2)
+    def fake_check_proxy_batch(endpoints, **kwargs):
+        checked_batches.append(list(endpoints))
+        return [{
+            "proxy": "192.0.2.10:8080",
+            "status": "failed",
+            "error_code": "timeout",
+        }]
+
+    monkeypatch.setattr(app, "check_proxy_batch", fake_check_proxy_batch)
+
+    worker = app.ProxyBatchWorker(
+        "invalid\n192.0.2.10:8080", 2, enrich_exit_ips=False,
+    )
     completed = []
     worker.finished.connect(lambda results, errors: completed.append((results, errors)))
     worker.run()
 
-    assert completed == [([], parse_errors)]
-
+    assert checked_batches == [[endpoint]]
+    assert len(completed) == 1
+    results, errors = completed[0]
+    assert errors == parse_errors
+    assert [item["status"] for item in results] == ["failed", "failed"]
+    assert results[0]["proxy"] == "192.0.2.10:8080"
+    assert results[1]["proxy"] == "Invalid input (line 2)"
 
 def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
