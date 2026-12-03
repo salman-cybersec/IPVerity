@@ -45,7 +45,7 @@ def _parse_feed(name: str, body: str) -> tuple[set[str], dict[str, str]]:
         for line in body.splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            columns = line.split("\\t")
+            columns = line.split("\t")
             if len(columns) < 5:
                 columns = line.split()
             if len(columns) < 5:
