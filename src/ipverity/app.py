@@ -2439,27 +2439,6 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         layout.addWidget(note)
 
-        precheck_filters = QHBoxLayout()
-        precheck_filters.addWidget(QLabel("Protocol"))
-        self.proxy_run_protocol_filter = QComboBox()
-        self.proxy_run_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
-        precheck_filters.addWidget(self.proxy_run_protocol_filter)
-        precheck_filters.addWidget(QLabel("Proxy IP"))
-        self.proxy_run_ip_version_filter = QComboBox()
-        self.proxy_run_ip_version_filter.addItems(["Any IP version", "IPv4", "IPv6"])
-        precheck_filters.addWidget(self.proxy_run_ip_version_filter)
-        precheck_filters.addWidget(QLabel("Input format"))
-        self.proxy_run_format_filter = QComboBox()
-        self.proxy_run_format_filter.addItems(["Any format", "URI", "user:pass@host:port", "host:port:user:pass"])
-        precheck_filters.addWidget(self.proxy_run_format_filter)
-        precheck_filters.addWidget(QLabel("Exit country"))
-        self.proxy_run_country_filter = QComboBox()
-        self.proxy_run_country_filter.setEditable(True)
-        self.proxy_run_country_filter.addItem("Any country")
-        self.proxy_run_country_filter.setToolTip("Country is confirmed from the proxy exit IP after a successful connection.")
-        precheck_filters.addWidget(self.proxy_run_country_filter)
-        layout.addLayout(precheck_filters)
-
         controls = QHBoxLayout()
         self.proxy_input = QTextEdit()
         self.proxy_input.setPlaceholderText(
@@ -3853,9 +3832,6 @@ class MainWindow(QMainWindow):
         concurrency = self.proxy_concurrency.value()
         worker = ProxyBatchWorker(
             raw, concurrency,
-            protocol_filter=self.proxy_run_protocol_filter.currentText(),
-            ip_version_filter=self.proxy_run_ip_version_filter.currentText(),
-            format_filter=self.proxy_run_format_filter.currentText(),
             endpoints_override=resume_endpoints,
             timeout=self.proxy_timeout.value(),
             connect_timeout=self.proxy_connect_timeout.value(),
