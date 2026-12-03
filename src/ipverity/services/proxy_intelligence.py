@@ -126,7 +126,9 @@ def enrich_proxy_results(
     reputation_by_ip: dict[str, dict[str, Any]] = {}
     if unique_ips and (cancel_event is None or not cancel_event.is_set()):
         try:
-            reputation_by_ip = lookup_public_reputation_batch(unique_ips, timeout=8.0)
+            reputation_by_ip = lookup_public_reputation_batch(
+                unique_ips, timeout=8.0, cancel_event=cancel_event
+            )
         except Exception:
             # Feed outages must never turn a working proxy into a failed check.
             reputation_by_ip = {}
