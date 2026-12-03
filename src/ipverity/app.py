@@ -3053,6 +3053,7 @@ class MainWindow(QMainWindow):
         self._add_result_section("COMMUNITY REPUTATION EVIDENCE", {
             "Evidence check status": status_labels.get(status, status.replace("_", " ").title()),
             "Abuse confidence score": f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) else None,
+            "Community report count": len(reputation.get("reports") or []),
             "Public abuse-feed matches": reputation.get("evidence_count"),
             "All public-feed records": reputation.get("public_feed_matches_count"),
             "Most recent report": reputation.get("last_reported_at"),
