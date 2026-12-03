@@ -912,6 +912,7 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
         tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
+        tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")
         tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
         tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")
         tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")
@@ -2289,6 +2290,132 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.result_panel)
         layout.addStretch()
         return overview
+
+    def _build_proxy_detector_tab(self) -> QWidget:
+        """Focused public-source detector for proxy, VPN, Tor and hosting indicators."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        title = QLabel("Proxy & Anonymization Detector")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        description = QLabel(
+            "Check a public IP against available network intelligence and community threat feeds. "
+            "No paid API key is required; unavailable indicators remain Unknown."
+        )
+        description.setObjectName("muted")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        search_row = QHBoxLayout()
+        self.proxy_detector_input = QLineEdit()
+        self.proxy_detector_input.setPlaceholderText("Enter public IPv4 or IPv6 address")
+        self.proxy_detector_input.returnPressed.connect(self.start_proxy_detector)
+        search_row.addWidget(self.proxy_detector_input, 1)
+        self.proxy_detector_button = QPushButton("Detect IP")
+        self.proxy_detector_button.clicked.connect(self.start_proxy_detector)
+        search_row.addWidget(self.proxy_detector_button)
+        layout.addLayout(search_row)
+
+        self.proxy_detector_status = QLabel("Ready — enter a public IP address.")
+        self.proxy_detector_status.setObjectName("muted")
+        self.proxy_detector_status.setWordWrap(True)
+        layout.addWidget(self.proxy_detector_status)
+
+        self.proxy_detector_table = QTableWidget(0, 3)
+        self.proxy_detector_table.setHorizontalHeaderLabels([
+            "DETECTION", "OBSERVED RESULT", "PUBLIC EVIDENCE",
+        ])
+        self.proxy_detector_table.verticalHeader().setVisible(False)
+        self.proxy_detector_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.proxy_detector_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.proxy_detector_table.setWordWrap(True)
+        self.proxy_detector_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        layout.addWidget(self.proxy_detector_table, 1)
+        return tab
+
+    def start_proxy_detector(self) -> None:
+        address = self.proxy_detector_input.text().strip()
+        if not address:
+            self.proxy_detector_status.setText("Enter an IP address first.")
+            return
+        self.proxy_detector_button.setEnabled(False)
+        self.proxy_detector_status.setText(
+            "Checking public IP intelligence, anonymization indicators and threat feeds…"
+        )
+        try:
+            api_key = get_abuseipdb_key()
+        except CredentialStoreError:
+            api_key = None
+        self._start_thread(
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key),
+            self.show_proxy_detector_result,
+            self.show_proxy_detector_error,
+        )
+
+    def show_proxy_detector_error(self, message: str) -> None:
+        self.proxy_detector_button.setEnabled(True)
+        self.proxy_detector_status.setText(f"Detection could not be completed: {message}")
+
+    def show_proxy_detector_result(self, result: dict[str, Any]) -> None:
+        self.proxy_detector_button.setEnabled(True)
+        result.update(calculate_risk(result, result.get("reputation")))
+        save_lookup(result)
+        self.refresh_dashboard()
+
+        provider_results = result.get("provider_results") or {}
+
+        def flag_observation(field: str, value: Any) -> str:
+            observations = [
+                data.get(field) for data in provider_results.values()
+                if isinstance(data, dict) and isinstance(data.get(field), bool)
+            ]
+            if not observations:
+                return "No public source supplied this indicator"
+            detected = sum(item is True for item in observations)
+            return f"{detected} of {len(observations)} available public sources reported detection"
+
+        def display_flag(value: Any) -> str:
+            if value is True:
+                return "Detected"
+            if value is False:
+                return "Not detected by available sources"
+            return "Unknown"
+
+        reputation = result.get("reputation") if isinstance(result.get("reputation"), dict) else {}
+        feed_hits = reputation.get("public_feed_hits") or []
+        feed_summary = (
+            f"{len(feed_hits)} matching public threat-feed record(s)"
+            if feed_hits else
+            "No matching record in checked public feeds; this does not prove the IP is safe"
+        )
+        risk = result.get("risk_score")
+        rows = [
+            ("IP address", result.get("ip") or "Unknown", "Validated public IP lookup"),
+            ("Proxy", display_flag(result.get("is_proxy")), flag_observation("is_proxy", result.get("is_proxy"))),
+            ("VPN", display_flag(result.get("is_vpn")), flag_observation("is_vpn", result.get("is_vpn"))),
+            ("Tor exit", display_flag(result.get("is_tor")), flag_observation("is_tor", result.get("is_tor"))),
+            ("Hosting / datacenter", display_flag(result.get("is_hosting")), flag_observation("is_hosting", result.get("is_hosting"))),
+            ("Residential proxy", display_flag(result.get("is_residential_proxy")), flag_observation("is_residential_proxy", result.get("is_residential_proxy"))),
+            ("Relay", display_flag(result.get("is_relay")), flag_observation("is_relay", result.get("is_relay"))),
+            ("Public threat intelligence", feed_summary, str(reputation.get("evidence_count") or 0) + " matching record(s) across checked feeds"),
+            ("IPVerity risk estimate", f"{risk}/100" if isinstance(risk, int) else "Unknown", result.get("risk_summary") or "Insufficient evidence"),
+            ("Network owner", result.get("organization") or result.get("isp") or "Unknown", "Public network registration and geolocation sources"),
+            ("Country", result.get("country") or "Unknown", "Public geolocation sources"),
+        ]
+        self.proxy_detector_table.setRowCount(len(rows))
+        for row_index, row in enumerate(rows):
+            for column, value in enumerate(row):
+                self.proxy_detector_table.setItem(
+                    row_index, column,
+                    QTableWidgetItem(str(value) if value not in (None, "") else "Unknown"),
+                )
+        self.proxy_detector_status.setText(
+            f"Detection complete for {result.get('ip')}. "
+            f"Risk estimate: {risk if isinstance(risk, int) else 'Unknown'}/100. "
+            "Results reflect available public-source evidence, not an official IPQualityScore Fraud Score."
+        )
 
     def _build_history_tab(self) -> QWidget:
         history = QWidget()
