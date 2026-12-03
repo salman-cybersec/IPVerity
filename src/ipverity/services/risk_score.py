@@ -186,8 +186,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
             components["Public threat-feed matches"] = feed_points
             feed_names = sorted({
                 str(hit.get("source") or hit.get("feed"))
-                for hit in public_hits if isinstance(hit, dict)
-                and (hit.get("source") or hit.get("feed"))
+                for hit in risk_hits if (hit.get("source") or hit.get("feed"))
             })
             contributions.append({
                 "factor": "Public threat-feed matches",

@@ -307,3 +307,13 @@ def test_missing_intelligence_is_unrated_not_low_or_safe():
     assert result["risk_level"] == "Unknown"
     assert result["risk_assessment_status"] == "unrated"
     assert "Insufficient reputation evidence" in result["risk_summary"]
+
+
+def test_dshield_descriptive_match_does_not_add_risk_points():
+    result = calculate_risk(
+        {"ip": "8.8.8.8"},
+        {"status": "available", "evidence_count": 1, "public_feed_hits": [
+            {"source": "SANS DShield Threat Intelligence", "label": "mastodon", "risk_relevant": False}
+        ]},
+    )
+    assert result["risk_score"] == 0

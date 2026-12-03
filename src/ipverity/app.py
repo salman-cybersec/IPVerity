@@ -3057,6 +3057,31 @@ class MainWindow(QMainWindow):
             "Most recent report": reputation.get("last_reported_at"),
             "Reported activity categories": ", ".join(category_labels) if category_labels else None,
             "Evidence checked at": reputation.get("queried_at"),
+            "Public threat-feed matches": ", ".join(
+                str(hit.get("source") or hit.get("feed"))
+                for hit in (reputation.get("public_feed_hits") or [])
+                if isinstance(hit, dict) and (hit.get("source") or hit.get("feed"))
+            ) or None,
+            "Public feeds successfully checked": (
+                f'{reputation.get("feeds_checked")}/{reputation.get("feeds_total")}'
+                if reputation.get("feeds_total") is not None else None
+            ),
+            "DShield first seen": next((
+                hit.get("first_seen") for hit in (reputation.get("public_feed_hits") or [])
+                if isinstance(hit, dict) and hit.get("source") == "SANS DShield Threat Intelligence"
+            ), None),
+            "DShield last seen": next((
+                hit.get("last_seen") for hit in (reputation.get("public_feed_hits") or [])
+                if isinstance(hit, dict) and hit.get("source") == "SANS DShield Threat Intelligence"
+            ), None),
+            "DShield activity label": next((
+                hit.get("label") for hit in (reputation.get("public_feed_hits") or [])
+                if isinstance(hit, dict) and hit.get("source") == "SANS DShield Threat Intelligence"
+            ), None),
+            "DShield country": next((
+                hit.get("country") for hit in (reputation.get("public_feed_hits") or [])
+                if isinstance(hit, dict) and hit.get("source") == "SANS DShield Threat Intelligence"
+            ), None),
             "Evidence limitation": (
                 "Community reports are user-submitted allegations. They may be inaccurate, duplicated, "
                 "or disputed and do not prove current wrongdoing."
