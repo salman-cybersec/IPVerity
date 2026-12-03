@@ -251,14 +251,25 @@ async def check_proxy(
     *,
     timeout: float = 4.0,
     connect_timeout: float | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Try independent HTTPS egress services before declaring a proxy failed."""
     attempts: list[dict[str, Any]] = []
     last_result: dict[str, Any] | None = None
-    for test_url in FALLBACK_TEST_URLS:
+    for endpoint_index, test_url in enumerate(FALLBACK_TEST_URLS):
+        if cancel_event is not None and cancel_event.is_set():
+            break
+        if endpoint_index:
+            # Give the UI cancellation monitor a chance to stop a long batch.
+            await asyncio.sleep(0.1)
+            if cancel_event is not None and cancel_event.is_set():
+                break
         checked = await _check_proxy_endpoint(endpoint, test_url=test_url, timeout=timeout, connect_timeout=connect_timeout)
         attempts.append({"endpoint": test_url, "status": checked.get("status"), "error_code": checked.get("error_code")})
         last_result = checked
+        # A 407 is a proxy credential failure, not a failed check service.
+        if checked.get("error_code") == "authentication_required":
+            break
         if checked.get("status") == "working":
             checked["check_endpoint"] = test_url
             checked["endpoint_attempts"] = attempts
@@ -346,7 +357,8 @@ async def check_proxy_batch(
                 if cancel_event is not None and cancel_event.is_set():
                     return
                 checked = await check_proxy(
-                    endpoints[index], timeout=timeout, connect_timeout=connect_timeout
+                    endpoints[index], timeout=timeout, connect_timeout=connect_timeout,
+                    cancel_event=cancel_event,
                 )
                 error_code = str(checked.get("error_code") or "")
                 transient_http_status = False
@@ -362,7 +374,7 @@ async def check_proxy_batch(
                     "proxy_dns_error",
                 } or transient_http_status
                 if not retryable or attempt >= retry_attempts:
-                    checked["retry_count"] = attempt
+                    checked["retry_count"] = attempt + max(0, int(checked.get("endpoint_attempt_count", 1)) - 1)
                     results[index] = calculate_proxy_quality(checked)
                     break
                 attempt += 1
