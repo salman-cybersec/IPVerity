@@ -40,7 +40,7 @@ from ipverity.services.credentials import (
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.storage import (
     clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
-    all_lookup_history, recent_lookups, recent_proxy_checks, search_lookup_history,
+    all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
     save_investigation_case, save_lookup, save_proxy_checks,
 )
 
@@ -2326,6 +2326,30 @@ class MainWindow(QMainWindow):
         layout.addWidget(proxy_title)
         self.proxy_history_page = 0
         self.proxy_history_page_size = 25
+        proxy_history_controls = QHBoxLayout()
+        self.proxy_history_search = QLineEdit()
+        self.proxy_history_search.setPlaceholderText("Search proxy, exit IP, country, ISP, status, or risk…")
+        self.proxy_history_search.textChanged.connect(self._reset_proxy_history_page)
+        proxy_history_controls.addWidget(self.proxy_history_search, 1)
+        self.proxy_history_date_filter = QCheckBox("Date range")
+        self.proxy_history_date_filter.toggled.connect(self._toggle_proxy_history_date_filter)
+        proxy_history_controls.addWidget(self.proxy_history_date_filter)
+        self.proxy_history_start_date = QDateEdit(QDate.currentDate().addDays(-30))
+        self.proxy_history_start_date.setCalendarPopup(True)
+        self.proxy_history_start_date.setDisplayFormat("yyyy-MM-dd")
+        self.proxy_history_start_date.setEnabled(False)
+        self.proxy_history_start_date.dateChanged.connect(self._reset_proxy_history_page)
+        proxy_history_controls.addWidget(self.proxy_history_start_date)
+        self.proxy_history_end_date = QDateEdit(QDate.currentDate())
+        self.proxy_history_end_date.setCalendarPopup(True)
+        self.proxy_history_end_date.setDisplayFormat("yyyy-MM-dd")
+        self.proxy_history_end_date.setEnabled(False)
+        self.proxy_history_end_date.dateChanged.connect(self._reset_proxy_history_page)
+        proxy_history_controls.addWidget(self.proxy_history_end_date)
+        export_proxy_history = QPushButton("Export filtered CSV")
+        export_proxy_history.clicked.connect(self.export_proxy_history_csv)
+        proxy_history_controls.addWidget(export_proxy_history)
+        layout.addLayout(proxy_history_controls)
         self.proxy_history_table = QTableWidget(0, 7)
         self.proxy_history_table.setHorizontalHeaderLabels([
             "Saved at", "Proxy", "Status", "Exit IP", "Country", "ISP / Organization", "Risk",
@@ -3543,16 +3567,30 @@ class MainWindow(QMainWindow):
                         trend_index, column, QTableWidgetItem(str(value))
                     )
             self.lookup_risk_trend_table.setSortingEnabled(True)
+            proxy_query = self.proxy_history_search.text().strip()
+            proxy_start_date = proxy_end_date = None
+            if self.proxy_history_date_filter.isChecked():
+                proxy_start_date = self.proxy_history_start_date.date().toString("yyyy-MM-dd")
+                proxy_end_date = self.proxy_history_end_date.date().toString("yyyy-MM-dd")
             page_size = self.proxy_history_page_size
-            proxy_rows = recent_proxy_checks(
-                page_size + 1, offset=self.proxy_history_page * page_size
+            proxy_rows, proxy_total = search_proxy_history(
+                query=proxy_query, start_date=proxy_start_date, end_date=proxy_end_date,
+                limit=page_size, offset=self.proxy_history_page * page_size,
             )
-            has_next_page = len(proxy_rows) > page_size
-            proxy_rows = proxy_rows[:page_size]
+            invalid_proxy_date_range = (
+                proxy_start_date is not None and proxy_end_date is not None
+                and proxy_start_date > proxy_end_date
+            )
+            if invalid_proxy_date_range:
+                proxy_rows, proxy_total = [], 0
             self.proxy_history_table.setRowCount(len(proxy_rows))
-            self.proxy_history_page_label.setText(f"Page {self.proxy_history_page + 1}")
+            self.proxy_history_page_label.setText(
+                f"Page {self.proxy_history_page + 1} · {proxy_total:,} matches"
+            )
             self.proxy_history_previous.setEnabled(self.proxy_history_page > 0)
-            self.proxy_history_next.setEnabled(has_next_page)
+            self.proxy_history_next.setEnabled(
+                (self.proxy_history_page + 1) * page_size < proxy_total
+            )
             for row_index, result in enumerate(proxy_rows):
                 values = [
                     result.get("history_checked_at"), result.get("proxy"), result.get("status"),
@@ -3577,6 +3615,15 @@ class MainWindow(QMainWindow):
         if getattr(self, "_lookup_history_has_next", False):
             self.lookup_history_page += 1
             self.refresh_history()
+
+    def _reset_proxy_history_page(self, *_args: Any) -> None:
+        self.proxy_history_page = 0
+        self.refresh_history()
+
+    def _toggle_proxy_history_date_filter(self, enabled: bool) -> None:
+        self.proxy_history_start_date.setEnabled(enabled)
+        self.proxy_history_end_date.setEnabled(enabled)
+        self._reset_proxy_history_page()
 
     def previous_proxy_history_page(self) -> None:
         if self.proxy_history_page > 0:
@@ -3612,6 +3659,39 @@ class MainWindow(QMainWindow):
             self.history_label.setText(f"Exported all {count} matching credential-safe lookup records.")
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "History export failed", str(exc))
+
+    def export_proxy_history_csv(self) -> None:
+        try:
+            query = self.proxy_history_search.text().strip()
+            start_date = end_date = None
+            if self.proxy_history_date_filter.isChecked():
+                start_date = self.proxy_history_start_date.date().toString("yyyy-MM-dd")
+                end_date = self.proxy_history_end_date.date().toString("yyyy-MM-dd")
+                if start_date > end_date:
+                    QMessageBox.warning(
+                        self, "Invalid date range",
+                        "Choose a start date on or before the end date.",
+                    )
+                    return
+            rows = all_proxy_history(query=query, start_date=start_date, end_date=end_date)
+            if not rows:
+                QMessageBox.information(
+                    self, "No proxy history", "There are no matching proxy checks to export.",
+                )
+                return
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export proxy history", "ipverity-proxy-history.csv", "CSV files (*.csv)"
+            )
+            if not path:
+                return
+            if not path.casefold().endswith(".csv"):
+                path += ".csv"
+            count = write_proxy_csv(rows, path)
+            self.history_label.setText(
+                f"Exported all {count:,} matching credential-safe proxy history records."
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "Proxy history export failed", str(exc))
 
     def add_authenticated_proxy(self) -> None:
         host = self.auth_proxy_host.text().strip()
