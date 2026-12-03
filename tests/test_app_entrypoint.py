@@ -879,3 +879,16 @@ def test_ip_quality_zero_is_not_called_excellent_or_ipqs_score():
     assert 'return "No indicators", "#64748b"' in source
     assert "IPVERITY RISK ESTIMATE — NOT IPQS FRAUD SCORE" in source
     assert "IPQualityScore Fraud Score" not in source
+
+def test_proxy_failure_diagnostics_survive_full_filter_rebuilds():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    live = source.split("def _append_proxy_table_rows", 1)[1].split(
+        "def _append_proxy_table_row", 1
+    )[0]
+    filtered = source.split("def apply_proxy_filters", 1)[1].split(
+        "def reset_proxy_filters", 1
+    )[0]
+    for renderer in (live, filtered):
+        assert 'str(result.get("failure_category") or "—").replace("_", " ").title()' in renderer
+        assert 'cell.setToolTip(result.get("recommendation") or "")' in renderer
+        assert 'Endpoint attempts: {attempted}' in renderer
