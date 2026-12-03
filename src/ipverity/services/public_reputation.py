@@ -19,6 +19,7 @@ import httpx
 FEEDS = {
     "Feodo Tracker": "https://feodotracker.abuse.ch/downloads/ipblocklist.csv",
     "Blocklist.de": "https://www.blocklist.de/downloads/export-ips_all.txt",
+    "SANS DShield Threat Intelligence": "https://isc.sans.edu/feeds/threatintel.txt",
 }
 _CACHE_TTL = 1800
 _CACHE_LOCK = threading.Lock()
@@ -39,6 +40,23 @@ def _parse_feed(name: str, body: str) -> tuple[set[str], dict[str, str]]:
             seen = (row.get("first_seen") or row.get("firstseen") or "").strip()
             if seen:
                 first_seen[ip] = seen
+    elif name == "SANS DShield Threat Intelligence":
+        # Tab-separated historical labels: first seen, last seen, IP, label, country.
+        for line in body.splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            columns = line.split("\\t")
+            if len(columns) < 5:
+                columns = line.split()
+            if len(columns) < 5:
+                continue
+            first, last, raw_ip, label, country = [part.strip() for part in columns[:5]]
+            try:
+                ip = str(ipaddress.ip_address(raw_ip))
+            except ValueError:
+                continue
+            addresses.add(ip)
+            first_seen[ip] = "|".join((first, last, label, country))
     else:
         for line in body.splitlines():
             raw_ip = line.split("#", 1)[0].strip().split()[0:1]
@@ -103,6 +121,24 @@ def lookup_public_reputation(value: str, *, timeout: float = 8.0) -> dict[str, A
                 errors[str(exc.__class__.__name__)] = str(exc)[:160]
 
     successful_feeds = len(FEEDS) - len(errors)
+    # DShield includes descriptive labels, not all of which are malicious.
+    # Preserve its historical dates and label separately from risk evidence.
+    dshield_entry = next(
+        (hit for hit in results if hit["source"] == "SANS DShield Threat Intelligence"),
+        None,
+    )
+    if dshield_entry and dshield_entry.get("first_seen"):
+        first, last, label, country = (dshield_entry["first_seen"].split("|", 3) + ["", "", "", ""])[:4]
+        dshield_entry["history"] = {
+            "first_seen": first, "last_seen": last, "label": label, "country": country,
+        }
+        dshield_entry["first_seen"] = first
+        dshield_entry["last_seen"] = last
+        dshield_entry["label"] = label
+        dshield_entry["country"] = country
+        dshield_entry["risk_relevant"] = label.casefold() in {
+            "miner", "torexit", "bruteforce", "sshscanner", "scanner", "botnet",
+        }
     return {
         "provider": "Public threat intelligence",
         "source": " + ".join(hit["source"] for hit in results) or "Public threat feeds",

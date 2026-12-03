@@ -172,12 +172,15 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
 
     public_hits = reputation.get("public_feed_hits")
     if isinstance(public_hits, list) and public_hits:
-        # Each independently maintained threat feed is one corroborating signal.
-        # This is an IPVerity evidence score, not a vendor fraud-confidence score.
+        # A DShield descriptive label is not automatically malicious.
+        # Only labels explicitly classified as risk-relevant add risk points.
+        risk_hits = [
+            hit for hit in public_hits if isinstance(hit, dict)
+            and hit.get("risk_relevant", True)
+        ]
         feed_points = min(70, 35 * len({
             str(hit.get("source") or hit.get("feed") or "")
-            for hit in public_hits if isinstance(hit, dict)
-            and (hit.get("source") or hit.get("feed"))
+            for hit in risk_hits if (hit.get("source") or hit.get("feed"))
         }))
         if feed_points:
             components["Public threat-feed matches"] = feed_points
