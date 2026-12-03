@@ -999,7 +999,8 @@ def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
     filtered = source.split("def apply_proxy_filters", 1)[1].split(
         "def reset_proxy_filters", 1
     )[0]
-    assert "QTableWidget(0, 13)" in builder
+    assert "QTableWidget(0, 14)" in builder
+    assert '"IP data sources"' in builder
     assert '"Threat feed hits"' in builder
     for renderer in (live, filtered):
         assert 'result.get("public_feed_matches", "—")' in renderer
