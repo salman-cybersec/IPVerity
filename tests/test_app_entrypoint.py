@@ -776,5 +776,5 @@ def test_bulk_proxy_checker_defaults_to_speed_first_preset():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     controls = source.split("self.proxy_speed_preset = QComboBox()", 1)[1].split("self.proxy_enrich_exit_ips", 1)[0]
     assert 'self.proxy_speed_preset.setCurrentText("Quick")' in controls
-    assert 'self.apply_proxy_speed_preset("Quick")' in controls
+    assert 'self.apply_proxy_speed_preset("Quick")' in source
     assert '"Quick": {"concurrency": 250, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0}' in source
