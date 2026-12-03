@@ -1,4 +1,4 @@
-from ipverity.services.proxy_intelligence import enrich_proxy_results
+from ipverity.services.proxy_intelligence import MAX_ENRICHED_EXIT_IPS, enrich_proxy_results
 
 
 def test_enriches_unique_successful_exit_ips_and_copies_details(monkeypatch):
@@ -13,7 +13,7 @@ def test_enriches_unique_successful_exit_ips_and_copies_details(monkeypatch):
             "source": "test-provider", "checked_at": "2026-01-01T00:00:00+00:00",
         }
 
-    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip", fake_lookup)
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fake_lookup)
     results = [
         {"status": "working", "exit_ip": "8.8.8.8"},
         {"status": "working", "exit_ip": "8.8.8.8"},
@@ -47,7 +47,7 @@ def test_cache_store_prunes_expired_entries_before_lru_eviction(monkeypatch):
 def test_enrichment_failure_does_not_change_working_status(monkeypatch):
     def fail(address, *, timeout):
         raise RuntimeError("provider unavailable")
-    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip", fail)
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fail)
     result = enrich_proxy_results([{"status": "working", "exit_ip": "8.8.4.4"}])[0]
     assert result["status"] == "working"
     assert "intelligence_note" in result
@@ -56,7 +56,7 @@ def test_enrichment_failure_does_not_change_working_status(monkeypatch):
 def test_enrichment_limit_is_enforced():
     import pytest
     with pytest.raises(ValueError):
-        enrich_proxy_results([], max_unique_ips=26)
+        enrich_proxy_results([], max_unique_ips=MAX_ENRICHED_EXIT_IPS + 1)
 
 
 
@@ -76,7 +76,7 @@ def test_enrichment_cancellation_does_not_wait_for_inflight_provider_lookup(monk
             "checked_at": "2026-01-01T00:00:00+00:00",
         }
 
-    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip", slow_lookup)
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", slow_lookup)
     results = [{"status": "working", "exit_ip": "8.8.8.8"}]
     output = []
 
@@ -107,7 +107,7 @@ def test_enrichment_cancelled_before_submission_skips_provider_calls(monkeypatch
         calls.append(address)
         raise AssertionError("lookup should not start after cancellation")
 
-    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip", lookup)
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", lookup)
     result = enrich_proxy_results(
         [{"status": "working", "exit_ip": "1.1.1.1"}],
         cancel_event=cancel,

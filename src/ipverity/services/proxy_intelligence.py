@@ -8,10 +8,10 @@ import threading
 import time
 from typing import Any
 
-from ipverity.services.ip_lookup import lookup_ip
+from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.risk_score import calculate_risk
 
-MAX_ENRICHED_EXIT_IPS = 25
+MAX_ENRICHED_EXIT_IPS = 100
 INTELLIGENCE_CACHE_TTL_SECONDS = 900
 INTELLIGENCE_CACHE_MAX_ENTRIES = 256
 
@@ -64,8 +64,8 @@ def enrich_proxy_results(
 
     Failed enrichment is non-fatal; proxy connectivity status remains intact.
     """
-    if not 0 <= max_unique_ips <= MAX_ENRICHED_EXIT_IPS:
-        raise ValueError(f"Enrichment limit must be between 0 and {MAX_ENRICHED_EXIT_IPS}.")
+    if isinstance(max_unique_ips, bool) or not isinstance(max_unique_ips, int) or not 0 <= max_unique_ips <= MAX_ENRICHED_EXIT_IPS:
+        raise ValueError(f"Enrichment limit must be an integer between 0 and {MAX_ENRICHED_EXIT_IPS}.")
     unique_ips = list(dict.fromkeys(
         str(item["exit_ip"])
         for item in results
@@ -82,13 +82,13 @@ def enrich_proxy_results(
 
     def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
         try:
-            return address, lookup_ip(address, timeout=3.0)
+            return address, lookup_ip_multi_source(address, timeout=5.0)
         except Exception:
             # Provider failures must not expose exception text or proxy credentials.
             return address, None
 
     if uncached_ips:
-        pool = ThreadPoolExecutor(max_workers=12)
+        pool = ThreadPoolExecutor(max_workers=6)
         futures = {
             pool.submit(fetch, address): address
             for address in uncached_ips
@@ -136,6 +136,9 @@ def enrich_proxy_results(
                 "is_proxy": details.get("is_proxy"),
                 "is_vpn": details.get("is_vpn"),
                 "is_tor": details.get("is_tor"),
+                "is_hosting": details.get("is_hosting"),
+                "is_relay": details.get("is_relay"),
+                "is_residential_proxy": details.get("is_residential_proxy"),
                 "intelligence_source": details.get("source"),
                 "intelligence_checked_at": details.get("checked_at"),
             })

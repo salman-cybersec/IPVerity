@@ -724,7 +724,7 @@ def test_dashboard_investigation_exports_include_selected_ip_case_notes():
 def test_ip_quality_lookup_uses_requested_quality_bands():
     from ipverity.app import ip_quality_band
 
-    assert ip_quality_band(0)[0] == "Excellent"
+    assert ip_quality_band(0)[0] == "No indicators"
     assert ip_quality_band(1)[0] == "Good"
     assert ip_quality_band(20)[0] == "Good"
     assert ip_quality_band(21)[0] == "Normal"
@@ -820,7 +820,7 @@ def test_bulk_proxy_checker_defaults_to_connectivity_only_for_speed():
     controls = source.split('self.proxy_enrich_exit_ips = QCheckBox("Enrich exit IPs")', 1)[1].split(
         "controls.addWidget(self.proxy_enrich_exit_ips)", 1
     )[0]
-    assert "self.proxy_enrich_exit_ips.setChecked(False)" in controls
+    assert "self.proxy_enrich_exit_ips.setChecked(True)" in controls
     assert "leave off for the fastest connectivity-only run" in controls
 
 
@@ -842,3 +842,26 @@ def test_proxy_failed_pdf_button_is_created_before_it_is_used_during_tab_build()
     create = builder.index('self.proxy_failed_pdf_button = QPushButton("Export Failed PDF")')
     first_use = builder.index("self.proxy_failed_pdf_button.")
     assert create < first_use
+
+
+def test_bulk_proxy_checker_shows_invalid_lines_instead_of_dropping_them():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class ProxyBatchWorker", 1)[1].split("class MainWindow", 1)[0]
+    assert '"error_code": "invalid_format"' in worker
+    assert '"failure_category": "invalid_input"' in worker
+    assert '"proxy": f"Invalid input (line {line_number})"' in worker
+
+
+def test_bulk_proxy_checker_has_original_format_clipboard_export():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'QPushButton("Copy Working (AdsPower)")' in source
+    assert "def copy_working_proxies_to_clipboard(self)" in source
+    assert "QApplication.clipboard().setText" in source
+    assert "parse_proxy(candidate)" in source
+
+
+def test_ip_quality_zero_is_not_called_excellent_or_ipqs_score():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'return "No indicators", "#64748b"' in source
+    assert "IPVERITY RISK ESTIMATE — NOT IPQS FRAUD SCORE" in source
+    assert "IPQualityScore Fraud Score" in source

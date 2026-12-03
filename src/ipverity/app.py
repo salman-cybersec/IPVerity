@@ -31,7 +31,7 @@ from ipverity.services.reporting import (
 )
 from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results, summarize_proxy_failures, proxy_failure_reason_counts, normalize_proxy_failure_reason, proxy_risk_matches_filter
 from ipverity.services.proxy_intelligence import enrich_proxy_results
-from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
+from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
@@ -78,7 +78,7 @@ def ip_quality_band(score: Any) -> tuple[str, str]:
     if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
         return "Not scored", "#64748b"
     if score == 0:
-        return "Excellent", "#15803d"
+        return "No indicators", "#64748b"
     if score <= 20:
         return "Good", "#16a34a"
     if score <= 50:
@@ -715,7 +715,18 @@ class ProxyBatchWorker(QObject):
                 progress_callback=lambda done, total: self.progress.emit(done, total),
                 result_callback=on_live_result,
             ))
-            flush_live_batch(len(results), len(endpoints))
+            # Preserve invalid input lines as visible failed rows; never echo raw
+            # lines because they may contain proxy credentials.
+            for line_number, reason in parse_errors:
+                results.append({
+                    "proxy": f"Invalid input (line {line_number})",
+                    "input_format": "Invalid", "protocol": "—", "proxy_ip_version": "Unknown",
+                    "status": "failed", "exit_ip": None, "latency_ms": None,
+                    "error_code": "invalid_format", "failure_category": "invalid_input",
+                    "recommendation": reason, "error_detail": reason, "retry_count": 0,
+                    "quality_score": 0, "quality_label": "Failed",
+                })
+            flush_live_batch(len(endpoints), len(endpoints))
             # Keep the worker-owned result objects as the cancellation snapshot.
             # emit_cancelled() makes the single defensive copy required for Qt delivery.
             partial_results = results
@@ -2459,10 +2470,10 @@ class MainWindow(QMainWindow):
         # Keep the speed-first default focused on connectivity. Exit-IP
         # enrichment remains optional because it adds external lookups after
         # the bulk connectivity checks have completed.
-        self.proxy_enrich_exit_ips.setChecked(False)
+        self.proxy_enrich_exit_ips.setChecked(True)
         self.proxy_enrich_exit_ips.setToolTip(
-            "Optional: adds country, ISP, ASN and risk intelligence for up to 25 unique exit IPs. "
-            "Enable when you want enrichment; leave off for the fastest connectivity-only run."
+            "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 100 unique exit IPs per batch. "
+            "Provider limits apply; unavailable fields remain Unknown."
         )
         controls.addWidget(self.proxy_enrich_exit_ips)
         controls.addWidget(QLabel("Retries"))
@@ -2504,6 +2515,11 @@ class MainWindow(QMainWindow):
         self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_quality_pdf_button.clicked.connect(self.export_quality_proxy_pdf)
         controls.addWidget(self.proxy_quality_pdf_button)
+        self.proxy_copy_working_button = QPushButton("Copy Working (AdsPower)")
+        self.proxy_copy_working_button.setEnabled(False)
+        self.proxy_copy_working_button.setToolTip("Copy filtered working proxies in their original input format, including credentials, for pasting into AdsPower.")
+        self.proxy_copy_working_button.clicked.connect(self.copy_working_proxies_to_clipboard)
+        controls.addWidget(self.proxy_copy_working_button)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
@@ -3220,7 +3236,7 @@ class MainWindow(QMainWindow):
         level, accent = ip_quality_band(score)
         normalized_level = level.casefold()
         severity_text = {
-            "excellent": "No weighted risk indicators detected",
+            "no indicators": "No weighted risk indicators detected — not a fraud-score verdict",
             "good": "Low observed risk indicators",
             "normal": "Review the available evidence",
             "critical": "Elevated risk indicators detected",
@@ -3247,7 +3263,7 @@ class MainWindow(QMainWindow):
         details.addWidget(severity)
         score_column = QVBoxLayout()
         score_column.addWidget(score_label)
-        score_caption = QLabel("IP QUALITY SCORE")
+        score_caption = QLabel("IPVERITY RISK ESTIMATE — NOT IPQS FRAUD SCORE")
         score_caption.setStyleSheet(f"color: {secondary_text}; font-size: 8pt; font-weight: 700;")
         score_column.addWidget(score_caption)
         header.addLayout(score_column)
@@ -3367,9 +3383,10 @@ class MainWindow(QMainWindow):
         risk_values = {
             "IP address": result.get("ip"),
             "IP version": result.get("version"),
-            "IP risk score (0 low – 100 high)": result.get("risk_score"),
-            "IP quality classification": result.get("quality_level"),
-            
+            "IPVerity risk estimate (0 low – 100 high)": result.get("risk_score"),
+            "IPQualityScore Fraud Score": result.get("ipqs_fraud_score") if result.get("ipqs_fraud_score") is not None else "Unavailable — requires IPQualityScore API access",
+            "IPVerity risk classification": result.get("quality_level"),
+            "IPQualityScore Fraud Score": result.get("ipqs_fraud_score") if result.get("ipqs_fraud_score") is not None else "Unavailable — requires IPQualityScore API access",
             "Checked at (UTC)": result.get("checked_at"),
         }
         self._add_result_section("IP QUALITY OVERVIEW", risk_values)
@@ -3748,6 +3765,7 @@ class MainWindow(QMainWindow):
         self.proxy_cancel_button.setEnabled(True)
         self.proxy_export_button.setEnabled(False)
         self.proxy_working_export_button.setEnabled(False)
+        self.proxy_copy_working_button.setEnabled(False)
         self.proxy_quality_export_button.setEnabled(False)
         self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_failed_export_button.setEnabled(False)
@@ -3971,6 +3989,7 @@ class MainWindow(QMainWindow):
         has_failure_summary = bool(summarize_proxy_failures(self._proxy_results))
         self.proxy_export_button.setEnabled(has_results)
         self.proxy_working_export_button.setEnabled(has_working)
+        self.proxy_copy_working_button.setEnabled(has_working)
         self.proxy_quality_export_button.setEnabled(has_quality)
         self.proxy_quality_pdf_button.setEnabled(has_quality)
         self.proxy_failed_export_button.setEnabled(has_failed)
@@ -4188,6 +4207,33 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText(f"Working proxy CSV exported: {count} records")
         except OSError as exc:
             QMessageBox.critical(self, "Working proxy export failed", str(exc))
+
+    def copy_working_proxies_to_clipboard(self) -> None:
+        """Copy filtered working proxies using their exact original input lines."""
+        visible = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        working = [item for item in visible if item.get("status") == "working"]
+        if not working:
+            QMessageBox.information(self, "No working proxies", "No working proxies match the current filters.")
+            return
+        wanted = {str(item.get("proxy") or "") for item in working}
+        copied: list[str] = []
+        seen: set[str] = set()
+        for raw_line in self.proxy_input.toPlainText().splitlines():
+            candidate = raw_line.strip()
+            if not candidate or candidate.startswith("#"):
+                continue
+            try:
+                endpoint = parse_proxy(candidate)
+            except ValueError:
+                continue
+            if endpoint.masked in wanted and candidate not in seen:
+                copied.append(candidate)
+                seen.add(candidate)
+        if not copied:
+            QMessageBox.warning(self, "Proxy format unavailable", "Original proxy lines could not be matched to working results. Re-run the check using the current input list.")
+            return
+        QApplication.clipboard().setText("\n".join(copied))
+        self.proxy_status.setText(f"Copied {len(copied):,} working proxies in original format. Paste into AdsPower.")
 
     def export_quality_proxy_csv(self) -> None:
         """Export working proxies rated Good or Excellent from the current view."""
