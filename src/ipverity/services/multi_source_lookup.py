@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import math
 from datetime import datetime, timezone
+import time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -15,6 +16,22 @@ from ipverity.services.ip_lookup import IPLookupError, lookup_ip, normalize_ip
 
 IPAPI_BASE = "https://ipapi.co"
 RDAP_BASE = "https://rdap.org/ip"
+
+
+def _get_with_rate_limit_retry(url: str, **kwargs: Any) -> httpx.Response:
+    """Retry one rate-limited/transient provider response without unbounded waits."""
+    for attempt in range(2):
+        response = httpx.get(url, **kwargs)
+        if response.status_code not in {429, 503} or attempt:
+            return response
+        retry_after = response.headers.get("Retry-After", "")
+        try:
+            delay = float(retry_after)
+        except (TypeError, ValueError):
+            delay = 0.25
+        # Never let an upstream Retry-After value stall a bulk scan.
+        time.sleep(max(0.0, min(delay, 1.0)))
+    return response
 
 
 def _rdap_vcard_value(entity: dict[str, Any], field_name: str) -> str | None:
@@ -52,7 +69,7 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
     address = ipaddress.ip_address(ip)
     if not address.is_global:
         return {"rdap_status": "Skipped — non-public IP address"}
-    response = httpx.get(
+    response = _get_with_rate_limit_retry(
         f"{RDAP_BASE}/{ip}",
         timeout=min(timeout, 6.0),
         follow_redirects=True,
@@ -194,7 +211,7 @@ def _lookup_rdap(ip: str, timeout: float) -> dict[str, Any]:
 
 
 def _lookup_ipapi(ip: str, timeout: float) -> dict[str, Any]:
-    response = httpx.get(
+    response = _get_with_rate_limit_retry(
         f"{IPAPI_BASE}/{ip}/json/",
         timeout=timeout,
         follow_redirects=False,
