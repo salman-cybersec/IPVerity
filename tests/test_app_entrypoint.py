@@ -933,3 +933,13 @@ def test_new_proxy_import_resets_stale_filters_and_shows_all_results():
     assert "self.reset_proxy_filters()" in start
     assert "self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())" not in finish
     assert "self.proxy_country_filter.setCurrentText(selected_country)" not in finish
+
+def test_bulk_proxy_checker_uses_one_post_scan_filter_bar_without_prefilter_controls():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    builder = source.split("def _build_proxy_tab", 1)[1].split("def _build_auth_proxy_tab", 1)[0]
+    start = source.split("def start_proxy_check", 1)[1].split("def apply_proxy_speed_preset", 1)[0]
+    assert "precheck_filters" not in builder
+    assert "self.proxy_run_protocol_filter" not in start
+    assert "self.proxy_run_ip_version_filter" not in start
+    assert "self.proxy_run_format_filter" not in start
+    assert "self.reset_proxy_filters()" in start
