@@ -921,3 +921,15 @@ def test_bulk_proxy_checker_keeps_invalid_rows_when_no_valid_endpoint_exists(mon
     assert [item["proxy"] for item in results] == [
         "Invalid input (line 1)", "Invalid input (line 2)",
     ]
+
+def test_new_proxy_import_resets_stale_filters_and_shows_all_results():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    start = source.split("def start_proxy_check", 1)[1].split(
+        "def apply_proxy_speed_preset", 1
+    )[0]
+    finish = source.split("def show_proxy_results", 1)[1].split(
+        "def export_proxy_csv", 1
+    )[0]
+    assert "self.reset_proxy_filters()" in start
+    assert "self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())" not in finish
+    assert "self.proxy_country_filter.setCurrentText(selected_country)" not in finish
