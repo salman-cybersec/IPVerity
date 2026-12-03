@@ -19,6 +19,22 @@ The application includes:
 - Per-IP local investigation case notes and status tracking.
 - Branded PDF and CSV exports for IP investigations, saved timelines, comparisons, and matching analyst case notes.
 - Authorized bulk proxy connectivity checking with bounded concurrency, cancellation, progress reporting, filtering, and separate authenticated-proxy handling.
+
+The bulk proxy checker auto-detects mixed input formats in **Any format** mode:
+
+```text
+192.0.2.10:8080
+192.0.2.10:8080:username:password
+username:password@192.0.2.10:8080
+username:password@gw.dataimpulse.com:1155
+http://username:password@192.0.2.10:8080
+socks4://username:password@proxy.example.net:1080
+socks5://username:password@proxy.example.net:1080
+https://proxy.example.net:443
+[2001:4860:4860::1]:1080
+```
+
+The **Quick** preset prioritizes connectivity throughput (up to 250 concurrent checks, short timeouts, and no retries). Exit-IP country/ISP/ASN/risk enrichment is optional and off by default to avoid delaying bulk connectivity results; enable it when those additional details are needed.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
