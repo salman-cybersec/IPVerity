@@ -29,10 +29,9 @@ def test_public_reputation_returns_attributed_hits(monkeypatch):
 
 def test_parse_dshield_history_and_label():
     body = (
-        "# threat intel data\\n"
-        "# Columns\\n"
-        "date\\tlastseen\\tinet_ntoa(ip)\\ttype\\tcountry\\n"
-        "2024-01-02\\t2026-12-02\\t8.8.8.8\\tminer\\tUS\\n"
+        "# threat intel data\n"
+        "date\tlastseen\tinet_ntoa(ip)\ttype\tcountry\n"
+        "2024-01-02\t2026-12-02\t8.8.8.8\tminer\tUS\n"
     )
     addresses, history = _parse_feed("SANS DShield Threat Intelligence", body)
     assert addresses == {"8.8.8.8"}
