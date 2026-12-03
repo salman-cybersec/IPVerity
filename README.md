@@ -107,3 +107,8 @@ This project currently targets a **portable ZIP only**. The workflow does not cr
 
 IPVerity — *IP Intelligence & Quality Analysis*  
 **Check. Analyze. Trust.**
+
+
+### Duplicate proxy entries
+
+Bulk Proxy Checker now checks every valid imported line independently, including duplicate proxy endpoints. Each result retains its original input line number, so repeated endpoints and credential variants remain traceable and AdsPower exports map back to the correct original lines. The duplicate count is reported as included entries rather than silently skipped rows.
