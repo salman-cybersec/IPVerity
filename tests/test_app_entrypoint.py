@@ -871,7 +871,9 @@ def test_bulk_proxy_checker_has_original_format_clipboard_export():
     assert 'QPushButton("Copy Working (AdsPower)")' in source
     assert "def copy_working_proxies_to_clipboard(self)" in source
     assert "QApplication.clipboard().setText" in source
-    assert "parse_proxy(candidate)" in source
+    assert "def _working_proxy_source_lines(self)" in source
+    assert 'line_number = item.get("source_line_number")' in source
+    assert "source_lines[line_number - 1]" in source
 
 
 def test_ip_quality_zero_is_not_called_excellent_or_ipqs_score():
