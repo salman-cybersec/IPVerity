@@ -154,6 +154,11 @@ def enrich_proxy_results(
                 "is_relay": details.get("is_relay"),
                 "is_residential_proxy": details.get("is_residential_proxy"),
                 "intelligence_source": details.get("source"),
+                "intelligence_provider_count": details.get("provider_count"),
+                "intelligence_provider_status": details.get("provider_status"),
+                "intelligence_provider_errors": details.get("provider_errors"),
+                "intelligence_field_coverage": details.get("provider_field_coverage_summary"),
+                "intelligence_comparison": details.get("source_differences"),
                 "intelligence_checked_at": details.get("checked_at"),
                 "public_feed_matches": (
                     reputation.get("public_feed_matches_count", 0)
