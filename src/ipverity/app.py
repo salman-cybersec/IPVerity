@@ -2713,7 +2713,7 @@ class MainWindow(QMainWindow):
         self.proxy_search.textChanged.connect(self.schedule_proxy_filter_refresh)
         filter_row.addWidget(self.proxy_search, 2)
         self.proxy_status_filter = QComboBox()
-        self.proxy_status_filter.addItems(["All statuses", "Working", "Failed"])
+        self.proxy_status_filter.addItems(["All statuses", "Working", "Slow", "Failed"])
         self.proxy_status_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
         filter_row.addWidget(self.proxy_status_filter)
         self.proxy_failure_filter = QComboBox()
