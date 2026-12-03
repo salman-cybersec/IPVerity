@@ -705,7 +705,8 @@ class ProxyBatchWorker(QObject):
                 self.stage.emit("Parsing all proxy entries…")
                 endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines), preserve_duplicates=True)
                 parsed_count = len(endpoints)
-            self.duplicate_count_ready.emit(duplicate_count)
+            if self.endpoints_override is None:
+                self.duplicate_count_ready.emit(duplicate_count)
             self.stage.emit(f"Parsed {parsed_count:,} valid input entries (including duplicates). Preparing checks…")
             # Never discard imported entries before checking them. Protocol and IP
             # version selections are retained as result-view filters; every unique,
