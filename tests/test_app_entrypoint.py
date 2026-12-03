@@ -777,10 +777,10 @@ def test_bulk_proxy_checker_defaults_to_speed_first_preset():
     controls = source.split("self.proxy_speed_preset = QComboBox()", 1)[1].split("self.proxy_enrich_exit_ips", 1)[0]
     assert 'self.proxy_speed_preset.setCurrentText("Balanced")' in controls
     assert 'self.apply_proxy_speed_preset("Balanced")' in source
-    assert '"Quick": {"concurrency": 250, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0}' in source
+    assert '"Balanced": {"concurrency": 50, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 1}' in source
 
 
-def test_proxy_batch_worker_any_format_keeps_mixed_supported_inputs(monkeypatch):
+def test_proxy_batch_worker_format_filter_does_not_drop_mixed_supported_inputs(monkeypatch):
     import ipverity.app as app
 
     raw = "\n".join([
@@ -806,7 +806,7 @@ def test_proxy_batch_worker_any_format_keeps_mixed_supported_inputs(monkeypatch)
     monkeypatch.setattr(app, "check_proxy_batch", fake_check)
     monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
 
-    worker = app.ProxyBatchWorker(raw, 8, format_filter="Any format")
+    worker = app.ProxyBatchWorker(raw, 8, format_filter="URI")
     completed = []
     worker.finished.connect(lambda results, errors: completed.append((results, errors)))
     worker.run()
