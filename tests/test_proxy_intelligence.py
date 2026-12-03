@@ -14,6 +14,18 @@ def test_enriches_unique_successful_exit_ips_and_copies_details(monkeypatch):
         }
 
     monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fake_lookup)
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_public_reputation_batch",
+        lambda addresses, timeout: {
+            address: {
+                "status": "available", "evidence_count": 1,
+                "public_feed_matches_count": 1, "abuse_confidence_score": None,
+                "public_feed_hits": [{"source": "Feodo Tracker", "risk_relevant": True}],
+                "feeds_checked": 3, "feeds_total": 3,
+            }
+            for address in addresses
+        },
+    )
     results = [
         {"status": "working", "exit_ip": "8.8.8.8"},
         {"status": "working", "exit_ip": "8.8.8.8"},
@@ -115,3 +127,40 @@ def test_enrichment_cancelled_before_submission_skips_provider_calls(monkeypatch
     assert calls == []
     assert result["status"] == "working"
     assert "intelligence_note" in result
+
+def test_proxy_enrichment_attaches_public_feed_hits_and_risk_evidence(monkeypatch):
+    def fake_lookup(address, *, timeout):
+        return {
+            "ip": address, "country": "United States", "isp": "Example ISP",
+            "organization": "Example", "asn": 64500,
+            "is_proxy": False, "is_vpn": False, "is_tor": False,
+            "is_hosting": False, "is_relay": False, "is_residential_proxy": None,
+            "source": "test-provider", "checked_at": "2026-01-01T00:00:00+00:00",
+        }
+
+    calls = []
+    def fake_reputation(addresses, *, timeout):
+        calls.append((list(addresses), timeout))
+        return {
+            "8.8.4.4": {
+                "status": "available", "evidence_count": 1,
+                "public_feed_matches_count": 1, "abuse_confidence_score": None,
+                "public_feed_hits": [{"source": "Feodo Tracker", "risk_relevant": True}],
+                "feeds_checked": 3, "feeds_total": 3,
+            }
+        }
+
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fake_lookup)
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_public_reputation_batch", fake_reputation)
+    results = [{"status": "working", "exit_ip": "8.8.4.4"}]
+
+    enriched = enrich_proxy_results(results)
+
+    assert calls == [(["8.8.4.4"], 8.0)]
+    assert enriched[0]["reputation"]["public_feed_matches_count"] == 1
+    assert enriched[0]["public_feed_matches"] == 1
+    assert enriched[0]["risk_score"] >= 35
+    assert any(
+        item["factor"] == "Public threat-feed matches"
+        for item in enriched[0]["risk_contributions"]
+    )
