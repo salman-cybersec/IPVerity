@@ -16,7 +16,7 @@ def test_enriches_unique_successful_exit_ips_and_copies_details(monkeypatch):
     monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fake_lookup)
     monkeypatch.setattr(
         "ipverity.services.proxy_intelligence.lookup_public_reputation_batch",
-        lambda addresses, timeout: {
+        lambda addresses, timeout, cancel_event=None: {
             address: {
                 "status": "available", "evidence_count": 1,
                 "public_feed_matches_count": 1, "abuse_confidence_score": None,
@@ -139,8 +139,8 @@ def test_proxy_enrichment_attaches_public_feed_hits_and_risk_evidence(monkeypatc
         }
 
     calls = []
-    def fake_reputation(addresses, *, timeout):
-        calls.append((list(addresses), timeout))
+    def fake_reputation(addresses, *, timeout, cancel_event=None):
+        calls.append((list(addresses), timeout, cancel_event))
         return {
             "8.8.4.4": {
                 "status": "available", "evidence_count": 1,
@@ -156,7 +156,7 @@ def test_proxy_enrichment_attaches_public_feed_hits_and_risk_evidence(monkeypatc
 
     enriched = enrich_proxy_results(results)
 
-    assert calls == [(["8.8.4.4"], 8.0)]
+    assert calls == [(["8.8.4.4"], 8.0, None)]
     assert enriched[0]["reputation"]["public_feed_matches_count"] == 1
     assert enriched[0]["public_feed_matches"] == 1
     assert enriched[0]["risk_score"] >= 35
