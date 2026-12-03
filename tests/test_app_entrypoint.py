@@ -971,7 +971,7 @@ def test_proxy_detector_workspace_uses_public_lookup_without_required_api_key():
     assert '("VPN", display_flag(result.get("is_vpn"))' in detector
     assert '("Tor exit", display_flag(result.get("is_tor"))' in detector
     assert "No paid API key is required" in detector
-    assert "official IPQualityScore Fraud Score" in detector
+    assert "not a commercial fraud score" in detector
 
 def test_adspower_export_uses_original_source_line_and_supports_txt_download():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
