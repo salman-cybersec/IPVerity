@@ -201,3 +201,30 @@ def test_parse_proxy_rejects_control_characters_in_entries_and_decoded_credentia
 def test_parse_proxy_rejects_empty_credentials(raw):
     with pytest.raises(ValueError, match="must not be empty"):
         parse_proxy(raw)
+
+
+def test_every_user_requested_proxy_format_is_accepted():
+    from ipverity.services.proxy_parser import parse_proxy_batch_detailed
+
+    supplied_formats = [
+        "192.0.2.10:8080",
+        "192.0.2.10:8080:username:password",
+        "username:password@192.0.2.10:8080",
+        "username:password@gw.dataimpulse.com:1155",
+        "http://username:password@192.0.2.10:8080",
+        "socks4://username:password@proxy.example.net:1080",
+        "socks5://username:password@proxy.example.net:1080",
+        "https://proxy.example.net:443",
+        "[2001:4860:4860::1]:1080",
+    ]
+
+    endpoints, errors, duplicates = parse_proxy_batch_detailed("\\n".join(supplied_formats))
+
+    assert len(endpoints) == len(supplied_formats)
+    assert errors == []
+    assert duplicates == 0
+    assert [endpoint.scheme for endpoint in endpoints] == [
+        "http", "http", "http", "http", "http", "socks4", "socks5", "https", "http",
+    ]
+    assert all("username" not in endpoint.masked and "password" not in endpoint.masked
+               for endpoint in endpoints if endpoint.username)

@@ -778,3 +778,38 @@ def test_bulk_proxy_checker_defaults_to_speed_first_preset():
     assert 'self.proxy_speed_preset.setCurrentText("Quick")' in controls
     assert 'self.apply_proxy_speed_preset("Quick")' in source
     assert '"Quick": {"concurrency": 250, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0}' in source
+
+
+def test_proxy_batch_worker_any_format_keeps_mixed_supported_inputs(monkeypatch):
+    import ipverity.app as app
+
+    raw = "\\n".join([
+        "192.0.2.10:8080",
+        "192.0.2.10:8080:username:password",
+        "username:password@192.0.2.11:8080",
+        "http://username:password@192.0.2.12:8080",
+        "socks4://username:password@proxy.example.net:1080",
+        "socks5://username:password@proxy.example.net:1080",
+        "https://proxy.example.net:443",
+        "[2001:4860:4860::1]:1080",
+    ])
+    captured = {}
+
+    def fake_parse(text):
+        captured["text"] = text
+        return [], [], 0
+
+    async def fake_check(endpoints, **kwargs):
+        return []
+
+    monkeypatch.setattr(app, "parse_proxy_batch_detailed", fake_parse)
+    monkeypatch.setattr(app, "check_proxy_batch", fake_check)
+    monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
+
+    worker = app.ProxyBatchWorker(raw, 8, format_filter="Any format")
+    completed = []
+    worker.finished.connect(lambda results, errors: completed.append((results, errors)))
+    worker.run()
+
+    assert captured["text"] == raw
+    assert completed == [([], [])]
