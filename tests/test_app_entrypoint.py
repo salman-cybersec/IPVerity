@@ -892,3 +892,32 @@ def test_proxy_failure_diagnostics_survive_full_filter_rebuilds():
         assert 'str(result.get("failure_category") or "—").replace("_", " ").title()' in renderer
         assert 'cell.setToolTip(result.get("recommendation") or "")' in renderer
         assert 'Endpoint attempts: {attempted}' in renderer
+
+def test_bulk_proxy_checker_keeps_invalid_rows_when_no_valid_endpoint_exists(monkeypatch):
+    import ipverity.app as app
+
+    parse_errors = [(1, "Invalid proxy entry"), (2, "Missing port")]
+    monkeypatch.setattr(
+        app, "parse_proxy_batch_detailed",
+        lambda text: ([], parse_errors, 0),
+    )
+    monkeypatch.setattr(
+        app, "check_proxy_batch",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("No valid endpoints should be sent to the checker")
+        ),
+    )
+
+    worker = app.ProxyBatchWorker("invalid\nmissing-port", 2)
+    completed = []
+    worker.finished.connect(lambda results, errors: completed.append((results, errors)))
+    worker.run()
+
+    assert len(completed) == 1
+    results, errors = completed[0]
+    assert errors == parse_errors
+    assert len(results) == 2
+    assert all(item["status"] == "failed" for item in results)
+    assert [item["proxy"] for item in results] == [
+        "Invalid input (line 1)", "Invalid input (line 2)",
+    ]
