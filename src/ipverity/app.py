@@ -2414,7 +2414,7 @@ class MainWindow(QMainWindow):
         self.proxy_detector_status.setText(
             f"Detection complete for {result.get('ip')}. "
             f"Risk estimate: {risk if isinstance(risk, int) else 'Unknown'}/100. "
-            "Results reflect available public-source evidence, not an official IPQualityScore Fraud Score."
+            "Results reflect available public-source evidence; this is an IPVerity estimate, not a commercial fraud score."
         )
 
     def _build_history_tab(self) -> QWidget:
