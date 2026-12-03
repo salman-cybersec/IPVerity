@@ -345,7 +345,7 @@ def test_ip_lookup_renders_visual_risk_scorecard_with_severity_and_evidence():
     renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
     assert 'QGroupBox("IPVERITY RISK SCORECARD")' in renderer
     assert 'QProgressBar()' in renderer
-    assert '"excellent": "No weighted risk indicators detected"' in renderer
+    assert '"no indicators": "No weighted risk indicators detected — not a fraud-score verdict"' in renderer
     assert '"good": "Low observed risk indicators"' in renderer
     assert '"normal": "Review the available evidence"' in renderer
     assert '"critical": "Elevated risk indicators detected"' in renderer
@@ -821,7 +821,7 @@ def test_bulk_proxy_checker_defaults_to_connectivity_only_for_speed():
         "controls.addWidget(self.proxy_enrich_exit_ips)", 1
     )[0]
     assert "self.proxy_enrich_exit_ips.setChecked(True)" in controls
-    assert "leave off for the fastest connectivity-only run" in controls
+    assert "Provider limits apply; unavailable fields remain Unknown." in controls
 
 
 def test_proxy_result_filters_compare_original_input_format():
