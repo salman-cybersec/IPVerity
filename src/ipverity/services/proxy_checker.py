@@ -280,6 +280,23 @@ async def check_proxy(
     result["check_endpoint"] = None
     result["endpoint_attempts"] = attempts
     result["endpoint_attempt_count"] = len(attempts)
+    # A timeout is not proof that the proxy is dead. Keep it in a separate
+    # unverified/slow state so the UI does not count a slow gateway as a hard
+    # failure or falsely claim that it is working.
+    retryable_errors = {
+        "timeout", "connection_error", "proxy_connection_error",
+        "proxy_dns_error", "http_429", "http_500", "http_502",
+        "http_503", "http_504",
+    }
+    observed_errors = {str(item.get("error_code") or "") for item in attempts}
+    if (
+        "timeout" in observed_errors
+        and observed_errors
+        and observed_errors.issubset(retryable_errors)
+        and result.get("error_code") != "authentication_required"
+    ):
+        result["status"] = "slow"
+        result["slow_reason"] = "No egress endpoint responded before timeout; proxy remains unverified."
     return result
 
 
@@ -462,6 +479,10 @@ def proxy_risk_matches_filter(risk_score: Any, maximum: int) -> bool:
 
 def calculate_proxy_quality(result: dict[str, Any]) -> dict[str, Any]:
     """Attach a transparent 0–100 quality score based on observed check outcomes."""
+    if result.get("status") == "slow":
+        result["quality_score"] = 0
+        result["quality_label"] = "Slow / unverified"
+        return result
     if result.get("status") != "working":
         score = 0
     else:
@@ -509,10 +530,11 @@ def rank_proxy_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
         calculate_proxy_quality(item)
 
     def sort_key(item: dict[str, Any]) -> tuple[int, int, float]:
-        working = item.get("status") == "working"
+        status = str(item.get("status") or "").casefold()
         latency = item.get("latency_ms")
         safe_latency = float(latency) if isinstance(latency, (int, float)) and not isinstance(latency, bool) and math.isfinite(latency) and latency >= 0 else float("inf")
-        return (0 if working else 1, -int(item.get("quality_score", 0)), safe_latency)
+        status_order = 0 if status == "working" else 1 if status == "slow" else 2
+        return (status_order, -int(item.get("quality_score", 0)), safe_latency)
 
     ranked.sort(key=sort_key)
     for index, item in enumerate(ranked, start=1):
@@ -549,7 +571,8 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
     """Return a deterministic, export/UI-friendly summary for batch outcomes."""
     completed = [item for item in results if isinstance(item, dict)]
     working = [item for item in completed if item.get("status") == "working"]
-    failed = [item for item in completed if item.get("status") != "working"]
+    slow = [item for item in completed if item.get("status") == "slow"]
+    failed = [item for item in completed if item.get("status") == "failed"]
     latencies = [item.get("latency_ms") for item in working
                  if isinstance(item.get("latency_ms"), (int, float)) and not isinstance(item.get("latency_ms"), bool) and math.isfinite(item.get("latency_ms")) and item.get("latency_ms") >= 0]
     protocol_counts: dict[str, int] = {}
@@ -569,13 +592,13 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
     for item in completed:
         protocol = str(item.get("protocol") or "unknown")
         protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
-        if item.get("status") != "working":
+        if item.get("status") == "failed":
             category = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
             failure_counts[category] = failure_counts.get(category, 0) + 1
     return {
         "total": len(results), "completed": len(completed),
         "pending": len(results) - len(completed), "working": len(working),
-        "failed": len(failed),
+        "slow": len(slow), "failed": len(failed),
         "retried_proxies": retried_proxies,
         "total_retries": total_retries,
         "recovered_by_retry": recovered_by_retry,
