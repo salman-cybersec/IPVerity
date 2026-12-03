@@ -164,3 +164,34 @@ def test_proxy_enrichment_attaches_public_feed_hits_and_risk_evidence(monkeypatc
         item["factor"] == "Public threat-feed matches"
         for item in enriched[0]["risk_contributions"]
     )
+
+
+def test_bulk_enrichment_preserves_provider_coverage_and_failure_diagnostics(monkeypatch):
+    def fake_lookup(address, *, timeout):
+        return {
+            "ip": address,
+            "country": "United States",
+            "source": "ipwho.is",
+            "provider_count": 1,
+            "provider_status": "ipwho.is: Available | ipapi.co: Unavailable | RDAP: Available",
+            "provider_errors": "ipapi.co: HTTP 503",
+            "provider_field_coverage_summary": "ipwho.is: 4/10 fields (40%)",
+            "source_differences": "Not comparable — fewer than two IP intelligence providers returned data.",
+            "checked_at": "2026-12-03T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fake_lookup)
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_public_reputation_batch",
+        lambda addresses, timeout, cancel_event=None: {},
+    )
+    result = enrich_proxy_results([
+        {"status": "working", "exit_ip": "8.8.8.8"}
+    ])[0]
+
+    assert result["status"] == "working"
+    assert result["intelligence_provider_count"] == 1
+    assert "ipapi.co: Unavailable" in result["intelligence_provider_status"]
+    assert "HTTP 503" in result["intelligence_provider_errors"]
+    assert "4/10 fields" in result["intelligence_field_coverage"]
+    assert "Not comparable" in result["intelligence_comparison"]
