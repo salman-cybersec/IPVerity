@@ -366,9 +366,12 @@ async def check_proxy_batch(
                 if error_code.startswith("http_"):
                     try:
                         status_code = int(error_code[5:])
-                        transient_http_status = status_code in {500, 502, 503, 504}
+                        transient_http_status = status_code in {429, 500, 502, 503, 504}
                     except ValueError:
                         transient_http_status = False
+                # A rate-limited egress endpoint may recover on a later attempt.
+HTTP 429 rate limits are transient; retry with the same bounded backoff
+                    # used for temporary gateway failures instead of dropping a proxy result.
                 retryable = error_code in {
                     "timeout", "connection_error", "proxy_connection_error",
                     # Gateway DNS failures can be transient resolver hiccups.
