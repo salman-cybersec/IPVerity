@@ -134,7 +134,11 @@ def _build_reputation_result(
         "public_feed_matches_count": len(results),
         "abuse_confidence_score": None,
         "last_reported_at": max(
-            (hit["first_seen"] for hit in results if hit.get("first_seen")),
+            (
+                hit.get("last_seen") or hit.get("first_seen")
+                for hit in results
+                if hit.get("last_seen") or hit.get("first_seen")
+            ),
             default=None,
         ),
         "categories": ["malicious infrastructure"] if results else [],
