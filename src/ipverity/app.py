@@ -3836,11 +3836,7 @@ class MainWindow(QMainWindow):
             return False
         if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
             return False
-        if format_filter == "URI" and "://" not in proxy_value:
-            return False
-        if format_filter == "user:pass@host:port" and "@" not in proxy_value:
-            return False
-        if format_filter == "host:port:user:pass" and "@" in proxy_value:
+        if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
             return False
         risk = result.get("risk_score")
         if not proxy_risk_matches_filter(risk, self.proxy_risk_filter.value()):
@@ -4372,11 +4368,7 @@ class MainWindow(QMainWindow):
             if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
                 continue
             proxy_value = str(result.get("proxy") or "")
-            if format_filter == "URI" and "://" not in proxy_value:
-                continue
-            if format_filter == "user:pass@host:port" and "@" not in proxy_value:
-                continue
-            if format_filter == "host:port:user:pass" and "@" in proxy_value:
+            if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
                 continue
             risk = result.get("risk_score")
             if not proxy_risk_matches_filter(risk, max_risk):

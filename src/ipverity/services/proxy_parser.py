@@ -21,6 +21,7 @@ class ProxyEndpoint:
     port: int
     username: str | None = field(default=None, repr=False)
     password: str | None = field(default=None, repr=False)
+    input_format: str = "Unknown"
 
     @property
     def masked(self) -> str:
@@ -89,16 +90,19 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
                 raise ValueError("Proxy username and password must not be empty.")
             if any(ord(char) < 32 or ord(char) == 127 for char in username + password):
                 raise ValueError("Proxy credentials must not contain control characters.")
-        return ProxyEndpoint(scheme, host, port, username, password)
+        return ProxyEndpoint(scheme, host, port, username, password, "URI")
 
     credentials: tuple[str, str] | None = None
+    input_format = "host:port"
     endpoint = raw
     if "@" in raw:
+        input_format = "user:pass@host:port"
         auth, endpoint = raw.rsplit("@", 1)
         if ":" not in auth:
             raise ValueError("Credential format must be USER:PASS@HOST:PORT.")
         credentials = tuple(auth.split(":", 1))
     elif not raw.startswith("[") and raw.count(":") == 3:
+        input_format = "host:port:user:pass"
         pieces = raw.split(":")
         if pieces[1].isdigit():
             endpoint = f"{pieces[0]}:{pieces[1]}"
@@ -121,7 +125,7 @@ def parse_proxy(value: str, *, default_scheme: str = "http") -> ProxyEndpoint:
             raise ValueError("Proxy username and password must not be empty.")
         if any(ord(char) < 32 or ord(char) == 127 for char in username + password):
             raise ValueError("Proxy credentials must not contain control characters.")
-    return ProxyEndpoint(default_scheme, host, port, username, password)
+    return ProxyEndpoint(default_scheme, host, port, username, password, input_format)
 
 
 def parse_proxy_batch_detailed(

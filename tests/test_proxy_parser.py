@@ -259,3 +259,18 @@ def test_proxy_ip_version_filter_rejects_unsupported_selection():
 
     with pytest.raises(ValueError, match="IP version filter"):
         proxy_ip_version_matches_filter("IPv4", "IPv8")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("192.0.2.10:8080", "host:port"),
+        ("192.0.2.10:8080:user:pass", "host:port:user:pass"),
+        ("user:pass@192.0.2.10:8080", "user:pass@host:port"),
+        ("http://user:pass@192.0.2.10:8080", "URI"),
+        ("socks5://gateway.example.net:1080", "URI"),
+        ("[2001:db8::1]:1080", "host:port"),
+    ],
+)
+def test_proxy_parser_preserves_original_input_format(raw, expected):
+    assert parse_proxy(raw).input_format == expected

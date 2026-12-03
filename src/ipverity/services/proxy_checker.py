@@ -120,6 +120,7 @@ def _is_ipv4_host(host: str) -> bool:
 def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
     return {
         "proxy": endpoint.masked,
+        "input_format": endpoint.input_format,
         "protocol": endpoint.scheme,
         "proxy_ip_version": (
             "IPv6" if ":" in endpoint.host else

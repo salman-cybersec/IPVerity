@@ -822,3 +822,15 @@ def test_bulk_proxy_checker_defaults_to_connectivity_only_for_speed():
     )[0]
     assert "self.proxy_enrich_exit_ips.setChecked(False)" in controls
     assert "leave off for the fastest connectivity-only run" in controls
+
+
+def test_proxy_result_filters_compare_original_input_format():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    live = source.split("def _proxy_result_matches_current_filters", 1)[1].split(
+        "def _append_proxy_table_rows", 1
+    )[0]
+    full = source.split("def apply_proxy_filters", 1)[1].split(
+        "def reset_proxy_filters", 1
+    )[0]
+    assert 'result.get("input_format", "Unknown") != format_filter' in live
+    assert 'result.get("input_format", "Unknown") != format_filter' in full
