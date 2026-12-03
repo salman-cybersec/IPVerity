@@ -112,3 +112,8 @@ IPVerity — *IP Intelligence & Quality Analysis*
 ### Duplicate proxy entries
 
 Bulk Proxy Checker now checks every valid imported line independently, including duplicate proxy endpoints. Each result retains its original input line number, so repeated endpoints and credential variants remain traceable and AdsPower exports map back to the correct original lines. The duplicate count is reported as included entries rather than silently skipped rows.
+
+
+### Bulk scan cancellation
+
+Stopping a bulk scan now propagates cancellation through both proxy-exit metadata lookups and public threat-feed enrichment. Pending provider tasks are cancelled where possible, while already-running HTTP requests are allowed to unwind under their configured timeouts without delaying the desktop worker. Feed errors are attributed to the individual feed, and feed outages never change a successful proxy connectivity result.
