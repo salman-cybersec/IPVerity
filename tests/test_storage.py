@@ -297,3 +297,40 @@ def test_lookup_history_pages_are_newest_first_and_bounded(tmp_path):
     assert {row["ip"] for row in first}.isdisjoint(row["ip"] for row in second)
     assert [row["ip"] for row in last] == ["192.0.2.1"]
     assert recent_lookups(limit=3, path=db, offset=-5) == first
+
+
+def test_lookup_history_search_and_date_filters_apply_before_pagination(tmp_path):
+    from ipverity.storage import search_lookup_history
+
+    db = tmp_path / "lookup-filter-pages.sqlite3"
+    records = [
+        {"ip": "192.0.2.1", "checked_at": "2026-12-01T08:00:00+00:00", "source": "alpha", "isp": "North Network"},
+        {"ip": "192.0.2.2", "checked_at": "2026-12-02T08:00:00+00:00", "source": "beta", "isp": "North Network"},
+        {"ip": "192.0.2.3", "checked_at": "2026-12-03T08:00:00+00:00", "source": "alpha", "isp": "South Network"},
+        {"ip": "192.0.2.4", "checked_at": "2026-12-04T08:00:00+00:00", "source": "alpha", "isp": "North Network"},
+    ]
+    for record in records:
+        save_lookup(record, db)
+
+    first, total = search_lookup_history(query="NORTH NETWORK", start_date="2026-12-01", end_date="2026-12-04", limit=2, path=db)
+    second, second_total = search_lookup_history(query="north network", start_date="2026-12-01", end_date="2026-12-04", limit=2, offset=2, path=db)
+    assert total == second_total == 3
+    assert [row["ip"] for row in first] == ["192.0.2.4", "192.0.2.2"]
+    assert [row["ip"] for row in second] == ["192.0.2.1"]
+
+    dated, dated_total = search_lookup_history(start_date="2026-12-02", end_date="2026-12-03", limit=10, path=db)
+    assert dated_total == 2
+    assert {row["ip"] for row in dated} == {"192.0.2.2", "192.0.2.3"}
+
+
+def test_lookup_history_search_uses_literal_query_and_rejects_invalid_date_range(tmp_path):
+    from ipverity.storage import search_lookup_history
+
+    db = tmp_path / "lookup-filter-safety.sqlite3"
+    save_lookup({"ip": "192.0.2.10", "checked_at": "2026-12-01T00:00:00+00:00", "source": "alpha_100%"}, db)
+    matched, total = search_lookup_history(query="100%", path=db)
+    assert total == 1
+    assert matched[0]["ip"] == "192.0.2.10"
+    invalid, invalid_total = search_lookup_history(start_date="2026-12-02", end_date="2026-12-01", path=db)
+    assert invalid == []
+    assert invalid_total == 0

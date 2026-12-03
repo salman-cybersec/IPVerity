@@ -98,6 +98,48 @@ def recent_lookups(
     return results
 
 
+def search_lookup_history(
+    query: str = "", start_date: str | None = None, end_date: str | None = None,
+    limit: int = 25, offset: int = 0, path: Path | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Return a filtered lookup-history page and total match count from SQLite."""
+    bounded_limit = max(0, min(int(limit), 1000))
+    bounded_offset = max(0, min(int(offset), 1_000_000))
+    normalized_query = str(query or "").strip().casefold()
+    if start_date is not None and end_date is not None and start_date > end_date:
+        return [], 0
+    clauses = ["json_valid(result_json) = 1", "substr(result_json, 1, 1) = '{'"]
+    parameters: list[Any] = []
+    if normalized_query:
+        clauses.append("instr(lower(result_json), ?) > 0")
+        parameters.append(normalized_query)
+    if start_date is not None:
+        clauses.append("substr(checked_at, 1, 10) >= ?")
+        parameters.append(start_date)
+    if end_date is not None:
+        clauses.append("substr(checked_at, 1, 10) <= ?")
+        parameters.append(end_date)
+    where = " AND ".join(clauses)
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        total = connection.execute(
+            f"SELECT COUNT(*) FROM ip_lookups WHERE {where}", parameters,
+        ).fetchone()[0]
+        rows = connection.execute(
+            f"SELECT result_json FROM ip_lookups WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*parameters, bounded_limit, bounded_offset),
+        ).fetchall() if bounded_limit else []
+    results: list[dict[str, Any]] = []
+    for (raw_json,) in rows:
+        try:
+            item = json.loads(raw_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(item, dict):
+            results.append(item)
+    return results, int(total)
+
+
 def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -> int:
     """Persist sanitized proxy results; only masked proxy identifiers are stored."""
     target = initialize_database(path)

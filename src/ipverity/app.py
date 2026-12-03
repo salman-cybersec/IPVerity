@@ -40,7 +40,7 @@ from ipverity.services.credentials import (
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.storage import (
     clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
-    recent_lookups, recent_proxy_checks, save_investigation_case, save_lookup, save_proxy_checks,
+    recent_lookups, recent_proxy_checks, search_lookup_history, save_investigation_case, save_lookup, save_proxy_checks,
 )
 
 
@@ -2251,7 +2251,7 @@ class MainWindow(QMainWindow):
         history_controls = QHBoxLayout()
         self.lookup_history_search = QLineEdit()
         self.lookup_history_search.setPlaceholderText("Search IP, ISP, organization, source, or reputation…")
-        self.lookup_history_search.textChanged.connect(self.refresh_history)
+        self.lookup_history_search.textChanged.connect(self._reset_lookup_history_page)
         history_controls.addWidget(self.lookup_history_search, 1)
         self.lookup_history_date_filter = QCheckBox("Date range")
         self.lookup_history_date_filter.toggled.connect(self._toggle_history_date_filter)
@@ -2260,13 +2260,13 @@ class MainWindow(QMainWindow):
         self.lookup_history_start_date.setCalendarPopup(True)
         self.lookup_history_start_date.setDisplayFormat("yyyy-MM-dd")
         self.lookup_history_start_date.setEnabled(False)
-        self.lookup_history_start_date.dateChanged.connect(self.refresh_history)
+        self.lookup_history_start_date.dateChanged.connect(self._reset_lookup_history_page)
         history_controls.addWidget(self.lookup_history_start_date)
         self.lookup_history_end_date = QDateEdit(QDate.currentDate())
         self.lookup_history_end_date.setCalendarPopup(True)
         self.lookup_history_end_date.setDisplayFormat("yyyy-MM-dd")
         self.lookup_history_end_date.setEnabled(False)
-        self.lookup_history_end_date.dateChanged.connect(self.refresh_history)
+        self.lookup_history_end_date.dateChanged.connect(self._reset_lookup_history_page)
         history_controls.addWidget(self.lookup_history_end_date)
         export_history = QPushButton("Export history CSV")
         export_history.clicked.connect(self.export_lookup_history_csv)
@@ -3450,6 +3450,10 @@ class MainWindow(QMainWindow):
         self.lookup_button.setEnabled(True)
 
 
+    def _reset_lookup_history_page(self, *_args: Any) -> None:
+        self.lookup_history_page = 0
+        self.refresh_history()
+
     def _toggle_history_date_filter(self, enabled: bool) -> None:
         self.lookup_history_page = 0
         self.lookup_history_start_date.setEnabled(enabled)
@@ -3458,9 +3462,6 @@ class MainWindow(QMainWindow):
 
     def _filtered_lookup_history(self) -> tuple[list[dict[str, Any]], bool]:
         page_size = self.lookup_history_page_size
-        rows = recent_lookups(page_size + 1, offset=self.lookup_history_page * page_size)
-        self._lookup_history_has_next = len(rows) > page_size
-        rows = rows[:page_size]
         query = self.lookup_history_search.text() if hasattr(self, "lookup_history_search") else ""
         start_date = end_date = None
         invalid_date_range = False
@@ -3468,7 +3469,17 @@ class MainWindow(QMainWindow):
             start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
             end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
             invalid_date_range = start_date > end_date
-        return filter_lookup_history(rows, query, start_date, end_date), invalid_date_range
+        if invalid_date_range:
+            self._lookup_history_has_next = False
+            self._lookup_history_total = 0
+            return [], True
+        rows, total = search_lookup_history(
+            query=query, start_date=start_date, end_date=end_date,
+            limit=page_size + 1, offset=self.lookup_history_page * page_size,
+        )
+        self._lookup_history_has_next = len(rows) > page_size
+        self._lookup_history_total = total
+        return rows[:page_size], False
 
     def refresh_history(self) -> None:
         try:
@@ -3482,7 +3493,7 @@ class MainWindow(QMainWindow):
                 self.history_label.setText("Invalid date range: start date must be on or before end date.")
             else:
                 self.history_label.setText(
-                    f"Showing {len(rows)} matching lookup records."
+                    f"Showing {len(rows)} of {self._lookup_history_total} matching lookup records."
                     if rows else "No matching lookup records."
                 )
             for row_index, result in enumerate(rows):
@@ -3510,7 +3521,7 @@ class MainWindow(QMainWindow):
                         QTableWidgetItem(str(value) if value not in (None, "") else "—"),
                     )
             self.lookup_history_table.setSortingEnabled(True)
-            trends = summarize_ip_risk_trends(rows)
+            trends = summarize_ip_risk_trends(recent_lookups(500))
             self.lookup_risk_trend_table.setSortingEnabled(False)
             self.lookup_risk_trend_table.setRowCount(len(trends))
             self.lookup_risk_trend_label.setText(
