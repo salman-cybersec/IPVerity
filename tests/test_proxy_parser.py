@@ -230,3 +230,32 @@ def test_every_user_requested_proxy_format_is_accepted():
     ]
     assert all("username" not in endpoint.masked and "password" not in endpoint.masked
                for endpoint in endpoints if endpoint.username)
+
+
+@pytest.mark.parametrize(
+    ("proxy_version", "selected", "expected"),
+    [
+        ("IPv4", "IPv4", True),
+        ("IPv4", "IPv6", False),
+        ("IPv6", "IPv6", True),
+        ("IPv6", "IPv4", False),
+        ("Hostname", "IPv4", True),
+        ("Hostname", "IPv6", True),
+        ("Unknown", "IPv4", True),
+        ("Unknown", "IPv6", True),
+        ("IPv4", "Any IP version", True),
+    ],
+)
+def test_proxy_ip_version_filter_keeps_unresolved_dns_gateways_eligible(
+    proxy_version, selected, expected,
+):
+    from ipverity.services.proxy_parser import proxy_ip_version_matches_filter
+
+    assert proxy_ip_version_matches_filter(proxy_version, selected) is expected
+
+
+def test_proxy_ip_version_filter_rejects_unsupported_selection():
+    from ipverity.services.proxy_parser import proxy_ip_version_matches_filter
+
+    with pytest.raises(ValueError, match="IP version filter"):
+        proxy_ip_version_matches_filter("IPv4", "IPv8")

@@ -194,6 +194,22 @@ def proxy_ip_version_from_display(value: str) -> str:
     return f"IPv{address.version}"
 
 
+def proxy_ip_version_matches_filter(proxy_ip_version: str, selected: str) -> bool:
+    """Match known proxy IP families; hostnames remain eligible for either filter.
+
+    A DNS gateway may resolve to IPv4, IPv6, or both. Until it is resolved by a
+    connection, treating its configured hostname as a known family would be
+    misleading, so hostname/unknown entries remain visible under either family.
+    """
+    normalized = str(selected).strip().casefold()
+    if normalized in ("", "any", "any ip version"):
+        return True
+    if normalized not in ("ipv4", "ipv6"):
+        raise ValueError("IP version filter must be Any, IPv4, or IPv6.")
+    family = str(proxy_ip_version).strip().casefold()
+    return family in (normalized, "hostname", "unknown", "")
+
+
 def filter_proxy_endpoints(
     endpoints: list[ProxyEndpoint],
     *,

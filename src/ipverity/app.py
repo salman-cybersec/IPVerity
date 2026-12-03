@@ -31,7 +31,7 @@ from ipverity.services.reporting import (
 )
 from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results, summarize_proxy_failures, proxy_failure_reason_counts, normalize_proxy_failure_reason
 from ipverity.services.proxy_intelligence import enrich_proxy_results
-from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed, proxy_ip_version_from_display
+from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
@@ -3832,9 +3832,7 @@ class MainWindow(QMainWindow):
             return False
         proxy_value = str(result.get("proxy") or "")
         proxy_ip_version = result.get("proxy_ip_version") or proxy_ip_version_from_display(proxy_value)
-        if ip_version_filter == "IPv4" and proxy_ip_version not in ("IPv4", "Unknown"):
-            return False
-        if ip_version_filter == "IPv6" and proxy_ip_version not in ("IPv6", "Unknown"):
+        if not proxy_ip_version_matches_filter(proxy_ip_version, ip_version_filter):
             return False
         if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
             return False
@@ -4373,9 +4371,7 @@ class MainWindow(QMainWindow):
             if protocol_filter not in ("any protocol", "all protocols") and str(result.get("protocol", "")).casefold() != protocol_filter:
                 continue
             proxy_ip_version = result.get("proxy_ip_version") or proxy_ip_version_from_display(str(result.get("proxy") or ""))
-            if ip_version_filter == "IPv4" and proxy_ip_version not in ("IPv4", "Unknown"):
-                continue
-            if ip_version_filter == "IPv6" and proxy_ip_version not in ("IPv6", "Unknown"):
+            if not proxy_ip_version_matches_filter(proxy_ip_version, ip_version_filter):
                 continue
             if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
                 continue
