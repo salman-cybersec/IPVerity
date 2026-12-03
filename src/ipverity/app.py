@@ -40,7 +40,8 @@ from ipverity.services.credentials import (
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.storage import (
     clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
-    recent_lookups, recent_proxy_checks, search_lookup_history, save_investigation_case, save_lookup, save_proxy_checks,
+    all_lookup_history, recent_lookups, recent_proxy_checks, search_lookup_history,
+    save_investigation_case, save_lookup, save_proxy_checks,
 )
 
 
@@ -3588,10 +3589,15 @@ class MainWindow(QMainWindow):
 
     def export_lookup_history_csv(self) -> None:
         try:
-            rows, invalid_date_range = self._filtered_lookup_history()
-            if invalid_date_range:
-                QMessageBox.warning(self, "Invalid date range", "Choose a start date on or before the end date.")
-                return
+            query = self.lookup_history_search.text().strip()
+            start_date = end_date = None
+            if self.lookup_history_date_filter.isChecked():
+                start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
+                end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
+                if start_date > end_date:
+                    QMessageBox.warning(self, "Invalid date range", "Choose a start date on or before the end date.")
+                    return
+            rows = all_lookup_history(query=query, start_date=start_date, end_date=end_date)
             if not rows:
                 QMessageBox.information(self, "No lookup history", "There are no matching IP lookups to export.")
                 return
@@ -3603,7 +3609,7 @@ class MainWindow(QMainWindow):
             if not path.casefold().endswith(".csv"):
                 path += ".csv"
             count = export_ip_lookup_history_csv(rows, path)
-            self.history_label.setText(f"Exported {count} credential-safe lookup records.")
+            self.history_label.setText(f"Exported all {count} matching credential-safe lookup records.")
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "History export failed", str(exc))
 

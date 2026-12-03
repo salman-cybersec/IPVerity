@@ -140,6 +140,28 @@ def search_lookup_history(
     return results, int(total)
 
 
+def all_lookup_history(
+    query: str = "", start_date: str | None = None, end_date: str | None = None,
+    path: Path | None = None, batch_size: int = 1000,
+) -> list[dict[str, Any]]:
+    """Load every matching lookup record in bounded database pages for export."""
+    bounded_batch = max(1, min(int(batch_size), 1000))
+    results: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        page, total = search_lookup_history(
+            query=query, start_date=start_date, end_date=end_date,
+            limit=bounded_batch, offset=offset, path=path,
+        )
+        if not page:
+            break
+        results.extend(page)
+        offset += len(page)
+        if offset >= total:
+            break
+    return results
+
+
 def save_proxy_checks(results: list[dict[str, Any]], path: Path | None = None) -> int:
     """Persist sanitized proxy results; only masked proxy identifiers are stored."""
     target = initialize_database(path)

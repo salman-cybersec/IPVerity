@@ -334,3 +334,38 @@ def test_lookup_history_search_uses_literal_query_and_rejects_invalid_date_range
     invalid, invalid_total = search_lookup_history(start_date="2026-12-02", end_date="2026-12-01", path=db)
     assert invalid == []
     assert invalid_total == 0
+
+
+def test_all_lookup_history_exports_every_matching_page_in_newest_first_order(tmp_path):
+    from ipverity.storage import all_lookup_history
+
+    db = tmp_path / "all-lookup-history.sqlite3"
+    for index in range(1007):
+        save_lookup({
+            "ip": f"192.0.2.{index % 250 + 1}",
+            "checked_at": f"2026-12-01T00:{index % 60:02d}:00+00:00",
+            "source": "bulk-export" if index % 3 else "other",
+        }, db)
+
+    matching = all_lookup_history(query="bulk-export", path=db, batch_size=137)
+    assert len(matching) == 671
+    assert all("bulk-export" in row["source"] for row in matching)
+    assert matching[0]["checked_at"] >= matching[-1]["checked_at"]
+
+
+def test_all_lookup_history_respects_date_filters_across_pages(tmp_path):
+    from ipverity.storage import all_lookup_history
+
+    db = tmp_path / "all-lookup-date-export.sqlite3"
+    for day in range(1, 8):
+        save_lookup({
+            "ip": f"198.51.100.{day}",
+            "checked_at": f"2026-12-{day:02d}T12:00:00+00:00",
+            "source": "test",
+        }, db)
+    matching = all_lookup_history(
+        start_date="2026-12-03", end_date="2026-12-05", path=db, batch_size=2,
+    )
+    assert [row["ip"] for row in matching] == [
+        "198.51.100.5", "198.51.100.4", "198.51.100.3",
+    ]
