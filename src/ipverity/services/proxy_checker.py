@@ -122,6 +122,7 @@ def _result_base(endpoint: ProxyEndpoint) -> dict[str, Any]:
     return {
         "proxy": endpoint.masked,
         "input_format": endpoint.input_format,
+        "source_line_number": endpoint.source_line_number,
         "protocol": endpoint.scheme,
         "proxy_ip_version": (
             "IPv6" if ":" in endpoint.host else
