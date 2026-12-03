@@ -958,3 +958,17 @@ def test_bulk_proxy_summary_reports_imported_valid_invalid_and_duplicate_counts(
     assert "Checked unique valid proxies: {valid_unique_count}" in finish
     assert "if not resume:" in start
     assert "self._proxy_duplicate_count = 0" in start
+
+def test_proxy_detector_workspace_uses_public_lookup_without_required_api_key():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")' in source
+    detector = source.split("def _build_proxy_detector_tab", 1)[1].split(
+        "def _build_history_tab", 1
+    )[0]
+    assert "def start_proxy_detector" in detector
+    assert "LookupWorker(address, self.preferences[\"lookup_timeout\"], api_key)" in detector
+    assert '("Proxy", display_flag(result.get("is_proxy"))' in detector
+    assert '("VPN", display_flag(result.get("is_vpn"))' in detector
+    assert '("Tor exit", display_flag(result.get("is_tor"))' in detector
+    assert "No paid API key is required" in detector
+    assert "official IPQualityScore Fraud Score" in detector
