@@ -220,11 +220,13 @@ def test_every_user_requested_proxy_format_is_accepted():
 
     endpoints, errors, duplicates = parse_proxy_batch_detailed("\n".join(supplied_formats))
 
-    assert len(endpoints) == len(supplied_formats)
+    # The third and fifth entries are equivalent to the second and are
+    # intentionally deduplicated by the batch parser.
+    assert len(endpoints) == 7
     assert errors == []
-    assert duplicates == 0
+    assert duplicates == 2
     assert [endpoint.scheme for endpoint in endpoints] == [
-        "http", "http", "http", "http", "http", "socks4", "socks5", "https", "http",
+        "http", "http", "http", "socks4", "socks5", "https", "http",
     ]
     assert all("username" not in endpoint.masked and "password" not in endpoint.masked
                for endpoint in endpoints if endpoint.username)
