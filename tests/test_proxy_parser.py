@@ -295,9 +295,9 @@ def test_batch_parser_preserves_original_line_numbers_for_distinct_credentials()
 
 def test_bulk_mode_preserves_duplicate_rows_and_original_line_numbers():
     raw = (
-        "alice:secret@gw.example.net:1155\\n"
-        "alice:secret@gw.example.net:1155\\n"
-        "bob:other@gw.example.net:1155\\n"
+        "alice:secret@gw.example.net:1155\n"
+        "alice:secret@gw.example.net:1155\n"
+        "bob:other@gw.example.net:1155\n"
     )
     endpoints, errors, duplicates = parse_proxy_batch_detailed(raw, preserve_duplicates=True)
 
