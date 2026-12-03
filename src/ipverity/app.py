@@ -590,10 +590,12 @@ class LookupWorker(QObject):
                         "abuse_confidence_score": None, "public_feed_hits": [],
                         "source": "Public threat feeds", "error_code": "lookup_failed",
                     }
+                optional_abuse_failed = False
                 try:
                     optional_abuse = abuse_future.result()
                 except Exception:
                     optional_abuse = {}
+                    optional_abuse_failed = True
                 # Keep public-feed evidence as the default reputation record.
                 # An actual AbuseIPDB response augments it; no API key is needed.
                 reputation = dict(public_reputation)
@@ -611,6 +613,8 @@ class LookupWorker(QObject):
                     reputation["abuseipdb_status"] = "available"
                 else:
                     reputation["abuseipdb_status"] = "optional source not used"
+                    if reputation.get("status") != "available" and optional_abuse_failed:
+                        reputation["error_code"] = "lookup_failed"
                 result["reputation"] = reputation
             self.finished.emit(result)
         except (ValueError, IPLookupError) as exc:
