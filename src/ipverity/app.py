@@ -2507,9 +2507,9 @@ class MainWindow(QMainWindow):
         self.proxy_speed_preset.currentTextChanged.connect(self.apply_proxy_speed_preset)
         controls.addWidget(self.proxy_speed_preset)
         self.proxy_enrich_exit_ips = QCheckBox("Enrich exit IPs")
-        # Keep the speed-first default focused on connectivity. Exit-IP
-        # enrichment remains optional because it adds external lookups after
-        # the bulk connectivity checks have completed.
+        # Enable exit-IP enrichment by default so completed connectivity
+        # results also receive available country, ASN and reputation context.
+        # Operators can disable it when connectivity-only throughput matters.
         self.proxy_enrich_exit_ips.setChecked(True)
         self.proxy_enrich_exit_ips.setToolTip(
             "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 5,000 unique exit IPs per batch, subject to public-provider rate limits. "
