@@ -4545,14 +4545,25 @@ class MainWindow(QMainWindow):
                     result.get("exit_ip"), result.get("country"),
                     result.get("isp") or result.get("organization"),
                     result.get("latency_ms"), result.get("risk_score"),
-            f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
-            result.get("quality_rank", "—"), result.get("error_code"),
+                    f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
+                    result.get("quality_rank", "—"), result.get("error_code"),
+                    str(result.get("failure_category") or "—").replace("_", " ").title(),
                 ]
                 for column, value in enumerate(values):
-                    table.setItem(
-                        row_index, column,
-                        QTableWidgetItem(str(value) if value is not None else "—"),
-                    )
+                    cell = QTableWidgetItem(str(value) if value is not None else "—")
+                    if column == 10:
+                        attempts = result.get("endpoint_attempts") or []
+                        attempted = ", ".join(
+                            f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
+                            for entry in attempts
+                        )
+                        details = result.get("recommendation") or ""
+                        if attempted:
+                            details = f"{details}\nEndpoint attempts: {attempted}".strip()
+                        cell.setToolTip(details)
+                    elif column == 11:
+                        cell.setToolTip(result.get("recommendation") or "")
+                    table.setItem(row_index, column, cell)
             table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
         finally:
             table.setUpdatesEnabled(True)
