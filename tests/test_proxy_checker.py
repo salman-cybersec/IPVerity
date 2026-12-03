@@ -1093,3 +1093,47 @@ def test_proxy_risk_filter_rejects_invalid_threshold(maximum):
 
     with pytest.raises(ValueError, match="Maximum risk"):
         proxy_risk_matches_filter(10, maximum)
+
+
+def test_timeout_from_all_fallback_endpoints_is_slow_not_hard_failure(monkeypatch):
+    from ipverity.services import proxy_checker as service
+
+    async def timeout_endpoint(endpoint, *, test_url, timeout, connect_timeout):
+        return {
+            "status": "failed",
+            "error_code": "timeout",
+            "latency_ms": 1000,
+            "proxy": endpoint.masked,
+        }
+
+    monkeypatch.setattr(service, "_check_proxy_endpoint", timeout_endpoint)
+    result = asyncio.run(service.check_proxy(parse_proxy("192.0.2.10:8080")))
+
+    assert result["status"] == "slow"
+    assert result["error_code"] == "timeout"
+    assert "unverified" in result["slow_reason"].casefold()
+    assert result["endpoint_attempt_count"] == len(service.FALLBACK_TEST_URLS)
+
+
+def test_proxy_batch_summary_separates_slow_unverified_from_hard_failures():
+    from ipverity.services.proxy_checker import summarize_proxy_results
+
+    summary = summarize_proxy_results([
+        {"status": "working", "protocol": "http"},
+        {"status": "slow", "error_code": "timeout", "protocol": "socks5"},
+        {"status": "failed", "error_code": "authentication_required", "protocol": "http"},
+    ])
+
+    assert summary["working"] == 1
+    assert summary["slow"] == 1
+    assert summary["failed"] == 1
+    assert summary["failure_counts"] == {"authentication": 1}
+
+
+def test_slow_proxy_quality_is_not_labelled_failed():
+    from ipverity.services.proxy_checker import calculate_proxy_quality
+
+    result = calculate_proxy_quality({"status": "slow", "error_code": "timeout"})
+
+    assert result["quality_score"] == 0
+    assert result["quality_label"] == "Slow / unverified"
