@@ -20,6 +20,7 @@ The application includes:
 - Branded PDF and CSV exports for IP investigations, saved timelines, comparisons, and matching analyst case notes.
 - Authorized bulk proxy connectivity checking with bounded concurrency, cancellation, progress reporting, filtering, exact imported/checked counts, and separate authenticated-proxy handling.
 - A focused public-source Proxy Detector for proxy, VPN, Tor, hosting, residential-proxy and threat-feed indicators without requiring a paid API key.
+- Bulk proxy exit-IP enrichment now checks the Feodo Tracker, Blocklist.de and SANS DShield public feeds in one shared feed pass, displays match counts in the results table, and includes matched-feed evidence in the IPVerity risk estimate.
 - AdsPower-ready copy and TXT export of working proxies in their original input format, with source-line tracking so credential variants are not mixed up.
 
 The bulk proxy checker auto-detects mixed input formats in **Any format** mode:
