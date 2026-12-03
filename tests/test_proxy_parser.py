@@ -218,7 +218,7 @@ def test_every_user_requested_proxy_format_is_accepted():
         "[2001:4860:4860::1]:1080",
     ]
 
-    endpoints, errors, duplicates = parse_proxy_batch_detailed("\\n".join(supplied_formats))
+    endpoints, errors, duplicates = parse_proxy_batch_detailed("\n".join(supplied_formats))
 
     assert len(endpoints) == len(supplied_formats)
     assert errors == []

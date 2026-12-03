@@ -783,7 +783,7 @@ def test_bulk_proxy_checker_defaults_to_speed_first_preset():
 def test_proxy_batch_worker_any_format_keeps_mixed_supported_inputs(monkeypatch):
     import ipverity.app as app
 
-    raw = "\\n".join([
+    raw = "\n".join([
         "192.0.2.10:8080",
         "192.0.2.10:8080:username:password",
         "username:password@192.0.2.11:8080",
