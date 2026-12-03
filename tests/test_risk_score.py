@@ -299,3 +299,11 @@ def test_invalid_report_timestamp_uses_neutral_recency_fallback(value):
         now=datetime(2026, 12, 2, tzinfo=timezone.utc),
     ) == 0.65
 
+
+
+def test_missing_intelligence_is_unrated_not_low_or_safe():
+    result = calculate_risk({})
+    assert result["risk_score"] == 0
+    assert result["risk_level"] == "Unknown"
+    assert result["risk_assessment_status"] == "unrated"
+    assert "Insufficient reputation evidence" in result["risk_summary"]

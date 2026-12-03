@@ -2619,7 +2619,7 @@ class MainWindow(QMainWindow):
         self.proxy_table = QTableWidget(0, 11)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
-            "ISP / Organization", "Latency (ms)", "Risk", "Quality", "Rank", "Error",
+            "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality", "Rank", "Error",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

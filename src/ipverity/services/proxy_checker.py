@@ -446,13 +446,13 @@ def calculate_proxy_quality(result: dict[str, Any]) -> dict[str, Any]:
             pass
         score = max(0, min(100, score))
     if score >= 90:
-        label = "Excellent"
+        label = "Excellent connection"
     elif score >= 75:
-        label = "Good"
+        label = "Good connection"
     elif score >= 55:
-        label = "Fair"
+        label = "Fair connection"
     elif score > 0:
-        label = "Poor"
+        label = "Poor connection"
     else:
         label = "Failed"
     result["quality_score"] = score

@@ -206,7 +206,8 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low"
+    has_observed_evidence = any(observations.values()) or bool(organization_raw) or valid_reputation_count
+    level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
         summary = "The IP has reputation concerns associated with " + ", ".join(category_labels) + "."
@@ -220,8 +221,10 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         summary = "Some reputation or network risk indicators were detected. Use appropriate caution."
     elif score > 0:
         summary = "Limited risk indicators were detected; the available evidence does not establish malicious activity."
-    else:
+    elif has_observed_evidence:
         summary = "No significant risk indicators were found in the available checks. This is not a guarantee that the IP is safe."
+    else:
+        summary = "Insufficient reputation evidence is available to classify this IP. Unknown does not mean safe or clean."
     if (
         reputation.get("status") == "available"
         and isinstance(report_count, int)
@@ -235,6 +238,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     return {
         "risk_score": score,
         "risk_level": level,
+        "risk_assessment_status": "rated" if has_observed_evidence else "unrated",
         "risk_contributions": contributions,
         "risk_uncapped_points": sum(components.values()),
         "risk_reasons": reasons,

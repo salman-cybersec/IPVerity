@@ -858,7 +858,7 @@ def test_proxy_quality_score_rewards_fast_low_risk_first_attempt():
     })
 
     assert result["quality_score"] == 100
-    assert result["quality_label"] == "Excellent"
+    assert result["quality_label"] == "Excellent connection"
 
 
 def test_proxy_quality_score_penalizes_latency_retries_and_risk():
@@ -869,7 +869,7 @@ def test_proxy_quality_score_penalizes_latency_retries_and_risk():
     })
 
     assert result["quality_score"] == 31
-    assert result["quality_label"] == "Poor"
+    assert result["quality_label"] == "Poor connection"
 
 
 def test_failed_proxy_has_zero_quality_score():
@@ -896,7 +896,7 @@ def test_rank_proxy_results_orders_working_proxies_before_failures():
 
     assert [item["proxy"] for item in ranked] == ["fast:80", "slow:80", "failed:80"]
     assert [item["quality_rank"] for item in ranked] == [1, 2, 3]
-    assert ranked[0]["quality_label"] == "Excellent"
+    assert ranked[0]["quality_label"] == "Excellent connection"
     assert ranked[-1]["quality_label"] == "Failed"
     assert "quality_rank" not in source[0]
 
@@ -911,7 +911,7 @@ def test_rank_proxy_results_uses_risk_and_retry_penalties():
 
     assert ranked[0]["quality_score"] == 100
     assert ranked[1]["quality_score"] == 56
-    assert ranked[1]["quality_label"] == "Fair"
+    assert ranked[1]["quality_label"] == "Fair connection"
 
 
 def test_working_proxy_results_returns_only_copied_working_rows():
