@@ -291,3 +291,20 @@ def test_batch_parser_preserves_original_line_numbers_for_distinct_credentials()
     ]
     assert "first-secret" not in repr(endpoints)
     assert "second-secret" not in repr(endpoints)
+
+
+def test_bulk_mode_preserves_duplicate_rows_and_original_line_numbers():
+    raw = (
+        "alice:secret@gw.example.net:1155\\n"
+        "alice:secret@gw.example.net:1155\\n"
+        "bob:other@gw.example.net:1155\\n"
+    )
+    endpoints, errors, duplicates = parse_proxy_batch_detailed(raw, preserve_duplicates=True)
+
+    assert errors == []
+    assert duplicates == 1
+    assert len(endpoints) == 3
+    assert [item.source_line_number for item in endpoints] == [1, 2, 3]
+    assert endpoints[0].username == endpoints[1].username == "alice"
+    assert endpoints[2].username == "bob"
+    assert "secret" not in str(endpoints)
