@@ -42,6 +42,15 @@ jobs:
           if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
           if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
           Write-Host "Verified $($exe.FullName)"
+      - name: Smoke-test packaged application startup
+        shell: powershell
+        run: |
+          $process = Start-Process -FilePath "dist/IPVerity/IPVerity.exe" -WorkingDirectory "dist/IPVerity" -PassThru
+          Start-Sleep -Seconds 10
+          $process.Refresh()
+          if ($process.HasExited) { throw "IPVerity exited during startup smoke test with code $($process.ExitCode)." }
+          Stop-Process -Id $process.Id -Force
+          Write-Host "IPVerity remained running during the startup smoke test."
       - name: Create portable ZIP
         shell: powershell
         run: |
