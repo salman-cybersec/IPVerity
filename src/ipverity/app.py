@@ -2770,11 +2770,11 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 13)
+        self.proxy_table = QTableWidget(0, 14)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
-            "Rank", "Error code", "Failure reason", "Threat feed hits",
+            "Rank", "Error code", "Failure reason", "Threat feed hits", "IP data sources",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -2787,7 +2787,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170, 110)):
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170, 110, 145)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -4717,6 +4717,7 @@ class MainWindow(QMainWindow):
                     result.get("quality_rank", "—"), result.get("error_code"),
                     str(result.get("failure_category") or "—").replace("_", " ").title(),
                     result.get("public_feed_matches", "—"),
+                    result.get("intelligence_provider_count", "—"),
                 ]
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4740,6 +4741,13 @@ class MainWindow(QMainWindow):
                             for hit in hits if isinstance(hit, dict)
                         ]
                         cell.setToolTip("\n".join(sources) if sources else "No matching record in the checked public feeds.")
+                    elif column == 13:
+                        cell.setToolTip("\n".join(filter(None, [
+                            result.get("intelligence_provider_status") or "",
+                            "Field coverage: " + str(result.get("intelligence_field_coverage") or "Not available"),
+                            "Comparison: " + str(result.get("intelligence_comparison") or "Not available"),
+                            "Provider errors: " + str(result.get("intelligence_provider_errors") or "None"),
+                        ])))
                     table.setItem(row_index, column, cell)
             table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
         finally:
