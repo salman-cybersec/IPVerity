@@ -10,6 +10,7 @@ from typing import Any
 
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.risk_score import calculate_risk
+from ipverity.services.public_reputation import lookup_public_reputation_batch
 
 MAX_ENRICHED_EXIT_IPS = 5000
 INTELLIGENCE_CACHE_TTL_SECONDS = 900
@@ -122,10 +123,21 @@ def enrich_proxy_results(
             else:
                 pool.shutdown(wait=True)
 
+    reputation_by_ip: dict[str, dict[str, Any]] = {}
+    if unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        try:
+            reputation_by_ip = lookup_public_reputation_batch(unique_ips, timeout=8.0)
+        except Exception:
+            # Feed outages must never turn a working proxy into a failed check.
+            reputation_by_ip = {}
+
     for item in results:
         address = item.get("exit_ip")
         details = lookups.get(str(address)) if address else None
         if details:
+            reputation = reputation_by_ip.get(str(address))
+            if reputation is not None:
+                item["reputation"] = reputation
             item.update({
                 "country": details.get("country"),
                 "region": details.get("region"),
@@ -141,8 +153,16 @@ def enrich_proxy_results(
                 "is_residential_proxy": details.get("is_residential_proxy"),
                 "intelligence_source": details.get("source"),
                 "intelligence_checked_at": details.get("checked_at"),
+                "public_feed_matches": (
+                    reputation.get("public_feed_matches_count", 0)
+                    if reputation else None
+                ),
+                "public_feed_evidence": (
+                    reputation.get("evidence_count", 0)
+                    if reputation else None
+                ),
             })
-            item.update(calculate_risk(details))
+            item.update(calculate_risk(details, reputation))
         elif item.get("status") == "working":
             item["intelligence_note"] = (
                 "Exit IP enrichment unavailable; check provider availability or rate limits."
