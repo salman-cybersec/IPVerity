@@ -260,6 +260,24 @@ def test_batch_retries_transient_failure_and_records_retry_count(monkeypatch):
     assert result["retry_count"] == 1
 
 
+def test_batch_retries_http_429_rate_limit(monkeypatch):
+    endpoint = parse_proxy("192.0.2.10:8080")
+    calls = 0
+
+    async def rate_limited_then_ok(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"status": "failed", "error_code": "http_429", "latency_ms": 5}
+        return {"status": "working", "exit_ip": "8.8.8.8", "latency_ms": 10}
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", rate_limited_then_ok)
+    result = asyncio.run(check_proxy_batch([endpoint], retry_attempts=1))[0]
+    assert calls == 2
+    assert result["status"] == "working"
+    assert result["retry_count"] == 1
+
+
 def test_batch_does_not_retry_permanent_authentication_failure(monkeypatch):
     endpoint = parse_proxy("192.0.2.10:8080")
     calls = 0
