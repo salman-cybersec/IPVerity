@@ -809,8 +809,9 @@ def test_proxy_batch_worker_format_filter_does_not_drop_mixed_supported_inputs(m
     ])
     captured = {}
 
-    def fake_parse(text):
+    def fake_parse(text, **kwargs):
         captured["text"] = text
+        captured["kwargs"] = kwargs
         return [], [], 0
 
     async def fake_check(endpoints, **kwargs):
