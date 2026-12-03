@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 
+from ipverity.services.provider_http import provider_get
+
 API_BASE = "https://ipwho.is"
 
 
@@ -39,7 +41,7 @@ def lookup_ip(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     ):
         raise ValueError("timeout must be a finite positive number.")
     try:
-        response = httpx.get(
+        response = provider_get(
             f"{API_BASE}/{ip}",
             params={"fields": "success,message,ip,type,continent,country,capital,country_code,region,region_code,city,postal,latitude,longitude,timezone,connection,security,flag,calling_code"},
             timeout=timeout,
