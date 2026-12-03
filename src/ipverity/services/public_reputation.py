@@ -10,7 +10,7 @@ import ipaddress
 import io
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Any
 
@@ -156,6 +156,7 @@ def lookup_public_reputation_batch(
     values: list[str] | tuple[str, ...],
     *,
     timeout: float = 8.0,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Check many public IPs against each public feed with one feed refresh."""
     if (
@@ -171,7 +172,7 @@ def lookup_public_reputation_batch(
             continue
         if ip not in addresses:
             addresses.append(ip)
-    if not addresses:
+    if not addresses or (cancel_event is not None and cancel_event.is_set()):
         return {}
 
     checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -183,15 +184,35 @@ def lookup_public_reputation_batch(
         found, first_seen = _load_feed(name, url, timeout)
         return name, found, first_seen
 
-    with ThreadPoolExecutor(max_workers=len(FEEDS)) as pool:
-        futures = [pool.submit(fetch, item) for item in FEEDS.items()]
-        for future in futures:
-            try:
-                name, found, first_seen = future.result()
-                feed_data[name] = (found, first_seen)
-            except Exception as exc:
-                errors[exc.__class__.__name__] = str(exc)[:160]
+    pool = ThreadPoolExecutor(max_workers=len(FEEDS))
+    futures = {pool.submit(fetch, item): item[0] for item in FEEDS.items()}
+    pending = set(futures)
+    cancelled = False
+    try:
+        while pending:
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+                break
+            done, pending = wait(pending, timeout=0.05, return_when=FIRST_COMPLETED)
+            for future in done:
+                feed_name = futures[future]
+                try:
+                    name, found, first_seen = future.result()
+                    feed_data[name] = (found, first_seen)
+                except Exception as exc:
+                    # Attribute outages to the individual feed rather than
+                    # collapsing multiple providers into one exception bucket.
+                    errors[feed_name] = f"{exc.__class__.__name__}: {str(exc)[:120]}"
+    finally:
+        if cancelled or (cancel_event is not None and cancel_event.is_set()):
+            for future in pending:
+                future.cancel()
+            pool.shutdown(wait=False, cancel_futures=True)
+        else:
+            pool.shutdown(wait=True)
 
+    if cancelled or (cancel_event is not None and cancel_event.is_set()):
+        return {}
     return {
         ip: _build_reputation_result(ip, feed_data, errors, checked_at)
         for ip in addresses
