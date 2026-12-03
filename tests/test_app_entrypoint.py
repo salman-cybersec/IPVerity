@@ -424,7 +424,7 @@ def test_previous_lookups_workspace_renders_per_ip_risk_trend_table():
     assert "def summarize_ip_risk_trends" in source
     assert '"IP RISK SCORE HISTORY & TREND"' in history
     assert "self.lookup_risk_trend_table = QTableWidget(0, 8)" in history
-    assert "summarize_ip_risk_trends(rows)" in refresh
+    assert "summarize_ip_risk_trends(recent_lookups(500))" in refresh
     assert '"Earlier score"' in history
     assert '"Latest score"' in history
     assert '"Direction"' in history
