@@ -25,6 +25,7 @@ def test_proxy_history_persists_only_allowlisted_masked_fields(tmp_path):
         "exit_ip": "8.8.8.8",
         "risk_score": 12,
         "risk_level": "low",
+        "input_format": "host:port:user:pass",
         "risk_reasons": ["test reason"],
         "username": "user",
         "password": "super-secret",
@@ -36,6 +37,7 @@ def test_proxy_history_persists_only_allowlisted_masked_fields(tmp_path):
     assert len(saved) == 1
     assert saved[0]["proxy"] == "http://***:***@192.0.2.10:8080"
     assert saved[0]["exit_ip"] == "8.8.8.8"
+    assert saved[0]["input_format"] == "host:port:user:pass"
     assert "username" not in saved[0]
     assert "password" not in saved[0]
     assert "raw_proxy_url" not in saved[0]
