@@ -711,9 +711,20 @@ class ProxyBatchWorker(QObject):
             # version selections are retained as result-view filters; every unique,
             # valid parsed proxy must produce one working or failed outcome.
             if not endpoints:
-                # An empty or fully filtered batch is a completed no-op, not a
-                # reason to start an asyncio loop or leave the UI waiting.
-                self.finished.emit([], parse_errors)
+                # Invalid imported lines still need visible failed rows even
+                # when the batch contains no valid endpoint to send to asyncio.
+                invalid_results = [
+                    {
+                        "proxy": f"Invalid input (line {line_number})",
+                        "input_format": "Invalid", "protocol": "—", "proxy_ip_version": "Unknown",
+                        "status": "failed", "exit_ip": None, "latency_ms": None,
+                        "error_code": "invalid_format", "failure_category": "invalid_input",
+                        "recommendation": reason, "error_detail": reason, "retry_count": 0,
+                        "quality_score": 0, "quality_label": "Failed",
+                    }
+                    for line_number, reason in parse_errors
+                ]
+                self.finished.emit(invalid_results, parse_errors)
                 return
             if self.cancel_event.is_set():
                 emit_cancelled(pending=endpoints)
