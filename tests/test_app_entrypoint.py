@@ -943,3 +943,18 @@ def test_bulk_proxy_checker_uses_one_post_scan_filter_bar_without_prefilter_cont
     assert "self.proxy_run_ip_version_filter" not in start
     assert "self.proxy_run_format_filter" not in start
     assert "self.reset_proxy_filters()" in start
+
+def test_bulk_proxy_summary_reports_imported_valid_invalid_and_duplicate_counts():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    finish = source.split("def show_proxy_results", 1)[1].split(
+        "def export_proxy_csv", 1
+    )[0]
+    start = source.split("def start_proxy_check", 1)[1].split(
+        "def apply_proxy_speed_preset", 1
+    )[0]
+    assert "imported_count = len(results) + duplicates" in finish
+    assert "valid_unique_count = max(0, len(results) - invalid_count)" in finish
+    assert "Imported entries: {imported_count}" in finish
+    assert "Checked unique valid proxies: {valid_unique_count}" in finish
+    assert "if not resume:" in start
+    assert "self._proxy_duplicate_count = 0" in start
