@@ -80,7 +80,8 @@ This project currently targets a **portable ZIP only**. The workflow does not cr
 
 1. Run the Ubuntu test matrix on GitHub-hosted runners and investigate any failures.
 2. Build the latest portable ZIP on GitHub-hosted Windows.
-4. Launch the packaged application on Windows and verify core UI, network lookup, local storage, secure credential handling, and PDF/CSV exports.
+3. Run the packaged-app startup smoke test on the Windows runner.
+4. Launch the packaged application on the target Windows computer and verify core UI, network lookup, local storage, secure credential handling, and PDF/CSV exports.
 5. Only then consider a public distribution/release process.
 
 ## Branding
