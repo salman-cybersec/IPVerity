@@ -2,7 +2,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from ipverity.storage import recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks
+from ipverity.storage import all_proxy_history, initialize_database, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks, search_proxy_history
 
 
 def test_lookup_history_is_persisted_locally(tmp_path):
@@ -369,3 +369,73 @@ def test_all_lookup_history_respects_date_filters_across_pages(tmp_path):
     assert [row["ip"] for row in matching] == [
         "198.51.100.5", "198.51.100.4", "198.51.100.3",
     ]
+
+
+def test_proxy_history_search_filters_across_pages_and_date_range(tmp_path):
+    db = tmp_path / "proxy-search.sqlite3"
+    initialize_database(db)
+    with sqlite3.connect(db) as connection:
+        for index in range(1, 71):
+            day = (index % 5) + 1
+            result = {
+                "proxy": f"http://192.0.2.{index}:8080",
+                "status": "working" if index % 2 else "failed",
+                "country": "Testland" if index % 3 == 0 else "Otherland",
+                "isp": "Example Network",
+            }
+            connection.execute(
+                "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+                (f"2026-12-0{day}T12:00:00+00:00", result["proxy"], result["status"], json.dumps(result)),
+            )
+
+    first, total = search_proxy_history(
+        query="testland", start_date="2026-12-02", end_date="2026-12-05",
+        limit=4, offset=0, path=db,
+    )
+    second, _ = search_proxy_history(
+        query="testland", start_date="2026-12-02", end_date="2026-12-05",
+        limit=4, offset=4, path=db,
+    )
+    assert total > 4
+    assert len(first) == 4
+    assert len(second) == 4
+    assert {row["proxy"] for row in first}.isdisjoint(row["proxy"] for row in second)
+    assert all(row["country"] == "Testland" for row in first + second)
+    assert all("2026-12-02" <= row["checked_at"][:10] <= "2026-12-05" for row in first + second)
+    assert first[0]["checked_at"] >= first[-1]["checked_at"]
+
+
+def test_all_proxy_history_exports_every_filtered_match_across_batches(tmp_path):
+    db = tmp_path / "proxy-export.sqlite3"
+    initialize_database(db)
+    with sqlite3.connect(db) as connection:
+        for index in range(1, 1008):
+            result = {
+                "proxy": f"http://198.51.100.{index % 250 + 1}:8080",
+                "status": "working",
+                "isp": "Bulk Export Network" if index % 2 else "Other Network",
+            }
+            connection.execute(
+                "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+                (f"2026-12-{(index % 3) + 1:02d}T12:00:00+00:00", result["proxy"], result["status"], json.dumps(result)),
+            )
+
+    rows = all_proxy_history(
+        query="bulk export", start_date="2026-12-01", end_date="2026-12-03",
+        path=db, batch_size=137,
+    )
+    assert len(rows) == 504
+    assert all("Bulk Export Network" in row["isp"] for row in rows)
+    assert rows[0]["checked_at"] >= rows[-1]["checked_at"]
+
+
+def test_proxy_history_search_uses_literal_query_and_rejects_reversed_dates(tmp_path):
+    db = tmp_path / "proxy-literal-search.sqlite3"
+    save_proxy_checks([
+        {"proxy": "http://192.0.2.44:8080", "status": "working", "isp": "Example Network"},
+    ], db)
+
+    assert search_proxy_history(query="example network' OR 1=1 --", path=db) == ([], 0)
+    assert search_proxy_history(
+        start_date="2026-12-31", end_date="2026-12-01", path=db,
+    ) == ([], 0)
