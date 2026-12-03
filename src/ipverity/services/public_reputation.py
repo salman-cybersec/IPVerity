@@ -145,7 +145,8 @@ def lookup_public_reputation(value: str, *, timeout: float = 8.0) -> dict[str, A
         "status": "available" if successful_feeds else "unavailable",
         "queried_at": checked_at,
         "ip": ip,
-        "evidence_count": len(results),
+        "evidence_count": sum(1 for hit in results if hit.get("risk_relevant", True)),
+        "public_feed_matches_count": len(results),
         "abuse_confidence_score": None,
         "last_reported_at": max(
             (hit["first_seen"] for hit in results if hit.get("first_seen")),
