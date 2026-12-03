@@ -38,6 +38,7 @@ from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
 )
 from ipverity.services.abuseipdb import lookup_abuseipdb
+from ipverity.services.public_reputation import lookup_public_reputation
 from ipverity.storage import (
     clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
@@ -568,33 +569,48 @@ class LookupWorker(QObject):
 
     def run(self) -> None:
         try:
-            # Run geolocation/network providers and abuse reputation in parallel
-            # so an optional AbuseIPDB timeout does not delay the core IP report.
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            # Public threat feeds work without credentials. AbuseIPDB remains an
+            # optional additional source and is never required for a useful report.
+            with ThreadPoolExecutor(max_workers=3) as pool:
                 intelligence_future = pool.submit(
                     lookup_ip_multi_source, self.address, timeout=self.timeout,
                 )
-                reputation_future = pool.submit(
+                public_reputation_future = pool.submit(
+                    lookup_public_reputation, self.address, timeout=min(self.timeout, 8),
+                )
+                abuse_future = pool.submit(
                     lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
                 )
                 result = intelligence_future.result()
                 try:
-                    result["reputation"] = reputation_future.result()
+                    public_reputation = public_reputation_future.result()
                 except Exception:
-                    result["reputation"] = {
-                        "provider": "AbuseIPDB",
-                        "status": "unavailable" if self.api_key else "not_configured",
-                        "queried_at": None,
-                        "source_url": "https://docs.abuseipdb.com/",
-                        "attribution": "AbuseIPDB",
-                        "ip": self.address,
-                        "evidence_count": None,
-                        "abuse_confidence_score": None,
-                        "last_reported_at": None,
-                        "categories": [],
-                        "reports": [],
-                        "error_code": "lookup_failed",
+                    public_reputation = {
+                        "status": "unavailable", "evidence_count": None,
+                        "abuse_confidence_score": None, "public_feed_hits": [],
+                        "source": "Public threat feeds", "error_code": "lookup_failed",
                     }
+                try:
+                    optional_abuse = abuse_future.result()
+                except Exception:
+                    optional_abuse = {}
+                # Keep public-feed evidence as the default reputation record.
+                # An actual AbuseIPDB response augments it; no API key is needed.
+                reputation = dict(public_reputation)
+                reputation["optional_provider"] = optional_abuse
+                if optional_abuse.get("status") == "available":
+                    reputation["abuse_confidence_score"] = optional_abuse.get("abuse_confidence_score")
+                    reputation["evidence_count"] = max(
+                        int(reputation.get("evidence_count") or 0),
+                        int(optional_abuse.get("evidence_count") or 0),
+                    )
+                    reputation["last_reported_at"] = optional_abuse.get("last_reported_at")
+                    reputation["categories"] = optional_abuse.get("categories") or []
+                    reputation["reports"] = optional_abuse.get("reports") or []
+                    reputation["abuseipdb_status"] = "available"
+                else:
+                    reputation["abuseipdb_status"] = "optional source not used"
+                result["reputation"] = reputation
             self.finished.emit(result)
         except (ValueError, IPLookupError) as exc:
             self.failed.emit(str(exc))
@@ -3378,9 +3394,7 @@ class MainWindow(QMainWindow):
             "IP address": result.get("ip"),
             "IP version": result.get("version"),
             "IPVerity risk estimate (0 low – 100 high)": result.get("risk_score"),
-            "IPQualityScore Fraud Score": result.get("ipqs_fraud_score") if result.get("ipqs_fraud_score") is not None else "Unavailable — requires IPQualityScore API access",
             "IPVerity risk classification": result.get("quality_level"),
-            "IPQualityScore Fraud Score": result.get("ipqs_fraud_score") if result.get("ipqs_fraud_score") is not None else "Unavailable — requires IPQualityScore API access",
             "Checked at (UTC)": result.get("checked_at"),
         }
         self._add_result_section("IP QUALITY OVERVIEW", risk_values)

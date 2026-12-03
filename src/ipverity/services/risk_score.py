@@ -170,6 +170,29 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         })
         reasons.append("The network appears to be hosted in a datacenter environment.")
 
+    public_hits = reputation.get("public_feed_hits")
+    if isinstance(public_hits, list) and public_hits:
+        # Each independently maintained threat feed is one corroborating signal.
+        # This is an IPVerity evidence score, not a vendor fraud-confidence score.
+        feed_points = min(70, 35 * len({
+            str(hit.get("source") or hit.get("feed") or "")
+            for hit in public_hits if isinstance(hit, dict)
+            and (hit.get("source") or hit.get("feed"))
+        }))
+        if feed_points:
+            components["Public threat-feed matches"] = feed_points
+            feed_names = sorted({
+                str(hit.get("source") or hit.get("feed"))
+                for hit in public_hits if isinstance(hit, dict)
+                and (hit.get("source") or hit.get("feed"))
+            })
+            contributions.append({
+                "factor": "Public threat-feed matches",
+                "points": feed_points,
+                "evidence": "Matched public feeds: " + ", ".join(feed_names),
+            })
+            reasons.append("This IP appears in one or more public malicious-infrastructure feeds.")
+            notes.append("Threat-feed matches indicate listed infrastructure, not proof of fraud by the current operator.")
     if reputation.get("status") == "available":
         abuse_score = reputation.get("abuse_confidence_score")
         count = reputation.get("evidence_count")
@@ -206,7 +229,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    has_observed_evidence = any(observations.values()) or bool(organization_raw) or valid_reputation_count
+    has_observed_evidence = any(observations.values()) or bool(organization_raw) or valid_reputation_count or reputation.get("status") == "available"
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
