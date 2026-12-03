@@ -1501,6 +1501,18 @@ class MainWindow(QMainWindow):
                         row_index, column,
                         QTableWidgetItem(str(value) if value is not None else "—"),
                     )
+                    if column == 10:
+                        attempts = result.get("endpoint_attempts") or []
+                        attempted = ", ".join(
+                            f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
+                            for entry in attempts
+                        )
+                        details = result.get("recommendation") or ""
+                        if attempted:
+                            details = f"{details}\nEndpoint attempts: {attempted}".strip()
+                        table.item(row_index, column).setToolTip(details)
+                    elif column == 11:
+                        table.item(row_index, column).setToolTip(result.get("recommendation") or "")
             if not rows:
                 self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
             range_label = {"7d": "last 7 days", "30d": "last 30 days", "all": "all time"}.get(period, "selected range")
@@ -2631,10 +2643,11 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 11)
+        self.proxy_table = QTableWidget(0, 12)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
-            "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality", "Rank", "Error",
+            "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
+            "Rank", "Error code", "Failure reason",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -2647,7 +2660,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 105)):
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -3938,9 +3951,23 @@ class MainWindow(QMainWindow):
                 result.get("latency_ms"), result.get("risk_score"),
                 f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
                 result.get("quality_rank", "—"), result.get("error_code"),
+                    str(result.get("failure_category") or "—").replace("_", " ").title(),
             ]
             for column, value in enumerate(values):
-                table.setItem(row, column, QTableWidgetItem(str(value) if value is not None else "—"))
+                cell = QTableWidgetItem(str(value) if value is not None else "—")
+                if column == 10:
+                    attempts = result.get("endpoint_attempts") or []
+                    attempted = ", ".join(
+                        f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
+                        for entry in attempts
+                    )
+                    details = result.get("recommendation") or ""
+                    if attempted:
+                        details = f"{details}\nEndpoint attempts: {attempted}".strip()
+                    cell.setToolTip(details)
+                elif column == 11:
+                    cell.setToolTip(result.get("recommendation") or "")
+                table.setItem(row, column, cell)
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
     def _append_proxy_table_row(self, result: dict[str, Any]) -> None:
