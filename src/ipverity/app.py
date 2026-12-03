@@ -676,18 +676,12 @@ class ProxyBatchWorker(QObject):
                 parse_errors = []
                 parsed_count = len(endpoints)
             else:
-                if self.format_filter == "URI":
-                    raw_lines = [line for line in raw_lines if "://" in line]
-                elif self.format_filter == "user:pass@host:port":
-                    raw_lines = [line for line in raw_lines if "@" in line]
-                elif self.format_filter == "host:port:user:pass":
-                    raw_lines = [
-                        line for line in raw_lines
-                        if "@" not in line and line.count(":") == 3 and not line.lstrip().startswith("#")
-                    ]
+                # Always parse and check every supported input line. The format
+                # selector is a result-view filter; using it here silently
+                # discarded mixed-format entries before they could be reported.
                 # Parse before honoring cancellation so every valid input can be
                 # returned as a resumable endpoint instead of being stranded as raw text.
-                self.stage.emit("Parsing proxy entries…")
+                self.stage.emit("Parsing all proxy entries…")
                 endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines))
                 parsed_count = len(endpoints)
             self.duplicate_count_ready.emit(duplicate_count)
