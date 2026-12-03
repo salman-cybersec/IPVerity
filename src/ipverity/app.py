@@ -2666,6 +2666,13 @@ class MainWindow(QMainWindow):
         self.proxy_copy_working_button.setToolTip("Copy filtered working proxies in their original input format, including credentials, for pasting into AdsPower.")
         self.proxy_copy_working_button.clicked.connect(self.copy_working_proxies_to_clipboard)
         controls.addWidget(self.proxy_copy_working_button)
+        self.proxy_adspower_export_button = QPushButton("Export AdsPower TXT")
+        self.proxy_adspower_export_button.setEnabled(False)
+        self.proxy_adspower_export_button.setToolTip(
+            "Export filtered working proxies in their original AdsPower-compatible format."
+        )
+        self.proxy_adspower_export_button.clicked.connect(self.export_working_proxies_adspower)
+        controls.addWidget(self.proxy_adspower_export_button)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
@@ -3916,6 +3923,8 @@ class MainWindow(QMainWindow):
             self._proxy_duplicate_count = 0
         resume_endpoints = list(getattr(self, "_proxy_pending_endpoints", [])) if resume else None
         raw = self.proxy_input.toPlainText()
+        if not resume:
+            self._proxy_source_lines = raw.splitlines()
         if resume and not resume_endpoints:
             self.proxy_status.setText("There are no pending proxies to resume.")
             self.proxy_resume_button.setEnabled(False)
@@ -4392,32 +4401,61 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.critical(self, "Working proxy export failed", str(exc))
 
-    def copy_working_proxies_to_clipboard(self) -> None:
-        """Copy filtered working proxies using their exact original input lines."""
+    def _working_proxy_source_lines(self) -> list[str]:
+        """Return exact original input lines for the currently visible working results."""
         visible = getattr(self, "_proxy_filtered_results", self._proxy_results)
         working = [item for item in visible if item.get("status") == "working"]
-        if not working:
-            QMessageBox.information(self, "No working proxies", "No working proxies match the current filters.")
-            return
-        wanted = {str(item.get("proxy") or "") for item in working}
+        source_lines = getattr(self, "_proxy_source_lines", None)
+        if source_lines is None:
+            source_lines = self.proxy_input.toPlainText().splitlines()
         copied: list[str] = []
-        seen: set[str] = set()
-        for raw_line in self.proxy_input.toPlainText().splitlines():
-            candidate = raw_line.strip()
-            if not candidate or candidate.startswith("#"):
-                continue
-            try:
-                endpoint = parse_proxy(candidate)
-            except ValueError:
-                continue
-            if endpoint.masked in wanted and candidate not in seen:
-                copied.append(candidate)
-                seen.add(candidate)
+        for item in working:
+            line_number = item.get("source_line_number")
+            if isinstance(line_number, int) and 1 <= line_number <= len(source_lines):
+                candidate = source_lines[line_number - 1].strip()
+                if candidate and not candidate.startswith("#"):
+                    copied.append(candidate)
+        return copied
+
+    def copy_working_proxies_to_clipboard(self) -> None:
+        """Copy filtered working proxies using their exact original input lines."""
+        copied = self._working_proxy_source_lines()
         if not copied:
-            QMessageBox.warning(self, "Proxy format unavailable", "Original proxy lines could not be matched to working results. Re-run the check using the current input list.")
+            QMessageBox.information(
+                self, "No working proxies",
+                "No working proxies with matching original input lines are available.",
+            )
             return
         QApplication.clipboard().setText("\n".join(copied))
-        self.proxy_status.setText(f"Copied {len(copied):,} working proxies in original format. Paste into AdsPower.")
+        self.proxy_status.setText(
+            f"Copied {len(copied):,} working proxies in original format. Paste into AdsPower."
+        )
+
+    def export_working_proxies_adspower(self) -> None:
+        """Export filtered working proxies as an AdsPower-ready plain-text list."""
+        copied = self._working_proxy_source_lines()
+        if not copied:
+            QMessageBox.information(
+                self, "No working proxies",
+                "No working proxies with matching original input lines are available.",
+            )
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export AdsPower proxy list", "ipverity-adspower-proxies.txt",
+            "Text files (*.txt)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".txt"):
+            path += ".txt"
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as output:
+                output.write("\n".join(copied) + "\n")
+            self.proxy_status.setText(
+                f"AdsPower TXT exported: {len(copied):,} working proxies."
+            )
+        except OSError as exc:
+            QMessageBox.critical(self, "AdsPower export failed", str(exc))
 
     def export_quality_proxy_csv(self) -> None:
         """Export working proxies rated Good or Excellent from the current view."""
