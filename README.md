@@ -34,7 +34,7 @@ https://proxy.example.net:443
 [2001:4860:4860::1]:1080
 ```
 
-The **Quick** preset prioritizes connectivity throughput (up to 250 concurrent checks, short timeouts, and no retries). Exit-IP country/ISP/ASN/risk enrichment is optional and off by default to avoid delaying bulk connectivity results; enable it when those additional details are needed.
+The **Quick** preset prioritizes connectivity throughput (up to 250 concurrent checks, short timeouts, and no retries). Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; disable it when connectivity-only speed is more important. Public-provider rate limits and field coverage still apply.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
