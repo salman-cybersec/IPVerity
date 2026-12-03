@@ -2459,7 +2459,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(QLabel("Preset"))
         self.proxy_speed_preset = QComboBox()
         self.proxy_speed_preset.addItems(["Quick", "Balanced", "Thorough"])
-        self.proxy_speed_preset.setCurrentText("Quick")
+        self.proxy_speed_preset.setCurrentText("Balanced")
         self.proxy_speed_preset.setToolTip(
             "Quick: higher concurrency and shorter timeouts; may reject slow proxies. "
             "Balanced: default settings. Thorough: lower concurrency and longer timeouts."
@@ -2472,7 +2472,7 @@ class MainWindow(QMainWindow):
         # the bulk connectivity checks have completed.
         self.proxy_enrich_exit_ips.setChecked(True)
         self.proxy_enrich_exit_ips.setToolTip(
-            "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 100 unique exit IPs per batch. "
+            "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 5,000 unique exit IPs per batch, subject to public-provider rate limits. "
             "Provider limits apply; unavailable fields remain Unknown."
         )
         controls.addWidget(self.proxy_enrich_exit_ips)
@@ -2486,7 +2486,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.proxy_retry_attempts)
         # Default to the speed-first profile; analysts can switch to Balanced
         # or Thorough when they prefer fewer false negatives over throughput.
-        self.apply_proxy_speed_preset("Quick")
+        self.apply_proxy_speed_preset("Balanced")
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
@@ -3806,9 +3806,9 @@ class MainWindow(QMainWindow):
         settings = {
             # Quick avoids retry delays; Thorough spends more time recovering
             # transient failures. Balanced keeps the existing default behavior.
-            "Quick": {"concurrency": 250, "timeout": 2.5, "connect_timeout": 0.8, "retry_attempts": 0},
-            "Balanced": {"concurrency": 150, "timeout": 4.0, "connect_timeout": 2.5, "retry_attempts": 1},
-            "Thorough": {"concurrency": 75, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 2},
+            "Quick": {"concurrency": 150, "timeout": 4.0, "connect_timeout": 2.0, "retry_attempts": 0},
+            "Balanced": {"concurrency": 50, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 1},
+            "Thorough": {"concurrency": 50, "timeout": 12.0, "connect_timeout": 5.0, "retry_attempts": 1},
         }
         selected = settings.get(preset)
         if selected is None:

@@ -11,9 +11,9 @@ from typing import Any
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.risk_score import calculate_risk
 
-MAX_ENRICHED_EXIT_IPS = 100
+MAX_ENRICHED_EXIT_IPS = 5000
 INTELLIGENCE_CACHE_TTL_SECONDS = 900
-INTELLIGENCE_CACHE_MAX_ENTRIES = 256
+INTELLIGENCE_CACHE_MAX_ENTRIES = 10000
 
 # Successful public-IP lookups are reused across batches. This avoids repeatedly
 # querying the same exit IP when users scan rotating sessions from one gateway.
@@ -145,6 +145,6 @@ def enrich_proxy_results(
             item.update(calculate_risk(details))
         elif item.get("status") == "working":
             item["intelligence_note"] = (
-                "Exit IP enrichment unavailable or beyond the per-batch enrichment limit."
+                "Exit IP enrichment unavailable; check provider availability or rate limits."
             )
     return results
