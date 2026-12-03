@@ -1,6 +1,6 @@
 import pytest
 
-from ipverity.services.proxy_parser import parse_proxy
+from ipverity.services.proxy_parser import parse_proxy, parse_proxy_batch_detailed
 
 
 @pytest.mark.parametrize(
@@ -274,3 +274,20 @@ def test_proxy_ip_version_filter_rejects_unsupported_selection():
 )
 def test_proxy_parser_preserves_original_input_format(raw, expected):
     assert parse_proxy(raw).input_format == expected
+
+def test_batch_parser_preserves_original_line_numbers_for_distinct_credentials():
+    raw = (
+        "http://alice:first-secret@proxy.example:8080\n"
+        "http://bob:second-secret@proxy.example:8080\n"
+    )
+    endpoints, errors, duplicates = parse_proxy_batch_detailed(raw)
+
+    assert errors == []
+    assert duplicates == 0
+    assert [item.source_line_number for item in endpoints] == [1, 2]
+    assert [item.masked for item in endpoints] == [
+        "http://***:***@proxy.example:8080",
+        "http://***:***@proxy.example:8080",
+    ]
+    assert "first-secret" not in repr(endpoints)
+    assert "second-secret" not in repr(endpoints)
