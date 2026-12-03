@@ -2448,7 +2448,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(QLabel("Preset"))
         self.proxy_speed_preset = QComboBox()
         self.proxy_speed_preset.addItems(["Quick", "Balanced", "Thorough"])
-        self.proxy_speed_preset.setCurrentText("Balanced")
+        self.proxy_speed_preset.setCurrentText("Quick")
         self.proxy_speed_preset.setToolTip(
             "Quick: higher concurrency and shorter timeouts; may reject slow proxies. "
             "Balanced: default settings. Thorough: lower concurrency and longer timeouts."
@@ -2470,6 +2470,9 @@ class MainWindow(QMainWindow):
             "Retry temporary timeouts and connection failures. Authentication and invalid-response failures are not retried."
         )
         controls.addWidget(self.proxy_retry_attempts)
+        # Default to the speed-first profile; analysts can switch to Balanced
+        # or Thorough when they prefer fewer false negatives over throughput.
+        self.apply_proxy_speed_preset("Quick")
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
