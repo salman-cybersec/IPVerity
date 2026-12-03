@@ -703,10 +703,10 @@ class ProxyBatchWorker(QObject):
                 # Parse before honoring cancellation so every valid input can be
                 # returned as a resumable endpoint instead of being stranded as raw text.
                 self.stage.emit("Parsing all proxy entries…")
-                endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines))
+                endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines), preserve_duplicates=True)
                 parsed_count = len(endpoints)
             self.duplicate_count_ready.emit(duplicate_count)
-            self.stage.emit(f"Parsed {parsed_count:,} unique entries. Preparing checks…")
+            self.stage.emit(f"Parsed {parsed_count:,} valid input entries (including duplicates). Preparing checks…")
             # Never discard imported entries before checking them. Protocol and IP
             # version selections are retained as result-view filters; every unique,
             # valid parsed proxy must produce one working or failed outcome.
@@ -730,7 +730,7 @@ class ProxyBatchWorker(QObject):
                 emit_cancelled(pending=endpoints)
                 return
             self.stage.emit(
-                f"Checking all {len(endpoints):,} unique imported proxies "
+                f"Checking all {len(endpoints):,} imported proxy entries "
                 f"(concurrency {self.concurrency})…"
             )
             results = asyncio.run(check_proxy_batch(
@@ -4366,12 +4366,12 @@ class MainWindow(QMainWindow):
             if failure_reasons else ""
         )
         invalid_count = len(parse_errors)
-        valid_unique_count = max(0, len(results) - invalid_count)
-        imported_count = len(results) + duplicates
+        checked_valid_count = max(0, len(results) - invalid_count)
+        imported_count = len(results)
         self.proxy_status.setText(
-            f"Imported entries: {imported_count} | Checked unique valid proxies: {valid_unique_count} | "
+            f"Imported entries: {imported_count} | Checked valid entries: {checked_valid_count} | "
             f"Working: {working} | Failed: {len(results) - working} | "
-            f"Duplicates skipped: {duplicates} | Invalid lines: {invalid_count} | "
+            f"Duplicate entries included: {duplicates} | Invalid lines: {invalid_count} | "
             f"Average quality: {average_quality}/100 | Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
             f"Saved locally: {saved_count}{failure_detail}"
         )
