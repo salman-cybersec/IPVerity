@@ -118,3 +118,6 @@ Bulk Proxy Checker now checks every valid imported line independently, including
 ### Bulk scan cancellation
 
 Stopping a bulk scan now propagates cancellation through both proxy-exit metadata lookups and public threat-feed enrichment. Pending provider tasks are cancelled where possible, while already-running HTTP requests are allowed to unwind under their configured timeouts without delaying the desktop worker. Feed errors are attributed to the individual feed, and feed outages never change a successful proxy connectivity result.
+
+
+Bulk proxy results also expose the number of live IP intelligence providers that returned data. Hover the **IP data sources** column to inspect per-source availability, field coverage, provider comparison, and concise provider errors. A provider outage does not change a working proxy's connectivity status.
