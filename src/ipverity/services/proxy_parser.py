@@ -163,13 +163,12 @@ def parse_proxy_batch_detailed(
             endpoint.scheme, endpoint.host, endpoint.port,
             endpoint.username, endpoint.password,
         )
-        if identity in seen:
+        is_duplicate = identity in seen
+        if is_duplicate:
             duplicate_count += 1
         else:
             seen.add(identity)
-        if preserve_duplicates or identity not in seen:
-            endpoints.append(replace(endpoint, source_line_number=line_number))
-        elif preserve_duplicates:
+        if preserve_duplicates or not is_duplicate:
             endpoints.append(replace(endpoint, source_line_number=line_number))
     return endpoints, errors, duplicate_count
 
