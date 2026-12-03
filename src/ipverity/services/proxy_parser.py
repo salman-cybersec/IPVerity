@@ -134,8 +134,9 @@ def parse_proxy_batch_detailed(
     *,
     default_scheme: str = "http",
     max_entries: int = 5000,
+    preserve_duplicates: bool = False,
 ) -> tuple[list[ProxyEndpoint], list[tuple[int, str]], int]:
-    """Parse a batch and return unique endpoints, line errors, and duplicate count."""
+    """Parse a batch, optionally retaining each valid input row, plus line errors and duplicate count."""
     if not isinstance(text, str):
         raise ValueError("Proxy batch must be text.")
     if isinstance(max_entries, bool) or not isinstance(max_entries, int) or not 1 <= max_entries <= 5000:
@@ -162,11 +163,14 @@ def parse_proxy_batch_detailed(
             endpoint.scheme, endpoint.host, endpoint.port,
             endpoint.username, endpoint.password,
         )
-        if identity not in seen:
-            seen.add(identity)
-            endpoints.append(replace(endpoint, source_line_number=line_number))
-        else:
+        if identity in seen:
             duplicate_count += 1
+        else:
+            seen.add(identity)
+        if preserve_duplicates or identity not in seen:
+            endpoints.append(replace(endpoint, source_line_number=line_number))
+        elif preserve_duplicates:
+            endpoints.append(replace(endpoint, source_line_number=line_number))
     return endpoints, errors, duplicate_count
 
 
