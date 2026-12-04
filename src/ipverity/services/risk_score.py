@@ -163,9 +163,9 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         ):
             points = round(fraud_score * 0.60)
             if points:
-                components["IPQualityScore fraud signal"] = points
+                components["External fraud-risk signal"] = points
                 contributions.append({
-                    "factor": "IPQualityScore fraud signal",
+                    "factor": "External fraud-risk signal",
                     "points": points,
                     "evidence": f"Provider-reported fraud score {fraud_score}/100; weighted contribution {points}/60",
                 })
