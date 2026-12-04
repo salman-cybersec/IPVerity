@@ -36,7 +36,9 @@ from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
+    delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
 )
+from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
 from ipverity.storage import (
@@ -561,17 +563,19 @@ class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None) -> None:
+    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None) -> None:
         super().__init__()
         self.address = address
         self.timeout = timeout
         self.api_key = api_key
+        self.ipqs_api_key = ipqs_api_key
 
     def run(self) -> None:
         try:
             # Public threat feeds work without credentials. AbuseIPDB remains an
             # optional additional source and is never required for a useful report.
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                ipqs_future = pool.submit(lookup_ipqualityscore, self.address, api_key=self.ipqs_api_key, timeout=min(self.timeout, 8))
                 intelligence_future = pool.submit(
                     lookup_ip_multi_source, self.address, timeout=self.timeout,
                 )
@@ -582,6 +586,16 @@ class LookupWorker(QObject):
                     lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
                 )
                 result = intelligence_future.result()
+                try:
+                    ipqs = ipqs_future.result()
+                except Exception:
+                    ipqs = {"provider": "IPQualityScore", "status": "unavailable", "error_code": "lookup_failed"}
+                result["ipqualityscore"] = ipqs
+                if ipqs.get("status") == "available":
+                    for target in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city", "postal", "latitude", "longitude"):
+                        if ipqs.get(target) is not None:
+                            result[target] = ipqs[target]
+                    result["ipqualityscore_fraud_score"] = ipqs.get("fraud_score")
                 try:
                     public_reputation = public_reputation_future.result()
                 except Exception:
@@ -2190,6 +2204,30 @@ class MainWindow(QMainWindow):
         key_row.addWidget(remove_key)
         layout.addLayout(key_row)
 
+        ipqs_title = QLabel("IPQualityScore — Professional IP Reputation API")
+        ipqs_title.setObjectName("sectionTitle")
+        layout.addWidget(ipqs_title)
+        ipqs_note = QLabel("Connect your IPQualityScore private API key to receive its real fraud score, proxy/VPN/Tor flags, ISP, ASN, location and abuse indicators. IPQS scores remain separate from IPVerity's own estimate. The key is stored in the OS credential manager.")
+        ipqs_note.setObjectName("muted")
+        ipqs_note.setWordWrap(True)
+        layout.addWidget(ipqs_note)
+        ipqs_row = QHBoxLayout()
+        self.ipqs_key_input = QLineEdit()
+        self.ipqs_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ipqs_key_input.setPlaceholderText("Paste IPQualityScore private API key")
+        ipqs_row.addWidget(self.ipqs_key_input, 1)
+        ipqs_save = QPushButton("Save IPQS key securely")
+        ipqs_save.clicked.connect(self.save_ipqs_provider_key)
+        ipqs_row.addWidget(ipqs_save)
+        ipqs_remove = QPushButton("Remove IPQS key")
+        ipqs_remove.clicked.connect(self.remove_ipqs_provider_key)
+        ipqs_row.addWidget(ipqs_remove)
+        layout.addLayout(ipqs_row)
+        ipqs_docs = QLabel('<a href="https://www.ipqualityscore.com/documentation/proxy-detection-api/overview">IPQualityScore API documentation</a>')
+        ipqs_docs.setOpenExternalLinks(True)
+        ipqs_docs.setObjectName("muted")
+        layout.addWidget(ipqs_docs)
+
         help_title = QLabel("Help & Support")
         help_title.setObjectName("sectionTitle")
         layout.addWidget(help_title)
@@ -2240,6 +2278,24 @@ class MainWindow(QMainWindow):
             return
         self.abuseipdb_key_input.clear()
         self.settings_status.setText("Saved AbuseIPDB API key removed from the OS credential manager.")
+
+    def save_ipqs_provider_key(self) -> None:
+        try:
+            save_ipqualityscore_key(self.ipqs_key_input.text())
+        except (CredentialStoreError, ValueError) as exc:
+            QMessageBox.warning(self, "IPQualityScore key not saved", str(exc))
+            return
+        self.ipqs_key_input.clear()
+        self.settings_status.setText("IPQualityScore API key saved securely. New IP lookups will use the provider response.")
+
+    def remove_ipqs_provider_key(self) -> None:
+        try:
+            delete_ipqualityscore_key()
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "IPQualityScore key not removed", str(exc))
+            return
+        self.ipqs_key_input.clear()
+        self.settings_status.setText("Saved IPQualityScore API key removed from the OS credential manager.")
 
     def confirm_clear_history(self) -> None:
         answer = QMessageBox.question(
@@ -2349,8 +2405,12 @@ class MainWindow(QMainWindow):
             api_key = get_abuseipdb_key()
         except CredentialStoreError:
             api_key = None
+        try:
+            ipqs_api_key = get_ipqualityscore_key()
+        except CredentialStoreError:
+            ipqs_api_key = None
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key),
             self.show_proxy_detector_result,
             self.show_proxy_detector_error,
         )
@@ -3113,8 +3173,13 @@ class MainWindow(QMainWindow):
         except CredentialStoreError as exc:
             api_key = None
             self.settings_status.setText(str(exc))
+        try:
+            ipqs_api_key = get_ipqualityscore_key()
+        except CredentialStoreError as exc:
+            ipqs_api_key = None
+            self.settings_status.setText(str(exc))
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key),
             self.show_result,
             self.show_error,
         )
