@@ -1018,7 +1018,7 @@ def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
     assert '"IP data sources"' not in builder
     assert '"IPQS fraud score"' not in builder
     assert '"IPQS status"' not in builder
-    assert '"Threat feed matches"' in builder
+    assert '"Public evidence"' in builder
     for renderer in (live, filtered):
         assert 'result.get("public_feed_matches", "—")' in renderer
         assert 'hit.get("source")' not in renderer
