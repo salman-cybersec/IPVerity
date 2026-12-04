@@ -611,7 +611,7 @@ def test_batch_summary_empty_and_no_success_latency():
     assert empty["total"] == 0 and empty["success_rate_percent"] == 0.0
     failed = summarize_proxy_results([{"status":"failed", "error_code":"timeout"}])
     assert failed["average_latency_ms"] is None
-    assert failed["failure_counts"] == {"timeout": 1}
+    assert failed["failure_counts"] == {"network_timeout": 1}
 
 
 
