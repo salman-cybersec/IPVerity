@@ -202,7 +202,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    has_observed_evidence = any(observations.values()) or valid_reputation_count or reputation.get("status") == "available"
+    has_observed_evidence = any(observations.values()) or valid_reputation_count
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
