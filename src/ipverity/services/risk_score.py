@@ -188,14 +188,17 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         }))
         if feed_points:
             components["Public threat-feed matches"] = feed_points
-            feed_names = sorted({
+            feed_count = len({
                 str(hit.get("source") or hit.get("feed"))
                 for hit in risk_hits if (hit.get("source") or hit.get("feed"))
             })
             contributions.append({
                 "factor": "Public threat-feed matches",
                 "points": feed_points,
-                "evidence": "Matched public feeds: " + ", ".join(feed_names),
+                "evidence": (
+                    f"Matched {feed_count} independent public threat-intelligence feed(s); "
+                    "source identities are consolidated in IPVerity."
+                ),
             })
             reasons.append("This IP appears in one or more public malicious-infrastructure feeds.")
             notes.append("Threat-feed matches indicate listed infrastructure, not proof of fraud by the current operator.")
