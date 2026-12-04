@@ -262,10 +262,21 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         and math.isfinite(ipqs.get("fraud_score"))
         and 0 <= ipqs.get("fraud_score") <= 100
     )
+    valid_public_feed_observation = (
+        isinstance(public_hits, list)
+        and any(
+            isinstance(hit, dict)
+            and hit.get("risk_relevant", True)
+            and isinstance(hit.get("source") or hit.get("feed"), str)
+            and bool((hit.get("source") or hit.get("feed")).strip())
+            for hit in public_hits
+        )
+    )
     has_observed_evidence = (
         any(observations.values())
         or valid_reputation_observation
         or valid_ipqs_observation
+        or valid_public_feed_observation
     )
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
