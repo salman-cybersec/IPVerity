@@ -4214,7 +4214,7 @@ class MainWindow(QMainWindow):
             return False
         if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
             return False
-        risk = result.get("risk_score")
+        risk = None if result.get("risk_assessment_status") == "unrated" else result.get("risk_score")
         if not proxy_risk_matches_filter(risk, self.proxy_risk_filter.value()):
             return False
         try:
@@ -4254,7 +4254,8 @@ class MainWindow(QMainWindow):
                 result.get("proxy"), result.get("protocol"), result.get("status"),
                 result.get("exit_ip"), result.get("country"),
                 result.get("isp") or result.get("organization"),
-                result.get("latency_ms"), result.get("risk_score"),
+                result.get("latency_ms"),
+                (f'{result.get("risk_score")}/100' if result.get("risk_assessment_status") != "unrated" and isinstance(result.get("risk_score"), int) else "Not scored"),
                 f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
                 result.get("quality_rank", "—"), result.get("error_code"),
                 str(result.get("failure_category") or "—").replace("_", " ").title(),
@@ -4824,7 +4825,7 @@ class MainWindow(QMainWindow):
             proxy_value = str(result.get("proxy") or "")
             if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
                 continue
-            risk = result.get("risk_score")
+            risk = None if result.get("risk_assessment_status") == "unrated" else result.get("risk_score")
             if not proxy_risk_matches_filter(risk, max_risk):
                 continue
             try:
