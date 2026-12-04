@@ -4,9 +4,9 @@ from ipverity.services.vpn_sources import _parse_network_feed, lookup_vpn_proxy_
 
 
 def test_parse_network_feed_handles_ipv4_ipv6_and_comments():
-    parsed = _parse_network_feed("# comment\n10.0.0.0/8\n2001:4860::/32\nnot-a-cidr\n", "VPN")
+    parsed = _parse_network_feed("# comment\n10.0.0.0/8\n2001:db8::/32\nnot-a-cidr\n", "VPN")
     assert (4, 8, int(ipaddress.ip_address("10.0.0.0"))) in parsed
-    assert (6, 32, int(ipaddress.ip_address("2001:4860::"))) in parsed
+    assert (6, 32, int(ipaddress.ip_address("2001:db8::"))) in parsed
     assert len(parsed) == 2
 
 
@@ -19,8 +19,8 @@ def test_batch_matches_public_vpn_and_proxy_ranges(monkeypatch):
     }
     monkeypatch.setattr(service, "_load_feed", lambda name, url, category, timeout: feeds[name])
     result = lookup_vpn_proxy_evidence_batch(["8.8.8.8", "1.1.1.1", "2001:4860::1", "9.9.9.9"])
-    assert result["9.9.9.9"]["is_vpn"] is True
-    assert result["9.9.9.9"]["matches"][0]["source"] == "X4BNet VPN IPv4"
+    assert result["8.8.8.8"]["is_vpn"] is True
+    assert result["8.8.8.8"]["matches"][0]["source"] == "X4BNet VPN IPv4"
     assert result["1.1.1.1"]["is_proxy"] is True
     assert result["2001:4860::1"]["is_vpn"] is True
     assert result["9.9.9.9"]["matches"] == []
@@ -28,8 +28,10 @@ def test_batch_matches_public_vpn_and_proxy_ranges(monkeypatch):
 
 def test_all_feed_failures_are_not_reported_as_clean(monkeypatch):
     import ipverity.services.vpn_sources as service
+
     def fail(*args, **kwargs):
         raise OSError("offline")
+
     monkeypatch.setattr(service, "_load_feed", fail)
     result = lookup_vpn_proxy_evidence_batch(["9.9.9.9"])["9.9.9.9"]
     assert result["status"] == "unavailable"
