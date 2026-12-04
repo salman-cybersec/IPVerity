@@ -53,13 +53,48 @@ jobs:
           if ($process.HasExited) { throw "IPVerity exited during startup smoke test with code $($process.ExitCode)." }
           Stop-Process -Id $process.Id -Force
           Write-Host "IPVerity remained running during the startup smoke test."
-      - name: Create portable ZIP
+      - name: Add start-here instructions
         shell: powershell
         run: |
-          if (Test-Path "dist/IPVerity-Windows-x64.zip") { Remove-Item "dist/IPVerity-Windows-x64.zip" -Force }
-          Compress-Archive -Path "dist/IPVerity" -DestinationPath "dist/IPVerity-Windows-x64.zip" -CompressionLevel Optimal
-          if (-not (Test-Path "dist/IPVerity-Windows-x64.zip")) { throw "Portable ZIP was not created." }
-          Write-Host "Created dist/IPVerity-Windows-x64.zip"
+          @'
+          IPVerity - Windows Portable
+          ===========================
+
+          1. Run IPVerity.exe to start the application.
+          2. Keep all files and folders together; do not move IPVerity.exe by itself.
+          3. Optional: run Install-IPVerity.bat to create a Start Menu/Desktop shortcut.
+
+          This is the portable application package. Extract the ZIP before running it.
+          '@ | Set-Content -Path "dist/IPVerity/START-HERE.txt" -Encoding UTF8
+      - name: Create and verify portable ZIP (EXE at extraction root)
+        shell: powershell
+        run: |
+          $zip = "dist/IPVerity-Windows-x64.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          # Archive the CONTENTS, not the parent folder, so IPVerity.exe is visible immediately after extraction.
+          Compress-Archive -Path "dist/IPVerity/*" -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "Portable ZIP was not created." }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+            foreach ($required in @("IPVerity.exe", "START-HERE.txt", "Install-IPVerity.bat", "Install-IPVerity.ps1")) {
+              if ($entries -notcontains $required) { throw "Portable ZIP is missing root file: $required" }
+            }
+            if ($entries | Where-Object { $_ -match '^IPVerity/IPVerity\.exe      - name: Upload portable ZIP artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: IPVerity-Windows-x64
+          path: dist/IPVerity-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 90
+ }) {
+              throw "Unexpected nested IPVerity folder detected in portable ZIP."
+            }
+            Write-Host "Verified ZIP root contains IPVerity.exe and setup instructions."
+          }
+          finally { $archive.Dispose() }
+          Write-Host "Created and verified $zip"
       - name: Upload portable ZIP artifact
         uses: actions/upload-artifact@v6
         with:
