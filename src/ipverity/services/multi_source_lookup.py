@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import math
+import re
 from datetime import datetime, timezone
 import time
 from decimal import Decimal, InvalidOperation
@@ -347,7 +348,7 @@ def _lookup_ipinfo(ip: str, timeout: float) -> dict[str, Any]:
     asn = None
     organization = org
     if isinstance(org, str):
-        match = __import__("re").match(r"^(AS[0-9]+)\\s*(.*)$", org.strip(), __import__("re").IGNORECASE)
+        match = re.match(r"^(AS[0-9]+)\s*(.*)$", org.strip(), re.IGNORECASE)
         if match:
             asn = match.group(1).upper()
             organization = match.group(2).strip() or org
