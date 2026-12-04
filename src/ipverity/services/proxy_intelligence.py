@@ -11,6 +11,7 @@ from typing import Any
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.risk_score import calculate_risk
 from ipverity.services.public_reputation import lookup_public_reputation_batch
+from ipverity.services.ipqualityscore import lookup_ipqualityscore
 
 MAX_ENRICHED_EXIT_IPS = 5000
 INTELLIGENCE_CACHE_TTL_SECONDS = 900
@@ -60,6 +61,7 @@ def enrich_proxy_results(
     *,
     max_unique_ips: int = MAX_ENRICHED_EXIT_IPS,
     cancel_event: threading.Event | None = None,
+    ipqs_api_key: str | None = None,
 ) -> list[dict[str, Any]]:
     """Enrich a bounded number of distinct successful exit IPs.
 
@@ -83,7 +85,16 @@ def enrich_proxy_results(
 
     def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
         try:
-            return address, lookup_ip_multi_source(address, timeout=5.0)
+            data = lookup_ip_multi_source(address, timeout=8.0)
+            if ipqs_api_key:
+                ipqs = lookup_ipqualityscore(address, api_key=ipqs_api_key, timeout=8.0)
+                data["ipqualityscore"] = ipqs
+                if ipqs.get("status") == "available":
+                    for field in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city"):
+                        if ipqs.get(field) is not None:
+                            data[field] = ipqs[field]
+                    data["ipqualityscore_fraud_score"] = ipqs.get("fraud_score")
+            return address, data
         except Exception:
             # Provider failures must not expose exception text or proxy credentials.
             return address, None
@@ -160,6 +171,8 @@ def enrich_proxy_results(
                 "intelligence_field_coverage": details.get("provider_field_coverage_summary"),
                 "intelligence_comparison": details.get("source_differences"),
                 "intelligence_checked_at": details.get("checked_at"),
+                "ipqualityscore": details.get("ipqualityscore"),
+                "ipqualityscore_fraud_score": details.get("ipqualityscore_fraud_score"),
                 "public_feed_matches": (
                     reputation.get("public_feed_matches_count", 0)
                     if reputation else None
