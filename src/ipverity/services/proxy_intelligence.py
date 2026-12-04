@@ -160,8 +160,19 @@ def enrich_proxy_results(
     for item in results:
         address = item.get("exit_ip")
         details = lookups.get(str(address)) if address else None
+        ipqs = ipqs_by_ip.get(str(address)) if address else None
+        # A successful key-backed reputation response is still useful when
+        # both free geolocation checks fail. Do not discard independent evidence.
+        if not details and isinstance(ipqs, dict) and ipqs.get("status") == "available":
+            details = {
+                "ip": str(address),
+                "source": "IPVerity consolidated intelligence",
+                "provider_count": 0,
+                "provider_results": {},
+                "provider_field_coverage_summary": "IPVerity consolidated coverage includes key-backed evidence",
+                "verification_coverage": "IPVerity returned a verified intelligence result.",
+            }
         if details:
-            ipqs = ipqs_by_ip.get(str(address))
             if ipqs is not None:
                 details["ipqualityscore"] = ipqs
                 if ipqs.get("status") == "available":
@@ -210,6 +221,6 @@ def enrich_proxy_results(
             item.update(calculate_risk(risk_details, reputation))
         elif item.get("status") == "working":
             item["intelligence_note"] = (
-                "Exit IP enrichment unavailable; check provider availability or rate limits."
+                "No verified intelligence fields were returned for this exit IP."
             )
     return results
