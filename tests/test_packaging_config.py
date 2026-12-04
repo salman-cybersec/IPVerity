@@ -33,8 +33,13 @@ def test_windows_workflow_builds_and_uploads_portable_zip_only():
     workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
 
     assert "Create portable ZIP" in workflow
-    assert "IPVerity-Windows-x64.zip" in workflow
+    assert 'Compress-Archive -Path "dist/IPVerity/*"' in workflow
+    assert "IPVerity.exe" in workflow
+    assert "START-HERE.txt" in workflow
+    assert "Install-IPVerity.bat" in workflow
+    assert "Unexpected nested IPVerity folder" in workflow
     assert "Upload portable ZIP artifact" in workflow
+    assert "IPVerity-Windows-x64.zip" in workflow
     assert "actions/upload-artifact@v6" in workflow
     assert "Install Inno Setup" not in workflow
     assert "Build Windows installer" not in workflow
