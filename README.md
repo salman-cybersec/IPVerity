@@ -22,7 +22,7 @@ The application includes:
 - A focused public-source Proxy Detector for proxy, VPN, Tor, hosting, residential-proxy and threat-feed indicators without requiring a paid API key.
 - Bulk proxy exit-IP enrichment now checks the Feodo Tracker, Blocklist.de and SANS DShield public feeds in one shared feed pass, displays match counts in the results table, and includes matched-feed evidence in the IPVerity risk estimate.
 - Public IP intelligence provider traffic is globally capped at eight concurrent HTTP requests across simultaneous bulk lookups; HTTP 429/503 responses receive one bounded retry (maximum one-second wait), reducing provider overload without hiding unavailable-source states.
-- AdsPower-ready copy and TXT export of working proxies in their original input format, with source-line tracking so credential variants are not mixed up.
+- One-click copy and generic TXT export of working proxies in their original input format, with source-line tracking so credential variants are not mixed up.
 
 The bulk proxy checker auto-detects mixed input formats in **Any format** mode:
 
@@ -38,7 +38,7 @@ https://proxy.example.net:443
 [2001:4860:4860::1]:1080
 ```
 
-The **Quick** preset prioritizes connectivity throughput (150 concurrent checks, an 8-second total timeout, a 4-second connection timeout, and one bounded retry). **Balanced** uses 75 concurrent checks with 12/6-second timeouts and one retry; **Thorough** uses 40 concurrent checks with 20/10-second timeouts and up to two retries. These are configuration limits, not a guarantee that every network or proxy provider will sustain that throughput. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; disable it when connectivity-only speed is more important. Public-provider rate limits and field coverage still apply.
+Bulk proxy checking automatically selects bounded concurrency, connection timeout, total timeout and retry settings based on batch size. These settings are hidden from the user and prioritize throughput for large imports while retaining a longer verification window for small batches. Timeouts remain Slow/Unverified rather than confirmed dead proxies. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; disable it when connectivity-only speed is more important. Public-provider rate limits and field coverage still apply.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
@@ -112,7 +112,7 @@ IPVerity — *IP Intelligence & Quality Analysis*
 
 ### Duplicate proxy entries
 
-Bulk Proxy Checker now checks every valid imported line independently, including duplicate proxy endpoints. Each result retains its original input line number, so repeated endpoints and credential variants remain traceable and AdsPower exports map back to the correct original lines. The duplicate count is reported as included entries rather than silently skipped rows.
+Bulk Proxy Checker now checks every valid imported line independently, including duplicate proxy endpoints. Each result retains its original input line number, so repeated endpoints and credential variants remain traceable and working-proxy TXT exports map back to the correct original lines. The duplicate count is reported as included entries rather than silently skipped rows.
 
 
 ### Bulk scan cancellation

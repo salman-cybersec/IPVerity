@@ -30,6 +30,7 @@ from ipverity.services.reporting import (
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
 )
 from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results, summarize_proxy_failures, proxy_failure_reason_counts, normalize_proxy_failure_reason, proxy_risk_matches_filter
+from ipverity.services.proxy_tuning import recommend_proxy_settings
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
@@ -2742,24 +2743,25 @@ class MainWindow(QMainWindow):
 
         controls.addWidget(QLabel("Default protocol"))
         self.proxy_default_protocol = QComboBox()
-        self.proxy_default_protocol.addItem("SOCKS5", "socks5")
         self.proxy_default_protocol.addItem("HTTP", "http")
+        self.proxy_default_protocol.addItem("SOCKS5", "socks5")
         self.proxy_default_protocol.addItem("HTTPS", "https")
         self.proxy_default_protocol.addItem("SOCKS4", "socks4")
+        self.proxy_default_protocol.setCurrentIndex(0)
         self.proxy_default_protocol.setToolTip(
-            "Used only for entries without a protocol prefix. Explicit http://, https://, socks4:// or socks5:// entries keep their own protocol."
+            "Automatic mode: explicit protocol prefixes always take priority; entries without a prefix default to HTTP."
         )
-        controls.addWidget(self.proxy_default_protocol)
-        protocol_note = QLabel("Explicit protocols in each line always take priority.")
+        self.proxy_default_protocol.hide()
+        protocol_note = QLabel("Protocol is detected from an explicit prefix; unprefixed entries use HTTP.")
         protocol_note.setObjectName("muted")
-        controls.addWidget(protocol_note)
+        protocol_note.hide()
 
         controls.addWidget(QLabel("Concurrency"))
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 250)
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         self.proxy_concurrency.setToolTip("Concurrent proxy checks (maximum 250).")
-        controls.addWidget(self.proxy_concurrency)
+        self.proxy_concurrency.hide()
         controls.addWidget(QLabel("Timeout (s)"))
         self.proxy_timeout = QDoubleSpinBox()
         self.proxy_timeout.setRange(0.5, 30.0)
@@ -2767,7 +2769,7 @@ class MainWindow(QMainWindow):
         self.proxy_timeout.setSingleStep(0.5)
         self.proxy_timeout.setValue(8.0)
         self.proxy_timeout.setToolTip("Per-proxy request timeout. Lower values finish faster but may classify slow proxies as timed out.")
-        controls.addWidget(self.proxy_timeout)
+        self.proxy_timeout.hide()
         controls.addWidget(QLabel("Connect (s)"))
         self.proxy_connect_timeout = QDoubleSpinBox()
         self.proxy_connect_timeout.setRange(0.2, 15.0)
@@ -2775,7 +2777,7 @@ class MainWindow(QMainWindow):
         self.proxy_connect_timeout.setSingleStep(0.5)
         self.proxy_connect_timeout.setValue(4.0)
         self.proxy_connect_timeout.setToolTip("Maximum time to establish the proxy connection. Lower values reject unreachable proxies faster; this cannot exceed the total timeout.")
-        controls.addWidget(self.proxy_connect_timeout)
+        self.proxy_connect_timeout.hide()
         controls.addWidget(QLabel("Preset"))
         self.proxy_speed_preset = QComboBox()
         self.proxy_speed_preset.addItems(["Quick", "Balanced", "Thorough"])
@@ -2785,7 +2787,7 @@ class MainWindow(QMainWindow):
             "Balanced: more time for slow gateways. Thorough: longest verification window."
         )
         self.proxy_speed_preset.currentTextChanged.connect(self.apply_proxy_speed_preset)
-        controls.addWidget(self.proxy_speed_preset)
+        self.proxy_speed_preset.hide()
         self.proxy_enrich_exit_ips = QCheckBox("Enrich exit IPs")
         # Enable exit-IP enrichment by default so completed connectivity
         # results also receive available country, ASN and reputation context.
@@ -2795,7 +2797,7 @@ class MainWindow(QMainWindow):
             "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 5,000 unique exit IPs per batch, subject to public-provider rate limits. "
             "Provider limits apply; unavailable fields remain Unknown."
         )
-        controls.addWidget(self.proxy_enrich_exit_ips)
+        self.proxy_enrich_exit_ips.hide()
         self.proxy_use_ipqs = QCheckBox("Use IPQualityScore API")
         self.proxy_use_ipqs.setChecked(False)
         self.proxy_use_ipqs.setToolTip("Optional paid/credit-based IPQS lookups for each unique working exit IP. Enable only if your IPQS plan permits the expected request volume.")
@@ -2807,7 +2809,7 @@ class MainWindow(QMainWindow):
         self.proxy_retry_attempts.setToolTip(
             "Retry temporary timeouts and connection failures. Authentication and invalid-response failures are not retried."
         )
-        controls.addWidget(self.proxy_retry_attempts)
+        self.proxy_retry_attempts.hide()
         # Default to the speed-first profile; analysts can switch to Balanced
         # or Thorough when they prefer fewer false negatives over throughput.
         self.apply_proxy_speed_preset("Quick")
@@ -2839,15 +2841,15 @@ class MainWindow(QMainWindow):
         self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_quality_pdf_button.clicked.connect(self.export_quality_proxy_pdf)
         controls.addWidget(self.proxy_quality_pdf_button)
-        self.proxy_copy_working_button = QPushButton("Copy Working (AdsPower)")
+        self.proxy_copy_working_button = QPushButton("Copy Working Proxies")
         self.proxy_copy_working_button.setEnabled(False)
-        self.proxy_copy_working_button.setToolTip("Copy filtered working proxies in their original input format, including credentials, for pasting into AdsPower.")
+        self.proxy_copy_working_button.setToolTip("Copy filtered working proxies in their original input format. Credentials are included only in this explicit copy action.")
         self.proxy_copy_working_button.clicked.connect(self.copy_working_proxies_to_clipboard)
         controls.addWidget(self.proxy_copy_working_button)
-        self.proxy_adspower_export_button = QPushButton("Export AdsPower TXT")
+        self.proxy_adspower_export_button = QPushButton("Export Working TXT")
         self.proxy_adspower_export_button.setEnabled(False)
         self.proxy_adspower_export_button.setToolTip(
-            "Export filtered working proxies in their original AdsPower-compatible format."
+            "Export filtered working proxies in their original input format."
         )
         self.proxy_adspower_export_button.clicked.connect(self.export_working_proxies_adspower)
         controls.addWidget(self.proxy_adspower_export_button)
@@ -2892,15 +2894,15 @@ class MainWindow(QMainWindow):
         self.proxy_status_filter = QComboBox()
         self.proxy_status_filter.addItems(["All statuses", "Working", "Slow", "Failed"])
         self.proxy_status_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_status_filter)
+        self.proxy_status_filter.hide()
         self.proxy_failure_filter = QComboBox()
         self.proxy_failure_filter.addItem("Any failure reason", "")
         self.proxy_failure_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_failure_filter)
+        self.proxy_failure_filter.hide()
         self.proxy_protocol_filter = QComboBox()
         self.proxy_protocol_filter.addItems(["Any protocol", "HTTP", "HTTPS", "SOCKS4", "SOCKS5"])
         self.proxy_protocol_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_protocol_filter)
+        self.proxy_protocol_filter.hide()
         self.proxy_ip_version_filter = QComboBox()
         self.proxy_ip_version_filter.addItems(["Any IP version", "IPv4", "IPv6"])
         self.proxy_ip_version_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
@@ -2909,42 +2911,42 @@ class MainWindow(QMainWindow):
         self.proxy_country_filter.setEditable(True)
         self.proxy_country_filter.addItem("Any country")
         self.proxy_country_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_country_filter)
+        self.proxy_country_filter.hide()
         self.proxy_format_filter = QComboBox()
         self.proxy_format_filter.addItems(["Any format", "URI", "user:pass@host:port", "host:port:user:pass"])
         self.proxy_format_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_format_filter)
-        filter_row.addWidget(QLabel("Max risk"))
+        self.proxy_format_filter.hide()
+        self.proxy_risk_filter.hide()
         self.proxy_risk_filter = QSpinBox()
         self.proxy_risk_filter.setRange(0, 100)
         self.proxy_risk_filter.setValue(100)
         self.proxy_risk_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_risk_filter)
-        filter_row.addWidget(QLabel("Min quality"))
+        self.proxy_risk_filter.hide()
+        self.proxy_min_quality_filter.hide()
         self.proxy_min_quality_filter = QSpinBox()
         self.proxy_min_quality_filter.setRange(0, 100)
         self.proxy_min_quality_filter.setValue(0)
         self.proxy_min_quality_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_min_quality_filter)
-        filter_row.addWidget(QLabel("Max latency"))
+        self.proxy_min_quality_filter.hide()
+        self.proxy_max_latency_filter.hide()
         self.proxy_max_latency_filter = QSpinBox()
         self.proxy_max_latency_filter.setRange(0, 60000)
         self.proxy_max_latency_filter.setSpecialValueText("Any")
         self.proxy_max_latency_filter.setValue(0)
         self.proxy_max_latency_filter.setSuffix(" ms")
         self.proxy_max_latency_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_max_latency_filter)
-        filter_row.addWidget(QLabel("Sort"))
+        self.proxy_max_latency_filter.hide()
+        self.proxy_sort_filter.hide()
         self.proxy_sort_filter = QComboBox()
         self.proxy_sort_filter.addItem("Best quality", "quality")
         self.proxy_sort_filter.addItem("Lowest latency", "latency")
         self.proxy_sort_filter.addItem("Lowest risk", "risk")
         self.proxy_sort_filter.addItem("Original order", "original")
         self.proxy_sort_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        filter_row.addWidget(self.proxy_sort_filter)
+        self.proxy_sort_filter.hide()
         reset_filters = QPushButton("Reset")
         reset_filters.clicked.connect(self.reset_proxy_filters)
-        filter_row.addWidget(reset_filters)
+        reset_filters.hide()
         layout.addLayout(filter_row)
 
         self.proxy_table = QTableWidget(0, 13)
@@ -4158,12 +4160,21 @@ class MainWindow(QMainWindow):
         self.proxy_resume_button.setEnabled(False)
         self.proxy_status.setText(
             f"Resuming {len(resume_endpoints):,} pending proxies…" if resume
-            else "Parsing entries and testing authorized proxies…"
+            else f"Auto-optimizing and checking up to {entry_count:,} authorized proxy entries…"
         )
         # Start the elapsed-time clock for live throughput and ETA reporting.
         self._proxy_run_started_at = time.perf_counter()
-        # Respect the operator-selected concurrency instead of silently forcing 100.
-        concurrency = self.proxy_concurrency.value()
+        # Tune concurrency and bounded timeouts from the batch size automatically.
+        entry_count = sum(
+            1 for line in raw.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        )
+        auto_settings = recommend_proxy_settings(entry_count)
+        self.proxy_concurrency.setValue(auto_settings["concurrency"])
+        self.proxy_timeout.setValue(auto_settings["timeout"])
+        self.proxy_connect_timeout.setValue(auto_settings["connect_timeout"])
+        self.proxy_retry_attempts.setValue(auto_settings["retry_attempts"])
+        concurrency = auto_settings["concurrency"]
         try:
             ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() and self.proxy_use_ipqs.isChecked() else None
         except CredentialStoreError:
@@ -4176,7 +4187,7 @@ class MainWindow(QMainWindow):
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
             retry_attempts=self.proxy_retry_attempts.value(),
             ipqs_api_key=ipqs_api_key,
-            default_scheme=self.proxy_default_protocol.currentData(),
+            default_scheme="http",
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
