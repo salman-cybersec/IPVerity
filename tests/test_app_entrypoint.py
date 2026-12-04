@@ -870,7 +870,7 @@ def test_bulk_proxy_checker_shows_invalid_lines_instead_of_dropping_them():
 
 def test_bulk_proxy_checker_has_original_format_clipboard_export():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert 'QPushButton("Copy Working (AdsPower)")' in source
+    assert 'QPushButton("Copy Working Proxies")' in source
     assert "def copy_working_proxies_to_clipboard(self)" in source
     assert "QApplication.clipboard().setText" in source
     assert "def _working_proxy_source_lines(self)" in source
@@ -987,13 +987,13 @@ def test_adspower_export_uses_original_source_line_and_supports_txt_download():
     export = source.split("def _working_proxy_source_lines", 1)[1].split(
         "def export_quality_proxy_csv", 1
     )[0]
-    assert 'QPushButton("Export AdsPower TXT")' in builder
+    assert 'QPushButton("Export Working TXT")' in builder
     assert "self._proxy_source_lines = raw.splitlines()" in source
     assert 'line_number = item.get("source_line_number")' in export
     assert "source_lines[line_number - 1]" in export
     assert "def export_working_proxies_adspower" in export
     assert 'Text files (*.txt)' in export
-    assert 'ipverity-adspower-proxies.txt' in export
+    assert 'ipverity-working-proxies.txt' in export
 
 def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")

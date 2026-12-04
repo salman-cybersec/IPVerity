@@ -38,7 +38,7 @@ https://proxy.example.net:443
 [2001:4860:4860::1]:1080
 ```
 
-Bulk proxy checking automatically selects bounded concurrency, connection timeout, total timeout and retry settings based on batch size. These settings are hidden from the user and prioritize throughput for large imports while retaining a longer verification window for small batches. Timeouts remain Slow/Unverified rather than confirmed dead proxies. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; it runs automatically for completed exit-IP lookups. Public-provider rate limits and field coverage still apply.
+Bulk proxy checking automatically selects bounded concurrency, connection timeout, total timeout and retry settings based on batch size. These settings are hidden from the user and prioritize throughput for large imports while retaining a longer verification window for small batches. Timeouts remain Slow/Unverified rather than confirmed dead proxies. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; disable it when connectivity-only speed is more important. Public-provider rate limits and field coverage still apply.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
@@ -129,4 +129,4 @@ Bulk proxy results also expose the number of live IP intelligence providers that
 - The Bulk Proxy Checker includes an explicit **Use IPQualityScore API** opt-in. It is off by default because IPQS requests may consume account credits; enabling it makes one provider request per unique working exit IP, subject to the user's plan and rate limits.
 - Provider failures, invalid keys, rate limits and insufficient credits are shown as provider status/errors; IPVerity does not convert them into a zero fraud score.
 - Official documentation: https://www.ipqualityscore.com/documentation/proxy-detection-api/overview
-- Bulk proxy checking uses automatic batch-size-aware settings. Timeouts are classified as slow/unverified where appropriate, not automatically as confirmed dead proxies.
+- Bulk Balanced preset now allows a 20-second response window, an 8-second connection window and up to two bounded retries. Thorough allows 30 seconds and up to two retries. Timeouts are classified as slow/unverified where appropriate, not automatically as confirmed dead proxies.
