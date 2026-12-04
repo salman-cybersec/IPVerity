@@ -38,6 +38,11 @@ def _all_observed_flags(result: dict[str, Any]) -> dict[str, list[bool]]:
             candidates = [result]
     else:
         candidates = [result]
+    # IPQualityScore is an independent optional source. Include its actual
+    # boolean observations even when free geolocation providers also returned.
+    ipqs = result.get("ipqualityscore")
+    if isinstance(ipqs, dict) and ipqs.get("status") == "available":
+        candidates.append(ipqs)
     for candidate in candidates:
         for key in FLAG_WEIGHTS:
             value = candidate.get(key)
@@ -138,6 +143,27 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         if positives and negatives:
             notes.append(f"Conflicting indicators were observed for {label.lower()}; confidence is reduced.")
 
+    # The IPQualityScore fraud score is a provider-reported 0-100 fraud
+    # signal (higher means more suspicious). Keep it separate from our own
+    # weighted score and include it only after a validated successful response.
+    ipqs = result.get("ipqualityscore")
+    if isinstance(ipqs, dict) and ipqs.get("status") == "available":
+        fraud_score = ipqs.get("fraud_score")
+        if (
+            isinstance(fraud_score, int)
+            and not isinstance(fraud_score, bool)
+            and 0 <= fraud_score <= 100
+        ):
+            points = round(fraud_score * 0.60)
+            if points:
+                components["IPQualityScore fraud signal"] = points
+                contributions.append({
+                    "factor": "IPQualityScore fraud signal",
+                    "points": points,
+                    "evidence": f"Provider-reported fraud score {fraud_score}/100; weighted contribution {points}/60",
+                })
+                reasons.append("The available fraud-risk assessment returned an elevated fraud signal.")
+            notes.append("The provider fraud score is an external signal and is not proof of wrongdoing.")
     # ISP/organization text is descriptive metadata, not proof of proxy use or fraud.
     # Do not assign risk points from keyword matches in provider names.
 
@@ -202,7 +228,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    has_observed_evidence = any(observations.values()) or valid_reputation_count
+    has_observed_evidence = any(observations.values()) or valid_reputation_count or (isinstance(ipqs, dict) and ipqs.get("status") == "available" and isinstance(ipqs.get("fraud_score"), int) and not isinstance(ipqs.get("fraud_score"), bool) and 0 <= ipqs.get("fraud_score") <= 100)
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
@@ -240,6 +266,6 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         "risk_reasons": reasons,
         "risk_evidence_notes": notes,
         "risk_summary": summary,
-        "risk_method": "IPVerity weighted evidence model (0-100 risk scale; recency-adjusted community reputation)",
+        "risk_method": "IPVerity weighted evidence model (0-100 risk scale; public feeds, provider fraud signals, network flags and recency-adjusted community reputation)",
         "risk_disclaimer": "This is an automated risk assessment, not proof that an IP owner committed fraud or abuse. Use corroborating evidence before enforcement.",
     }
