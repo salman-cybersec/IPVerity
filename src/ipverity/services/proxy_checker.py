@@ -257,6 +257,7 @@ async def check_proxy(
     """Try independent HTTPS egress services before declaring a proxy failed."""
     attempts: list[dict[str, Any]] = []
     last_result: dict[str, Any] | None = None
+    timeout_count = 0
     for endpoint_index, test_url in enumerate(FALLBACK_TEST_URLS):
         if cancel_event is not None and cancel_event.is_set():
             break
@@ -268,14 +269,15 @@ async def check_proxy(
         checked = await _check_proxy_endpoint(endpoint, test_url=test_url, timeout=timeout, connect_timeout=connect_timeout)
         attempts.append({"endpoint": test_url, "status": checked.get("status"), "error_code": checked.get("error_code")})
         last_result = checked
-        # A timeout is an inconclusive proxy response, not evidence that the
-        # proxy is dead. Stop cycling through four public egress services:
-        # doing so multiplies the timeout for every slow residential gateway.
-        # The batch layer may perform a bounded retry, then keep it Slow /
-        # Unverified instead of counting it as a hard failure.
         if checked.get("error_code") == "timeout":
+            timeout_count += 1
+            # One check service can be blocked independently of the proxy.
+            # Try one alternate endpoint before calling the result unverified.
+            if timeout_count < 2:
+                continue
             checked["status"] = "slow"
-            checked["slow_reason"] = "Proxy did not respond within this check window; connectivity is unverified, not confirmed dead."
+            checked["error_code"] = "timeout"
+            checked["slow_reason"] = "Two independent check endpoints timed out; proxy connectivity is unverified, not confirmed dead."
             checked["check_endpoint"] = test_url
             checked["endpoint_attempts"] = attempts
             checked["endpoint_attempt_count"] = len(attempts)
@@ -288,27 +290,18 @@ async def check_proxy(
             checked["endpoint_attempts"] = attempts
             checked["endpoint_attempt_count"] = len(attempts)
             return checked
+        # Once one independent endpoint has timed out, another non-success
+        # cannot prove the proxy dead. Keep the outcome unverified.
+        if timeout_count:
+            break
     result = last_result or _result_base(endpoint)
     result["check_endpoint"] = None
     result["endpoint_attempts"] = attempts
     result["endpoint_attempt_count"] = len(attempts)
-    # A timeout is not proof that the proxy is dead. Keep it in a separate
-    # unverified/slow state so the UI does not count a slow gateway as a hard
-    # failure or falsely claim that it is working.
-    retryable_errors = {
-        "timeout", "connection_error", "proxy_connection_error",
-        "proxy_dns_error", "http_429", "http_500", "http_502",
-        "http_503", "http_504",
-    }
-    observed_errors = {str(item.get("error_code") or "") for item in attempts}
-    if (
-        "timeout" in observed_errors
-        and observed_errors
-        and observed_errors.issubset(retryable_errors)
-        and result.get("error_code") != "authentication_required"
-    ):
+    if timeout_count and result.get("error_code") != "authentication_required":
         result["status"] = "slow"
-        result["slow_reason"] = "No egress endpoint responded before timeout; proxy remains unverified."
+        result["error_code"] = "timeout"
+        result["slow_reason"] = "At least one independent check endpoint timed out; proxy connectivity is unverified."
     return result
 
 
