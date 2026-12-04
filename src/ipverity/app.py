@@ -2156,7 +2156,7 @@ class MainWindow(QMainWindow):
         heading = QLabel("Application settings")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        description = QLabel("Preferences are stored locally on this device. No API keys or proxy credentials are saved here.")
+        description = QLabel("Preferences are stored locally. Provider API keys are encrypted by the operating system credential manager; proxy passwords are not stored in preferences.")
         description.setObjectName("muted")
         description.setWordWrap(True)
         layout.addWidget(description)
@@ -3677,6 +3677,21 @@ class MainWindow(QMainWindow):
             "RDAP registry": result.get("rdap_registry"),
             "Abuse contact": result.get("abuse_contact"),
         })
+        ipqs = result.get("ipqualityscore") if isinstance(result.get("ipqualityscore"), dict) else {}
+        self._add_result_section("IPQUALITYSCORE — VERIFIED PROVIDER RESPONSE", {
+            "Provider status": ipqs.get("status"),
+            "IPQualityScore fraud score (provider score)": ipqs.get("fraud_score"),
+            "Proxy": ipqs.get("is_proxy"),
+            "VPN": ipqs.get("is_vpn"),
+            "Tor": ipqs.get("is_tor"),
+            "Recent abuse": ipqs.get("recent_abuse"),
+            "Bot activity": ipqs.get("bot_status"),
+            "Frequent abuser": ipqs.get("frequent_abuser"),
+            "ISP": ipqs.get("isp"),
+            "Organization": ipqs.get("organization"),
+            "ASN": ipqs.get("asn"),
+            "Provider error": ipqs.get("error_code") or ipqs.get("message"),
+        })
         self._add_result_section("UNIFIED INTELLIGENCE COVERAGE", {
             "Sources available": result.get("provider_count"),
             "Source status": result.get("provider_status"),
@@ -4038,6 +4053,10 @@ class MainWindow(QMainWindow):
         self._proxy_run_started_at = time.perf_counter()
         # Respect the operator-selected concurrency instead of silently forcing 100.
         concurrency = self.proxy_concurrency.value()
+        try:
+            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            ipqs_api_key = None
         worker = ProxyBatchWorker(
             raw, concurrency,
             endpoints_override=resume_endpoints,
@@ -4045,7 +4064,7 @@ class MainWindow(QMainWindow):
             connect_timeout=self.proxy_connect_timeout.value(),
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
             retry_attempts=self.proxy_retry_attempts.value(),
-            ipqs_api_key=(get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() else None),
+            ipqs_api_key=ipqs_api_key,
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
@@ -4058,11 +4077,11 @@ class MainWindow(QMainWindow):
     def apply_proxy_speed_preset(self, preset: str) -> None:
         """Apply transparent speed/reliability trade-offs for bulk proxy checks."""
         settings = {
-            # Quick avoids retry delays; Thorough spends more time recovering
-            # transient failures. Balanced keeps the existing default behavior.
-            "Quick": {"concurrency": 150, "timeout": 4.0, "connect_timeout": 2.0, "retry_attempts": 0},
-            "Balanced": {"concurrency": 50, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 1},
-            "Thorough": {"concurrency": 50, "timeout": 12.0, "connect_timeout": 5.0, "retry_attempts": 1},
+            # Use a longer response window and bounded retries so slower
+            # residential/mobile gateways are not prematurely discarded.
+            "Quick": {"concurrency": 100, "timeout": 12.0, "connect_timeout": 5.0, "retry_attempts": 1},
+            "Balanced": {"concurrency": 25, "timeout": 20.0, "connect_timeout": 8.0, "retry_attempts": 2},
+            "Thorough": {"concurrency": 15, "timeout": 30.0, "connect_timeout": 12.0, "retry_attempts": 2},
         }
         selected = settings.get(preset)
         if selected is None:
