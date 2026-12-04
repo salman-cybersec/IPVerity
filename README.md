@@ -38,7 +38,7 @@ https://proxy.example.net:443
 [2001:4860:4860::1]:1080
 ```
 
-The **Quick** preset prioritizes connectivity throughput (up to 250 concurrent checks, short timeouts, and no retries). Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; disable it when connectivity-only speed is more important. Public-provider rate limits and field coverage still apply.
+The **Quick** preset prioritizes connectivity throughput (150 concurrent checks, an 8-second total timeout, a 4-second connection timeout, and one bounded retry). **Balanced** uses 75 concurrent checks with 12/6-second timeouts and one retry; **Thorough** uses 40 concurrent checks with 20/10-second timeouts and up to two retries. These are configuration limits, not a guarantee that every network or proxy provider will sustain that throughput. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; disable it when connectivity-only speed is more important. Public-provider rate limits and field coverage still apply.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
