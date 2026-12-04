@@ -157,9 +157,9 @@ def test_ip_lookup_renders_full_intelligence_and_abuse_report_evidence():
     assert '"PRIVACY & ANONYMIZATION DETECTION"' in source
     assert "self.abuse_reports_table = QTableWidget(0, 5)" not in source
     assert "reporter_id" not in source
-    assert '"Source status": result.get("provider_status")' in source
-    assert '"Source differences"' in source
-    assert "source_differences" in source
+    assert '"Checks completed": result.get("provider_count")' in source
+    assert '"Evidence consistency": result.get("comparison_status")' in source
+    assert '"Coverage summary": result.get("provider_field_coverage_summary")' in source
     assert "self.result_layout.takeAt(0)" in source
 
 
@@ -338,13 +338,13 @@ def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
     renderer = source.split("def _add_provider_comparison", 1)[1].split("def show_result", 1)[0]
     assert 'QGroupBox("IPVERITY EVIDENCE VERIFICATION")' in renderer
     assert '["CHECK GROUP", "FIELDS AVAILABLE", "COVERAGE"]' in renderer
-    assert '["FIELD", "SOURCE A", "SOURCE B", "COMPARISON"]' in renderer
+    assert '["FIELD", "CHECK A", "CHECK B", "COMPARISON"]' in renderer
     assert '"Values differ"' in renderer
     assert '"Partial data"' in renderer
     assert '"Not available"' in renderer
     assert "missing values are not treated as negative findings" in renderer
-    assert '"UNIFIED INTELLIGENCE COVERAGE"' in source
-    assert '"Sources available": result.get("provider_count")' in source
+    assert '"IPVERITY EVIDENCE COVERAGE"' in source
+    assert '"Checks completed": result.get("provider_count")' in source
 
 
 def test_provider_comparison_does_not_expose_raw_provider_names_in_ui():
