@@ -179,6 +179,22 @@ def test_invalid_exit_ip_is_not_marked_working(monkeypatch):
     assert "valid IP" in result["recommendation"]
 
 
+def test_check_proxy_stops_fallback_on_timeout_and_marks_unverified(monkeypatch):
+    calls = []
+
+    async def timeout_once(endpoint, *, test_url, timeout=4.0, connect_timeout=None):
+        calls.append(test_url)
+        return {"status": "failed", "error_code": "timeout", "latency_ms": 100}
+
+    monkeypatch.setattr("ipverity.services.proxy_checker._check_proxy_endpoint", timeout_once)
+    result = asyncio.run(check_proxy(parse_proxy("127.0.0.1:8080"), timeout=1.0))
+    assert result["status"] == "slow"
+    assert result["error_code"] == "timeout"
+    assert len(calls) == 1
+    assert result["endpoint_attempt_count"] == 1
+    assert "unverified" in result["slow_reason"].lower()
+
+
 def test_timeout_is_classified(monkeypatch):
     class TimeoutClient(FakeClient):
         async def get(self, url):
