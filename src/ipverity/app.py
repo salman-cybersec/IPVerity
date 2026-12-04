@@ -585,11 +585,26 @@ class LookupWorker(QObject):
                 abuse_future = pool.submit(
                     lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
                 )
-                result = intelligence_future.result()
                 try:
                     ipqs = ipqs_future.result()
                 except Exception:
                     ipqs = {"provider": "IPQualityScore", "status": "unavailable", "error_code": "lookup_failed"}
+                try:
+                    result = intelligence_future.result()
+                except Exception as intelligence_error:
+                    if ipqs.get("status") != "available":
+                        raise IPLookupError(f"IP intelligence providers and IPQualityScore could not complete this lookup: {str(intelligence_error)[:180]}") from intelligence_error
+                    # IPQS is a valid independent fallback: do not discard a
+                    # successful paid-provider result when public geolocation APIs fail.
+                    result = {
+                        "ip": ipqs.get("ip") or self.address,
+                        "source": "IPQualityScore",
+                        "provider_count": 0,
+                        "provider_status": "ipwho.is/ipapi.co unavailable; IPQualityScore available",
+                        "provider_errors": str(intelligence_error)[:240],
+                        "provider_results": {},
+                        "verification_coverage": "IPQualityScore returned a successful response; other public providers were unavailable.",
+                    }
                 result["ipqualityscore"] = ipqs
                 if ipqs.get("status") == "available":
                     for target in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city", "postal", "latitude", "longitude"):
