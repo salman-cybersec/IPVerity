@@ -80,9 +80,9 @@ The **Windows Portable ZIP Build** workflow uses GitHub-hosted Windows and can b
 
 It creates one artifact:
 
-- `IPVerity-Windows-x64` — contains `IPVerity-Windows-x64.zip`. Extract the ZIP and launch `IPVerity/IPVerity.exe`.
+- `IPVerity-Windows-x64` — contains `IPVerity-Windows-x64.zip`. Extract the ZIP and launch `IPVerity.exe` directly from the extracted folder. Keep the accompanying `_internal` folder and all other files together.
 
-The workflow validates the executable's embedded product metadata before creating the ZIP. Workflow artifacts are retained for **90 days**, subject to the repository's artifact-retention policy. Downloaded ZIP files saved on your own computer do not expire.
+The workflow validates the executable's embedded product metadata, starts the packaged application in a Windows smoke test, creates a flat ZIP with `IPVerity.exe` at the extraction root, and checks required root files before upload. Workflow artifacts are retained for **90 days**, subject to the repository's artifact-retention policy. Downloaded ZIP files saved on your own computer do not expire.
 
 This project currently targets a **portable ZIP only**. The workflow does not create an installer or publish a GitHub Release. The packaged application still requires runtime verification on the target Windows computer before distribution.
 
@@ -101,7 +101,7 @@ This project currently targets a **portable ZIP only**. The workflow does not cr
 1. Run the Ubuntu test matrix on GitHub-hosted runners and investigate any failures.
 2. Build the latest portable ZIP on GitHub-hosted Windows.
 3. Run the packaged-app startup smoke test on the Windows runner.
-4. Launch the packaged application on the target Windows computer and verify core UI, network lookup, local storage, secure credential handling, and PDF/CSV exports.
+4. Launch the packaged application on the target Windows computer and verify core UI, network lookup, local storage, secure credential handling, and PDF/CSV exports. A CI startup smoke test does not replace this real-machine check.
 5. Only then consider a public distribution/release process.
 
 ## Branding
