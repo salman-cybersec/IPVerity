@@ -336,8 +336,8 @@ def test_proxy_batch_worker_checks_imported_entries_instead_of_dropping_them(mon
 def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     renderer = source.split("def _add_provider_comparison", 1)[1].split("def show_result", 1)[0]
-    assert 'QGroupBox("PROVIDER VERIFICATION & FIELD COVERAGE")' in renderer
-    assert '["INTELLIGENCE SOURCE", "FIELDS AVAILABLE", "COVERAGE"]' in renderer
+    assert 'QGroupBox("IPVERITY EVIDENCE VERIFICATION")' in renderer
+    assert '["CHECK GROUP", "FIELDS AVAILABLE", "COVERAGE"]' in renderer
     assert '["FIELD", "SOURCE A", "SOURCE B", "COMPARISON"]' in renderer
     assert '"Values differ"' in renderer
     assert '"Partial data"' in renderer
@@ -350,7 +350,7 @@ def test_ip_lookup_renders_provider_coverage_and_field_comparison_tables():
 def test_provider_comparison_does_not_expose_raw_provider_names_in_ui():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     renderer = source.split("def _add_provider_comparison", 1)[1].split("def show_result", 1)[0]
-    assert 'label = f"Source {\'A\' if row == 0 else \'B\'}"' in renderer
+    assert 'label = f"Check {\'A\' if row == 0 else \'B\'}"' in renderer
     assert '"ipwho.is"' not in renderer
     assert '"ipapi.co"' not in renderer
 
@@ -1003,15 +1003,15 @@ def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
     filtered = source.split("def apply_proxy_filters", 1)[1].split(
         "def reset_proxy_filters", 1
     )[0]
-    assert "QTableWidget(0, 16)" in builder
-    assert '"IP data sources"' in builder
-    assert '"IPQS fraud score"' in builder
-    assert '"IPQS status"' in builder
-    assert '"Threat feed hits"' in builder
+    assert "QTableWidget(0, 13)" in builder
+    assert '"IP data sources"' not in builder
+    assert '"IPQS fraud score"' not in builder
+    assert '"IPQS status"' not in builder
+    assert '"Threat feed matches"' in builder
     for renderer in (live, filtered):
         assert 'result.get("public_feed_matches", "—")' in renderer
-        assert 'hit.get("source")' in renderer
-        assert "No matching record in the checked public feeds." in renderer
+        assert 'hit.get("source")' not in renderer
+        assert "consolidated risk estimate already includes validated reputation signals" in renderer
 
 
 def test_bulk_proxy_checker_keeps_duplicate_input_rows_for_individual_results():
