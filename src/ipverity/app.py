@@ -78,7 +78,7 @@ def _create_window_icon() -> QIcon:
 
 def ip_quality_band(score: Any) -> tuple[str, str]:
     """Map a validated 0-100 risk score to the user-facing IP quality band and accent."""
-    if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+    if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100 or item.get("risk_assessment_status") == "unrated":
         return "Not scored", "#64748b"
     if score == 0:
         return "No indicators", "#64748b"
@@ -130,7 +130,7 @@ def summarize_ip_risk_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
         checked_at = item.get("checked_at")
         if not isinstance(ip, str) or not ip.strip():
             continue
-        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100 or item.get("risk_assessment_status") == "unrated":
             continue
         if not isinstance(checked_at, str) or not checked_at.strip():
             continue
@@ -177,7 +177,7 @@ def summarize_dashboard_risk_changes(rows: list[dict[str, Any]]) -> dict[str, An
             address = str(ipaddress.ip_address(raw_ip.strip()))
         except ValueError:
             continue
-        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100 or item.get("risk_assessment_status") == "unrated":
             continue
         if not isinstance(raw_time, str) or not raw_time.strip():
             continue
@@ -312,6 +312,7 @@ def summarize_dashboard_ip_investigation(
         if isinstance(item.get("risk_score"), int)
         and not isinstance(item.get("risk_score"), bool)
         and 0 <= item["risk_score"] <= 100
+        and item.get("risk_assessment_status") != "unrated"
     ]
     risk_change = None
     if len(scored) >= 2:
@@ -339,7 +340,7 @@ def summarize_dashboard_ip_risk(rows: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         score = item.get("risk_score")
         checked_at = item.get("checked_at")
-        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+        if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100 or item.get("risk_assessment_status") == "unrated":
             continue
         if not isinstance(checked_at, str):
             continue
@@ -452,7 +453,11 @@ def summarize_dashboard_security_events(rows: list[dict[str, Any]]) -> dict[str,
             continue
 
         score = item.get("risk_score")
-        valid_score = isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
+        valid_score = (
+            isinstance(score, int) and not isinstance(score, bool)
+            and 0 <= score <= 100
+            and item.get("risk_assessment_status") != "unrated"
+        )
         level = str(item.get("risk_level") or "").strip().casefold()
         if level not in {"critical", "high", "elevated", "medium", "moderate", "guarded", "low", "minimal"}:
             level = ("critical" if valid_score and score >= 80 else
