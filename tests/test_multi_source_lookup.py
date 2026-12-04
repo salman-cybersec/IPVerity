@@ -472,7 +472,7 @@ def test_single_provider_is_not_reported_as_provider_agreement(monkeypatch):
     assert result["provider_field_coverage"]["ipwho.is"]["available_count"] == 2
     assert result["provider_field_coverage"]["ipwho.is"]["total_fields"] > 2
     assert "missing_fields" in result["provider_field_coverage"]["ipwho.is"]
-    assert "1 of 2 IP intelligence providers" in result["verification_coverage"]
+    assert "1 of 2 primary IP intelligence providers" in result["verification_coverage"]
 
 
 def test_two_providers_report_field_level_coverage_without_inventing_missing_flags(monkeypatch):
