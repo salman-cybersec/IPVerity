@@ -11,6 +11,7 @@ from typing import Any
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.risk_score import calculate_risk
 from ipverity.services.public_reputation import lookup_public_reputation_batch
+from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 
 MAX_ENRICHED_EXIT_IPS = 5000
@@ -157,6 +158,13 @@ def enrich_proxy_results(
             # Feed outages must never turn a working proxy into a failed check.
             reputation_by_ip = {}
 
+    vpn_evidence_by_ip: dict[str, dict[str, Any]] = {}
+    if unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        try:
+            vpn_evidence_by_ip = lookup_vpn_proxy_evidence_batch(unique_ips, timeout=8.0)
+        except Exception:
+            vpn_evidence_by_ip = {}
+
     for item in results:
         address = item.get("exit_ip")
         details = lookups.get(str(address)) if address else None
@@ -223,4 +231,28 @@ def enrich_proxy_results(
             item["intelligence_note"] = (
                 "No verified intelligence fields were returned for this exit IP."
             )
+
+    # Independent public VPN/proxy lists add positive evidence without turning
+    # a missing match or unavailable feed into a negative verdict.
+    for item in results:
+        address = str(item.get("exit_ip") or "")
+        evidence = vpn_evidence_by_ip.get(address)
+        if not evidence:
+            continue
+        item["vpn_proxy_evidence"] = evidence.get("matches", [])
+        item["vpn_proxy_sources"] = evidence.get("sources", [])
+        item["vpn_proxy_feed_status"] = evidence.get("status")
+        item["vpn_proxy_feeds_checked"] = evidence.get("feeds_checked")
+        if evidence.get("is_vpn") is True:
+            item["is_vpn"] = True
+        if evidence.get("is_proxy") is True:
+            item["is_proxy"] = True
+        if evidence.get("is_vpn") is True or evidence.get("is_proxy") is True:
+            item.update(calculate_risk({
+                "is_vpn": item.get("is_vpn"),
+                "is_proxy": item.get("is_proxy"),
+                "is_tor": item.get("is_tor"),
+                "is_hosting": item.get("is_hosting"),
+                "is_relay": item.get("is_relay"),
+            }, item.get("reputation")))
     return results
