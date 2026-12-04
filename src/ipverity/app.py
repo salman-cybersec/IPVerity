@@ -2465,6 +2465,7 @@ class MainWindow(QMainWindow):
             ("Residential proxy", display_flag(result.get("is_residential_proxy")), flag_observation("is_residential_proxy", result.get("is_residential_proxy"))),
             ("Relay", display_flag(result.get("is_relay")), flag_observation("is_relay", result.get("is_relay"))),
             ("Public threat intelligence", feed_summary, f"{len(feed_hits)} matching record(s) across checked feeds" if isinstance(feed_hits, list) else "Feed evidence unavailable"),
+            ("IPQualityScore fraud score", str(result.get("ipqualityscore_fraud_score")) if isinstance(result.get("ipqualityscore_fraud_score"), (int, float)) else "Not configured / unavailable", "Official IPQS provider score; separate from IPVerity estimate"),
             ("IPVerity risk estimate", f"{risk}/100" if isinstance(risk, int) else "Unknown", result.get("risk_summary") or "Insufficient evidence"),
             ("Network owner", result.get("organization") or result.get("isp") or "Unknown", "Public network registration and geolocation sources"),
             ("Country", result.get("country") or "Unknown", "Public geolocation sources"),
@@ -3685,6 +3686,21 @@ class MainWindow(QMainWindow):
         self._add_result_section("IPQUALITYSCORE — VERIFIED PROVIDER RESPONSE", {
             "Provider status": ipqs.get("status"),
             "IPQualityScore fraud score (provider score)": ipqs.get("fraud_score"),
+            "Proxy": ipqs.get("is_proxy"),
+            "VPN": ipqs.get("is_vpn"),
+            "Tor": ipqs.get("is_tor"),
+            "Recent abuse": ipqs.get("recent_abuse"),
+            "Bot activity": ipqs.get("bot_status"),
+            "Frequent abuser": ipqs.get("frequent_abuser"),
+            "ISP": ipqs.get("isp"),
+            "Organization": ipqs.get("organization"),
+            "ASN": ipqs.get("asn"),
+            "Provider error": ipqs.get("error_code") or ipqs.get("message"),
+        })
+        ipqs = result.get("ipqualityscore") if isinstance(result.get("ipqualityscore"), dict) else {}
+        self._add_result_section("IPQUALITYSCORE — PROVIDER RESULTS", {
+            "Provider status": ipqs.get("status"),
+            "IPQualityScore fraud score (official provider score)": ipqs.get("fraud_score"),
             "Proxy": ipqs.get("is_proxy"),
             "VPN": ipqs.get("is_vpn"),
             "Tor": ipqs.get("is_tor"),
