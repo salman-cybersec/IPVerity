@@ -651,6 +651,25 @@ class LookupWorker(QObject):
 
 
 
+class IPQualityScoreTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, api_key: str) -> None:
+        super().__init__()
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            result = lookup_ipqualityscore("8.8.8.8", api_key=self.api_key, timeout=8.0)
+            if result.get("status") == "available":
+                self.finished.emit(result)
+            else:
+                self.failed.emit("IPQualityScore test failed: " + str(result.get("error_code") or result.get("message") or result.get("status")))
+        except Exception as exc:
+            self.failed.emit("IPQualityScore test failed: " + str(exc)[:180])
+
+
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
     connectivity_ready = Signal(list, list)
@@ -2236,6 +2255,9 @@ class MainWindow(QMainWindow):
         ipqs_save = QPushButton("Save IPQS key securely")
         ipqs_save.clicked.connect(self.save_ipqs_provider_key)
         ipqs_row.addWidget(ipqs_save)
+        self.ipqs_test_button = QPushButton("Test key")
+        self.ipqs_test_button.clicked.connect(self.test_ipqs_provider_key)
+        ipqs_row.addWidget(self.ipqs_test_button)
         ipqs_remove = QPushButton("Remove IPQS key")
         ipqs_remove.clicked.connect(self.remove_ipqs_provider_key)
         ipqs_row.addWidget(ipqs_remove)
@@ -2304,6 +2326,30 @@ class MainWindow(QMainWindow):
             return
         self.ipqs_key_input.clear()
         self.settings_status.setText("IPQualityScore API key saved securely. New IP lookups will use the provider response.")
+
+    def test_ipqs_provider_key(self) -> None:
+        key = self.ipqs_key_input.text().strip()
+        if not key:
+            self.settings_status.setText("Paste an IPQualityScore key to test it.")
+            return
+        self.ipqs_test_button.setEnabled(False)
+        self.settings_status.setText("Testing IPQualityScore key against 8.8.8.8…")
+        self._start_thread(
+            IPQualityScoreTestWorker(key),
+            self.show_ipqs_test_success,
+            self.show_ipqs_test_error,
+        )
+
+    def show_ipqs_test_success(self, result: dict[str, Any]) -> None:
+        self.ipqs_test_button.setEnabled(True)
+        self.settings_status.setText(
+            "IPQualityScore key verified. Test IP fraud score: "
+            + str(result.get("fraud_score", "not returned"))
+        )
+
+    def show_ipqs_test_error(self, message: str) -> None:
+        self.ipqs_test_button.setEnabled(True)
+        self.settings_status.setText(message)
 
     def remove_ipqs_provider_key(self) -> None:
         try:
