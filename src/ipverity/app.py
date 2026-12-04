@@ -4653,11 +4653,11 @@ class MainWindow(QMainWindow):
             return
         QApplication.clipboard().setText("\n".join(copied))
         self.proxy_status.setText(
-            f"Copied {len(copied):,} working proxies in original format. Paste into AdsPower."
+            f"Copied {len(copied):,} working proxies in original format."
         )
 
     def export_working_proxies_adspower(self) -> None:
-        """Export filtered working proxies as an AdsPower-ready plain-text list."""
+        """Export filtered working proxies as a plain-text list."""
         copied = self._working_proxy_source_lines()
         if not copied:
             QMessageBox.information(
@@ -4666,7 +4666,7 @@ class MainWindow(QMainWindow):
             )
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export AdsPower proxy list", "ipverity-adspower-proxies.txt",
+            self, "Export working proxy list", "ipverity-working-proxies.txt",
             "Text files (*.txt)",
         )
         if not path:
@@ -4677,10 +4677,10 @@ class MainWindow(QMainWindow):
             with open(path, "w", encoding="utf-8", newline="\n") as output:
                 output.write("\n".join(copied) + "\n")
             self.proxy_status.setText(
-                f"AdsPower TXT exported: {len(copied):,} working proxies."
+                f"Working proxy TXT exported: {len(copied):,} entries."
             )
         except OSError as exc:
-            QMessageBox.critical(self, "AdsPower export failed", str(exc))
+            QMessageBox.critical(self, "Proxy TXT export failed", str(exc))
 
     def export_quality_proxy_csv(self) -> None:
         """Export working proxies rated Good or Excellent from the current view."""
