@@ -149,7 +149,7 @@ def enrich_proxy_results(
                 "asn": details.get("asn"),
                 "is_proxy": details.get("is_proxy"),
                 "is_vpn": details.get("is_vpn"),
-                "is_tor": details.get("is_tor"),
+                "is_tor": (True if reputation and reputation.get("is_tor") is True else details.get("is_tor")),
                 "is_hosting": details.get("is_hosting"),
                 "is_relay": details.get("is_relay"),
                 "is_residential_proxy": details.get("is_residential_proxy"),
