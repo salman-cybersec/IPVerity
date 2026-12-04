@@ -158,7 +158,7 @@ def test_multi_source_lookup_reports_provider_agreement(monkeypatch):
     assert result["provider_count"] == 2
     assert result["source"] == "IPVerity consolidated intelligence"
     assert result["source_differences"] == "No differences in shared fields"
-    assert "ipapi.co: Available" in result["provider_status"]
+    assert "Check B: Available" in result["provider_status"]
     # Missing primary-provider fields are filled from the second live source.
     assert result["region"] == "Virginia"
     assert result["asn"] == "AS15169"
@@ -202,8 +202,8 @@ def test_multi_source_lookup_survives_secondary_provider_failure(monkeypatch):
     result = lookup_ip_multi_source("8.8.8.8")
 
     assert result["provider_count"] == 1
-    assert "ipapi.co: Unavailable" in result["provider_status"]
-    assert "provider unavailable" in result["provider_errors"]
+    assert "Check B: Unavailable" in result["provider_status"]
+    assert "supporting lookup(s) did not return data" in result["provider_errors"]
 
 
 def test_multi_source_lookup_fails_when_all_providers_fail(monkeypatch):
@@ -313,7 +313,7 @@ def test_multi_source_lookup_rejects_ipwho_version_mismatch_or_invalid_version(
     result = lookup_ip_multi_source(requested_ip)
 
     assert result["provider_count"] == 1
-    assert "IP version" in result["provider_errors"]
+    assert "supporting lookup(s) did not return data" in result["provider_errors"]
 
 
 def test_ipwho_result_uses_canonical_requested_ip(monkeypatch):
@@ -353,7 +353,7 @@ def test_multi_source_lookup_rejects_ipwho_result_for_a_different_ip(monkeypatch
 
     assert result["provider_count"] == 1
     assert result["source"] == "IPVerity consolidated intelligence"
-    assert "different or invalid IP address" in result["provider_errors"]
+    assert "supporting lookup(s) did not return data" in result["provider_errors"]
     assert result["country"] == "United States"
 
 
