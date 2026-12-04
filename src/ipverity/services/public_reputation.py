@@ -20,6 +20,7 @@ FEEDS = {
     "Feodo Tracker": "https://feodotracker.abuse.ch/downloads/ipblocklist.csv",
     "Blocklist.de": "https://www.blocklist.de/downloads/export-ips_all.txt",
     "SANS DShield Threat Intelligence": "https://isc.sans.edu/feeds/threatintel.txt",
+    "Tor Project Exit Nodes": "https://check.torproject.org/torbulkexitlist",
 }
 _CACHE_TTL = 3600  # Respect SANS DShield's once-per-hour feed guidance.
 _CACHE_LOCK = threading.Lock()
@@ -124,6 +125,10 @@ def _build_reputation_result(
         results.append(hit)
 
     successful_feeds = len(feed_data)
+    tor_exit_detected = (
+        "Tor Project Exit Nodes" in feed_data
+        and ip in feed_data["Tor Project Exit Nodes"][0]
+    )
     return {
         "provider": "Public threat intelligence",
         "source": " + ".join(hit["source"] for hit in results) or "Public threat feeds",
@@ -141,7 +146,8 @@ def _build_reputation_result(
             ),
             default=None,
         ),
-        "categories": ["malicious infrastructure"] if results else [],
+        "categories": (["Tor exit node"] if tor_exit_detected else []) + (["malicious infrastructure"] if any(hit["source"] != "Tor Project Exit Nodes" for hit in results) else []),
+        "is_tor": True if tor_exit_detected else None,
         "reports": [],
         "public_feed_hits": results,
         "feeds_checked": successful_feeds,
