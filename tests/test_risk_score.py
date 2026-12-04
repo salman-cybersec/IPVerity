@@ -206,8 +206,6 @@ def test_risk_contributions_explain_each_weighted_factor_without_changing_score(
     assert contributions["Tor exit activity"]["points"] == 36
     assert "2 positive" in contributions["Tor exit activity"]["evidence"]
     assert "conflicting negative" in contributions["Proxy infrastructure"]["evidence"]
-    assert contributions["Hosting/datacenter network context"]["points"] == 5
-    assert "Example Cloud Hosting" in contributions["Hosting/datacenter network context"]["evidence"]
     assert contributions["Community abuse reputation"]["points"] > 0
     assert "Confidence 80/100" in contributions["Community abuse reputation"]["evidence"]
 
@@ -237,17 +235,16 @@ def test_risk_contributions_preserve_weighted_points_before_score_cap():
     assert result["risk_score"] == 100
     assert result["risk_uncapped_points"] >= 100
 
-def test_network_provider_name_context_is_weak_and_explained():
+def test_network_provider_name_context_does_not_create_risk_points():
     result = calculate_risk({"isp": "Example VPN Provider", "is_vpn": False})
-    assert result["risk_score"] == 3
-    assert any(item["factor"] == "Network provider-name risk context" for item in result["risk_contributions"])
-    assert any("false positives" in note for note in result["risk_evidence_notes"])
+    assert result["risk_score"] == 0
+    assert not any("provider-name risk context" in item["factor"] for item in result["risk_contributions"])
 
 
-def test_provider_name_context_is_capped_for_multiple_matches():
+def test_multiple_provider_name_keywords_do_not_create_risk_points():
     result = calculate_risk({"isp": "Bulletproof anonymous VPN proxy network"})
-    contribution = next(item for item in result["risk_contributions"] if item["factor"] == "Network provider-name risk context")
-    assert contribution["points"] <= 8
+    assert result["risk_score"] == 0
+    assert result["risk_level"] == "Unknown"
 
 @pytest.mark.parametrize(
     "provider_results",
