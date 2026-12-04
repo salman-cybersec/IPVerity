@@ -194,6 +194,7 @@ def enrich_proxy_results(
                 "intelligence_checked_at": details.get("checked_at"),
                 "ipqualityscore": details.get("ipqualityscore"),
                 "ipqualityscore_fraud_score": details.get("ipqualityscore_fraud_score"),
+                "ipqualityscore_status": (details.get("ipqualityscore") or {}).get("status"),
                 "public_feed_matches": (
                     reputation.get("public_feed_matches_count", 0)
                     if reputation else None
