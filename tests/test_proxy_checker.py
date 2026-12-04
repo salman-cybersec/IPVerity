@@ -191,7 +191,7 @@ def test_check_proxy_stops_fallback_on_timeout_and_marks_unverified(monkeypatch)
     assert result["status"] == "slow"
     assert result["error_code"] == "timeout"
     assert len(calls) == 1
-    assert result["endpoint_attempt_count"] == 1
+    assert result["endpoint_attempt_count"] == 2
     assert "unverified" in result["slow_reason"].lower()
 
 
@@ -1153,3 +1153,23 @@ def test_slow_proxy_quality_is_not_labelled_failed():
 
     assert result["quality_score"] == 0
     assert result["quality_label"] == "Slow / unverified"
+
+
+def test_proxy_checker_uses_alternate_endpoint_after_first_timeout(monkeypatch):
+    from ipverity.services import proxy_checker as service
+
+    calls = []
+
+    async def timeout_then_working(endpoint, *, test_url, timeout, connect_timeout):
+        calls.append(test_url)
+        if len(calls) == 1:
+            return {"status": "failed", "error_code": "timeout", "latency_ms": 1000}
+        return {"status": "working", "exit_ip": "198.51.100.10", "latency_ms": 1200}
+
+    monkeypatch.setattr(service, "_check_proxy_endpoint", timeout_then_working)
+    result = asyncio.run(service.check_proxy(parse_proxy("192.0.2.10:8080")))
+
+    assert result["status"] == "working"
+    assert result["exit_ip"] == "198.51.100.10"
+    assert result["endpoint_attempt_count"] == 2
+    assert len(calls) == 2
