@@ -31,14 +31,29 @@ def _parse_feed(name: str, body: str) -> tuple[set[str], dict[str, str]]:
     addresses: set[str] = set()
     first_seen: dict[str, str] = {}
     if name == "Feodo Tracker":
-        for row in csv.DictReader(line for line in body.splitlines() if not line.lstrip().startswith("#")):
+        # Feodo publishes its CSV header as a comment (for example
+        # "# first_seen_utc,dst_ip,..."). Preserve and normalize that header;
+        # dropping every comment line makes DictReader mistake the first data
+        # row for column names and silently returns zero threat matches.
+        csv_lines: list[str] = []
+        for line in body.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if stripped.startswith("#"):
+                candidate = stripped.lstrip("#").strip()
+                if "dst_ip" in candidate.casefold() and "first_seen" in candidate.casefold():
+                    csv_lines.append(candidate)
+                continue
+            csv_lines.append(line)
+        for row in csv.DictReader(csv_lines):
             raw_ip = (row.get("dst_ip") or row.get("ip") or "").strip()
             try:
                 ip = str(ipaddress.ip_address(raw_ip))
             except ValueError:
                 continue
             addresses.add(ip)
-            seen = (row.get("first_seen") or row.get("firstseen") or "").strip()
+            seen = (row.get("first_seen_utc") or row.get("first_seen") or row.get("firstseen") or "").strip()
             if seen:
                 first_seen[ip] = seen
     elif name == "SANS DShield Threat Intelligence":
