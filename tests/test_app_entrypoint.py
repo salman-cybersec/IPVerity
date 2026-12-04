@@ -852,6 +852,16 @@ def test_proxy_result_filters_compare_original_input_format():
     assert 'result.get("input_format", "Unknown") != format_filter' in full
 
 
+def test_bulk_proxy_filter_widgets_are_created_before_first_use():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    builder = source.split("def _build_proxy_tab", 1)[1].split("def _build_auth_proxy_tab", 1)[0]
+    for name in ("proxy_risk_filter", "proxy_min_quality_filter", "proxy_max_latency_filter", "proxy_sort_filter"):
+        creation = builder.index(f"self.{name} = ")
+        first_use = builder.index(f"self.{name}.", creation + 1)
+        assert creation < first_use
+    assert "self.proxy_risk_filter.hide()" in builder
+
+
 def test_proxy_failed_pdf_button_is_created_before_it_is_used_during_tab_build():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     builder = source.split("def _build_proxy_tab", 1)[1].split("def ", 1)[0]
