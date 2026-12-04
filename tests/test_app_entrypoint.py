@@ -789,9 +789,9 @@ def test_proxy_history_search_filters_and_full_export_are_connected():
 def test_bulk_proxy_checker_defaults_to_speed_first_preset():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     controls = source.split("self.proxy_speed_preset = QComboBox()", 1)[1].split("self.proxy_enrich_exit_ips", 1)[0]
-    assert 'self.proxy_speed_preset.setCurrentText("Balanced")' in controls
-    assert 'self.apply_proxy_speed_preset("Balanced")' in source
-    assert '"Balanced": {"concurrency": 50, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 1}' in source
+    assert 'self.proxy_speed_preset.setCurrentText("Quick")' in controls
+    assert 'self.apply_proxy_speed_preset("Quick")' in source
+    assert '"Quick": {"concurrency": 150, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 1}' in source
 
 
 def test_proxy_batch_worker_format_filter_does_not_drop_mixed_supported_inputs(monkeypatch):
