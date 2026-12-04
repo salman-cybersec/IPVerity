@@ -2400,7 +2400,7 @@ class MainWindow(QMainWindow):
             ("Hosting / datacenter", display_flag(result.get("is_hosting")), flag_observation("is_hosting", result.get("is_hosting"))),
             ("Residential proxy", display_flag(result.get("is_residential_proxy")), flag_observation("is_residential_proxy", result.get("is_residential_proxy"))),
             ("Relay", display_flag(result.get("is_relay")), flag_observation("is_relay", result.get("is_relay"))),
-            ("Public threat intelligence", feed_summary, str(reputation.get("evidence_count") or 0) + " matching record(s) across checked feeds"),
+            ("Public threat intelligence", feed_summary, f"{len(feed_hits)} matching record(s) across checked feeds" if isinstance(feed_hits, list) else "Feed evidence unavailable"),
             ("IPVerity risk estimate", f"{risk}/100" if isinstance(risk, int) else "Unknown", result.get("risk_summary") or "Insufficient evidence"),
             ("Network owner", result.get("organization") or result.get("isp") or "Unknown", "Public network registration and geolocation sources"),
             ("Country", result.get("country") or "Unknown", "Public geolocation sources"),
