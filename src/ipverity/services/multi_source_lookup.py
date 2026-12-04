@@ -562,7 +562,8 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "provider_field_coverage_summary": field_coverage_summary,
         "verification_coverage": (
             "Live lookup completed using IPVerity's consolidated public intelligence. "
-            + f"{len(results)} of 2 IP intelligence providers returned data. "
+            + f"{sum(1 for name in results if name in {'ipwho.is', 'ipapi.co'})} of 2 primary IP intelligence providers returned data. "
+            + ("The no-token IPinfo fallback supplied additional baseline details. " if "ipinfo.io" in results else "")
             + "Missing fields are not treated as negative findings. "
             + "Optional reputation evidence is included when configured."
         ),

@@ -241,6 +241,8 @@ def test_ipinfo_is_used_as_no_token_fallback_when_primary_sources_fail(monkeypat
     assert result["city"] == "Mountain View"
     assert result["asn"] == "AS15169"
     assert "IPinfo fallback: Available" in result["provider_status"]
+    assert "0 of 2 primary IP intelligence providers" in result["verification_coverage"]
+    assert "IPinfo fallback supplied additional baseline details" in result["verification_coverage"]
 
 
 def test_multi_source_lookup_fails_when_all_providers_and_ipinfo_fail(monkeypatch):
