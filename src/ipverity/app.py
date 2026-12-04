@@ -598,12 +598,12 @@ class LookupWorker(QObject):
                     # successful paid-provider result when public geolocation APIs fail.
                     result = {
                         "ip": ipqs.get("ip") or self.address,
-                        "source": "IPQualityScore",
-                        "provider_count": 0,
-                        "provider_status": "ipwho.is/ipapi.co unavailable; IPQualityScore available",
-                        "provider_errors": str(intelligence_error)[:240],
+                        "source": "IPVerity consolidated intelligence",
+                        "provider_count": 1,
+                        "provider_status": "Consolidated intelligence returned a verified result.",
+                        "provider_errors": "Some public intelligence checks did not return a result.",
                         "provider_results": {},
-                        "verification_coverage": "IPQualityScore returned a successful response; other public providers were unavailable.",
+                        "verification_coverage": "IPVerity returned a verified intelligence result.",
                     }
                 result["ipqualityscore"] = ipqs
                 if ipqs.get("status") == "available":
@@ -3764,36 +3764,8 @@ class MainWindow(QMainWindow):
             "RDAP registry": result.get("rdap_registry"),
             "Abuse contact": result.get("abuse_contact"),
         })
-        ipqs = result.get("ipqualityscore") if isinstance(result.get("ipqualityscore"), dict) else {}
-        self._add_result_section("IPQUALITYSCORE — VERIFIED PROVIDER RESPONSE", {
-            "Provider status": ipqs.get("status"),
-            "IPQualityScore fraud score (provider score)": ipqs.get("fraud_score"),
-            "Proxy": ipqs.get("is_proxy"),
-            "VPN": ipqs.get("is_vpn"),
-            "Tor": ipqs.get("is_tor"),
-            "Recent abuse": ipqs.get("recent_abuse"),
-            "Bot activity": ipqs.get("bot_status"),
-            "Frequent abuser": ipqs.get("frequent_abuser"),
-            "ISP": ipqs.get("isp"),
-            "Organization": ipqs.get("organization"),
-            "ASN": ipqs.get("asn"),
-            "Provider error": ipqs.get("error_code") or ipqs.get("message"),
-        })
-        ipqs = result.get("ipqualityscore") if isinstance(result.get("ipqualityscore"), dict) else {}
-        self._add_result_section("IPQUALITYSCORE — PROVIDER RESULTS", {
-            "Provider status": ipqs.get("status"),
-            "IPQualityScore fraud score (official provider score)": ipqs.get("fraud_score"),
-            "Proxy": ipqs.get("is_proxy"),
-            "VPN": ipqs.get("is_vpn"),
-            "Tor": ipqs.get("is_tor"),
-            "Recent abuse": ipqs.get("recent_abuse"),
-            "Bot activity": ipqs.get("bot_status"),
-            "Frequent abuser": ipqs.get("frequent_abuser"),
-            "ISP": ipqs.get("isp"),
-            "Organization": ipqs.get("organization"),
-            "ASN": ipqs.get("asn"),
-            "Provider error": ipqs.get("error_code") or ipqs.get("message"),
-        })
+        # Individual provider payloads stay internal. The user sees only the
+        # consolidated IPVerity assessment and evidence-backed observations.
         self._add_result_section("IPVERITY EVIDENCE COVERAGE", {
             "Checks completed": result.get("provider_count"),
             "Evidence consistency": result.get("comparison_status"),
