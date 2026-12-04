@@ -49,3 +49,23 @@ def test_empty_api_key_is_rejected_before_storage(monkeypatch):
         credentials.save_abuseipdb_key("  ")
 
     request.assert_not_called()
+
+
+def test_save_and_read_ipqualityscore_key_uses_os_credential_store(monkeypatch):
+    backend = FakeBackend()
+    store = {}
+    monkeypatch.setattr(credentials.keyring, "get_keyring", lambda: backend)
+    monkeypatch.setattr(credentials.keyring, "set_password", lambda service, account, value: store.update({(service, account): value}))
+    monkeypatch.setattr(credentials.keyring, "get_password", lambda service, account: store.get((service, account)))
+    credentials.save_ipqualityscore_key("  ipqs-secret  ")
+    assert credentials.get_ipqualityscore_key() == "ipqs-secret"
+    assert store[("IPVerity", "ipqualityscore-api-key")] == "ipqs-secret"
+
+
+def test_delete_ipqualityscore_key_uses_os_credential_store(monkeypatch):
+    backend = FakeBackend()
+    deleted = []
+    monkeypatch.setattr(credentials.keyring, "get_keyring", lambda: backend)
+    monkeypatch.setattr(credentials.keyring, "delete_password", lambda service, account: deleted.append((service, account)))
+    credentials.delete_ipqualityscore_key()
+    assert deleted == [("IPVerity", "ipqualityscore-api-key")]
