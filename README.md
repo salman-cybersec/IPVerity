@@ -10,9 +10,9 @@ IPVerity is a Windows-first desktop application for IP intelligence and authoriz
 
 The application includes:
 
-- Public IPv4/IPv6 validation and multi-source IP intelligence lookups.
+- Public IPv4/IPv6 validation and multi-source IP intelligence lookups using ipwho.is and ipapi.co, with an unauthenticated IPinfo fallback when both primary providers fail.
 - Optional, non-commercial ip-api.com proxy/hosting flag helper (not a maliciousness reputation source; HTTP transport and service terms limit its suitability for production integration).
-- Network ownership, ASN, RDAP registration, geolocation, and privacy/anonymization indicators where sources provide data.
+- Network ownership, ASN, RDAP registration, geolocation, and privacy/anonymization indicators where sources provide data. The no-token IPinfo fallback is deliberately reserved for primary-provider outages because its public endpoint has a shared 1,000-request/day client-IP limit.
 - Explainable heuristic risk scoring with evidence contributions and explicit unavailable/unknown states.
 - Read-only AbuseIPDB reputation lookup with secure credential-manager integration and evidence limitations.
 - A local SQLite history and SOC-style dashboard with risk trends, risk distribution, network intelligence summaries, security events, risk-change timelines, IP investigation drill-down, and side-by-side IP comparison.

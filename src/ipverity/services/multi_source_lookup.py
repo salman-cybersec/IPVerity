@@ -305,6 +305,78 @@ def _comparison_value(value: Any, field: str = "") -> str:
     return text
 
 
+def _lookup_ipinfo(ip: str, timeout: float) -> dict[str, Any]:
+    """Last-resort no-token IPinfo lookup for country, city and ASN coverage.
+
+    IPinfo's unauthenticated public endpoint is shared-limited (currently
+    1,000 requests/day per client IP); use it only when both primary sources
+    fail so it remains a resilience fallback rather than a routine third hit.
+    """
+    response = _get_with_rate_limit_retry(
+        f"https://ipinfo.io/{ip}/json",
+        timeout=min(timeout, 6.0),
+        follow_redirects=False,
+        headers={"User-Agent": "IPVerity/0.1.0", "Accept": "application/json"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise IPLookupError("IPinfo returned an invalid response.")
+    returned_ip = payload.get("ip")
+    if returned_ip not in (None, ""):
+        try:
+            if ipaddress.ip_address(returned_ip) != ipaddress.ip_address(ip):
+                raise IPLookupError("IPinfo returned data for a different IP address.")
+        except ValueError as exc:
+            raise IPLookupError("IPinfo returned an invalid IP address.") from exc
+    for field in ("city", "region", "country", "org", "hostname", "timezone"):
+        if payload.get(field) is not None and not isinstance(payload[field], str):
+            raise IPLookupError(f"IPinfo returned an invalid {field} value.")
+    location = payload.get("loc")
+    latitude = longitude = None
+    if location:
+        if not isinstance(location, str) or location.count(",") != 1:
+            raise IPLookupError("IPinfo returned invalid location coordinates.")
+        try:
+            latitude, longitude = (float(part) for part in location.split(",", 1))
+        except ValueError as exc:
+            raise IPLookupError("IPinfo returned invalid location coordinates.") from exc
+        if not math.isfinite(latitude) or not math.isfinite(longitude) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            raise IPLookupError("IPinfo returned out-of-range location coordinates.")
+    org = payload.get("org")
+    asn = None
+    organization = org
+    if isinstance(org, str):
+        match = __import__("re").match(r"^(AS[0-9]+)\\s*(.*)$", org.strip(), __import__("re").IGNORECASE)
+        if match:
+            asn = match.group(1).upper()
+            organization = match.group(2).strip() or org
+    return {
+        "ip": ip,
+        "version": f"IPv{ipaddress.ip_address(ip).version}",
+        "country": payload.get("country"),
+        "country_code": payload.get("country"),
+        "region": payload.get("region"),
+        "city": payload.get("city"),
+        "latitude": latitude,
+        "longitude": longitude,
+        "isp": organization,
+        "organization": organization,
+        "asn": asn,
+        "asn_number": asn,
+        "network": payload.get("hostname"),
+        "domain": payload.get("hostname"),
+        "timezone": payload.get("timezone"),
+        "is_proxy": None,
+        "is_vpn": None,
+        "is_tor": None,
+        "is_hosting": None,
+        "is_relay": None,
+        "is_residential_proxy": None,
+        "source": "ipinfo.io (public fallback)",
+    }
+
+
 def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
     """Query ipwho.is and ipapi.co concurrently; preserve partial results."""
     ip = normalize_ip(value)
@@ -365,6 +437,11 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             except Exception as exc:
                 failures[name] = str(exc)[:240]
 
+    if not results:
+        try:
+            results["ipinfo.io"] = _lookup_ipinfo(ip, timeout)
+        except Exception as exc:
+            failures["ipinfo.io"] = str(exc)[:240]
     if not results:
         reasons = "; ".join(f"{name}: {reason}" for name, reason in failures.items())
         raise IPLookupError(f"All IP intelligence providers failed. {reasons}")
@@ -488,7 +565,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             + "Missing fields are not treated as negative findings. "
             + "Optional reputation evidence is included when configured."
         ),
-        "provider_status": " | ".join(source_status) + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
+        "provider_status": " | ".join(source_status) + (" | IPinfo fallback: Available" if "ipinfo.io" in results else "") + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
         "source_differences": difference_summary,
         "provider_errors": (f"{len(failures)} supporting lookup(s) did not return data." if failures else "None"),
         "rdap_error": failures.get("RDAP"),

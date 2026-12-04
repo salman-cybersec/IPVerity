@@ -206,7 +206,44 @@ def test_multi_source_lookup_survives_secondary_provider_failure(monkeypatch):
     assert "supporting lookup(s) did not return data" in result["provider_errors"]
 
 
-def test_multi_source_lookup_fails_when_all_providers_fail(monkeypatch):
+def test_ipinfo_is_used_as_no_token_fallback_when_primary_sources_fail(monkeypatch):
+    from ipverity.services import multi_source_lookup as service
+
+    def fail_primary(*args, **kwargs):
+        raise RuntimeError("primary source unavailable")
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "ip": "8.8.8.8",
+                "city": "Mountain View",
+                "region": "California",
+                "country": "US",
+                "loc": "37.4056,-122.0775",
+                "org": "AS15169 Google LLC",
+                "hostname": "dns.google",
+                "timezone": "America/Los_Angeles",
+            }
+
+    monkeypatch.setattr(service, "lookup_ip", fail_primary)
+    monkeypatch.setattr(service, "_lookup_ipapi", fail_primary)
+    monkeypatch.setattr(service, "_lookup_rdap", fail_primary)
+    monkeypatch.setattr(service, "_get_with_rate_limit_retry", lambda *args, **kwargs: Response())
+
+    result = lookup_ip_multi_source("8.8.8.8")
+
+    assert result["provider_count"] == 1
+    assert result["provider_results"]["ipinfo.io"]["country"] == "US"
+    assert result["country"] == "US"
+    assert result["city"] == "Mountain View"
+    assert result["asn"] == "AS15169"
+    assert "IPinfo fallback: Available" in result["provider_status"]
+
+
+def test_multi_source_lookup_fails_when_all_providers_and_ipinfo_fail(monkeypatch):
     from ipverity.services import multi_source_lookup as service
 
     def fail(*args, **kwargs):
