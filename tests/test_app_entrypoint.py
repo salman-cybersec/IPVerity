@@ -1018,6 +1018,8 @@ def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
 def test_bulk_proxy_checker_keeps_duplicate_input_rows_for_individual_results():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     worker = source.split("class ProxyBatchWorker", 1)[1].split("class ProxyQualityTrendWidget", 1)[0]
-    assert 'parse_proxy_batch_detailed("\\n".join(raw_lines), preserve_duplicates=True)' in worker
+    assert "parse_proxy_batch_detailed(" in worker
+    assert 'default_scheme=self.default_scheme' in worker
+    assert "preserve_duplicates=True" in worker
     assert "Duplicate entries included: {duplicates}" in source
     assert "Duplicates skipped:" not in source
