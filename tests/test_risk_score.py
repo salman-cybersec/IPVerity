@@ -344,7 +344,7 @@ def test_ipqualityscore_fraud_score_contributes_only_when_provider_response_is_v
     assert result["risk_score"] == 66
     assert result["risk_assessment_status"] == "rated"
     contributions = {item["factor"]: item for item in result["risk_contributions"]}
-    assert contributions["IPQualityScore fraud signal"]["points"] == 54
+    assert contributions["External fraud-risk signal"]["points"] == 54
     assert contributions["VPN infrastructure"]["points"] == 12
 
 
