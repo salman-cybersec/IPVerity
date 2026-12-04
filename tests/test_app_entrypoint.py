@@ -372,7 +372,8 @@ def test_ip_lookup_renders_visual_risk_scorecard_with_severity_and_evidence():
 def test_risk_scorecard_does_not_treat_invalid_score_as_a_real_score():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     renderer = source.split("def _add_risk_scorecard", 1)[1].split("def show_result", 1)[0]
-    assert 'valid_score = isinstance(score, int) and not isinstance(score, bool)' in renderer
+    assert 'result.get("risk_assessment_status") == "rated"' in renderer
+    assert 'valid_score = (' in renderer
     assert 'score_label = QLabel(f"{score}/100" if valid_score else "Not scored")' in renderer
     assert 'progress.setValue(score if valid_score else 0)' in renderer
 
@@ -880,7 +881,7 @@ def test_bulk_proxy_checker_has_original_format_clipboard_export():
 def test_ip_quality_zero_is_not_called_excellent_or_ipqs_score():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'return "No indicators", "#64748b"' in source
-    assert "IPVERITY RISK ESTIMATE — NOT IPQS FRAUD SCORE" in source
+    assert "IPVERITY CONSOLIDATED RISK ESTIMATE" in source
     assert "IPQualityScore Fraud Score" not in source
 
 def test_proxy_failure_diagnostics_survive_full_filter_rebuilds():
