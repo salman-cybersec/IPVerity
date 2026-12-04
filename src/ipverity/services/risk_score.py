@@ -2,6 +2,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
+import math
 
 FLAG_WEIGHTS = {
     "is_tor": (30, "Tor exit activity"),
@@ -150,8 +151,9 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     if isinstance(ipqs, dict) and ipqs.get("status") == "available":
         fraud_score = ipqs.get("fraud_score")
         if (
-            isinstance(fraud_score, int)
+            isinstance(fraud_score, (int, float))
             and not isinstance(fraud_score, bool)
+            and math.isfinite(fraud_score)
             and 0 <= fraud_score <= 100
         ):
             points = round(fraud_score * 0.60)
@@ -228,7 +230,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    has_observed_evidence = any(observations.values()) or valid_reputation_count or (isinstance(ipqs, dict) and ipqs.get("status") == "available" and isinstance(ipqs.get("fraud_score"), int) and not isinstance(ipqs.get("fraud_score"), bool) and 0 <= ipqs.get("fraud_score") <= 100)
+    has_observed_evidence = any(observations.values()) or valid_reputation_count or (isinstance(ipqs, dict) and ipqs.get("status") == "available" and isinstance(ipqs.get("fraud_score"), (int, float)) and not isinstance(ipqs.get("fraud_score"), bool) and math.isfinite(ipqs.get("fraud_score")) and 0 <= ipqs.get("fraud_score") <= 100)
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
