@@ -962,19 +962,23 @@ def test_bulk_proxy_summary_reports_imported_valid_invalid_and_duplicate_counts(
     assert "if not resume:" in start
     assert "self._proxy_duplicate_count = 0" in start
 
-def test_proxy_detector_workspace_uses_public_lookup_without_required_api_key():
+def test_proxy_detector_workspace_uses_consolidated_evidence_without_unknown_rows():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")' in source
     detector = source.split("def _build_proxy_detector_tab", 1)[1].split(
         "def _build_history_tab", 1
     )[0]
     assert "def start_proxy_detector" in detector
-    assert "LookupWorker(address, self.preferences[\"lookup_timeout\"], api_key)" in detector
-    assert '("Proxy", display_flag(result.get("is_proxy"))' in detector
-    assert '("VPN", display_flag(result.get("is_vpn"))' in detector
-    assert '("Tor exit", display_flag(True if reputation.get("is_tor") is True else result.get("is_tor"))' in detector
-    assert "No paid API key is required" in detector
-    assert "not a commercial fraud score" in detector
+    assert 'LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key)' in detector
+    assert "Only indicators supported by returned evidence are shown." in detector
+    result_view = source.split("def show_proxy_detector_result", 1)[1].split(
+        "def _build_history_tab", 1
+    )[0]
+    assert 'if isinstance(value, bool):' in result_view
+    assert '"Insufficient verified evidence"' in result_view
+    assert '"IPQualityScore fraud score"' not in result_view
+    assert "IPVerity risk score" in result_view
+
 
 def test_adspower_export_uses_original_source_line_and_supports_txt_download():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
