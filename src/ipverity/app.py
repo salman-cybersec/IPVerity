@@ -3278,11 +3278,19 @@ class MainWindow(QMainWindow):
         """Render lookup intelligence as a readable, selectable SOC-style table."""
         group = QGroupBox(title)
         layout = QVBoxLayout(group)
+        hidden_placeholders = {
+            "unknown", "not available", "unavailable", "not configured",
+            "not_configured", "none", "n/a",
+        }
         rows = [
             (key.replace("_", " ").replace("%", " %").title(), value)
             for key, value in values.items()
             if not isinstance(value, (dict, list, tuple))
+            and value not in (None, "")
+            and str(value).strip().casefold() not in hidden_placeholders
         ]
+        if not rows:
+            return
         table = QTableWidget(len(rows), 2)
         table.setHorizontalHeaderLabels(["INTELLIGENCE FIELD", "OBSERVED VALUE"])
         table.verticalHeader().setVisible(False)
@@ -3313,9 +3321,7 @@ class MainWindow(QMainWindow):
         table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         table.setSizeAdjustPolicy(QTableWidget.SizeAdjustPolicy.AdjustToContents)
         for row, (key, value) in enumerate(rows):
-            if value in (None, ""):
-                display = "Not available"
-            elif isinstance(value, bool):
+            if isinstance(value, bool):
                 display = "Detected" if value else "Not detected"
             else:
                 display = str(value)
