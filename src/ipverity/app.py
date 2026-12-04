@@ -2687,6 +2687,10 @@ class MainWindow(QMainWindow):
             "Provider limits apply; unavailable fields remain Unknown."
         )
         controls.addWidget(self.proxy_enrich_exit_ips)
+        self.proxy_use_ipqs = QCheckBox("Use IPQualityScore API")
+        self.proxy_use_ipqs.setChecked(False)
+        self.proxy_use_ipqs.setToolTip("Optional paid/credit-based IPQS lookups for each unique working exit IP. Enable only if your IPQS plan permits the expected request volume.")
+        controls.addWidget(self.proxy_use_ipqs)
         controls.addWidget(QLabel("Retries"))
         self.proxy_retry_attempts = QSpinBox()
         self.proxy_retry_attempts.setRange(0, 2)
@@ -4054,7 +4058,7 @@ class MainWindow(QMainWindow):
         # Respect the operator-selected concurrency instead of silently forcing 100.
         concurrency = self.proxy_concurrency.value()
         try:
-            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() else None
+            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() and self.proxy_use_ipqs.isChecked() else None
         except CredentialStoreError:
             ipqs_api_key = None
         worker = ProxyBatchWorker(
