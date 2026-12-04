@@ -697,9 +697,11 @@ class ProxyBatchWorker(QObject):
         enrich_exit_ips: bool = True,
         retry_attempts: int = 1,
         ipqs_api_key: str | None = None,
+        default_scheme: str = "socks5",
     ) -> None:
         super().__init__()
         self.ipqs_api_key = ipqs_api_key
+        self.default_scheme = default_scheme
         self.raw_text = raw_text
         self.concurrency = concurrency
         self.protocol_filter = protocol_filter
@@ -758,7 +760,11 @@ class ProxyBatchWorker(QObject):
                 # Parse before honoring cancellation so every valid input can be
                 # returned as a resumable endpoint instead of being stranded as raw text.
                 self.stage.emit("Parsing all proxy entries…")
-                endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed("\n".join(raw_lines), preserve_duplicates=True)
+                endpoints, parse_errors, duplicate_count = parse_proxy_batch_detailed(
+                    "\n".join(raw_lines),
+                    default_scheme=self.default_scheme,
+                    preserve_duplicates=True,
+                )
                 parsed_count = len(endpoints)
             if self.endpoints_override is None:
                 self.duplicate_count_ready.emit(duplicate_count)
@@ -2734,6 +2740,20 @@ class MainWindow(QMainWindow):
         self.proxy_input.setMinimumHeight(130)
         layout.addWidget(self.proxy_input)
 
+        controls.addWidget(QLabel("Default protocol"))
+        self.proxy_default_protocol = QComboBox()
+        self.proxy_default_protocol.addItem("SOCKS5", "socks5")
+        self.proxy_default_protocol.addItem("HTTP", "http")
+        self.proxy_default_protocol.addItem("HTTPS", "https")
+        self.proxy_default_protocol.addItem("SOCKS4", "socks4")
+        self.proxy_default_protocol.setToolTip(
+            "Used only for entries without a protocol prefix. Explicit http://, https://, socks4:// or socks5:// entries keep their own protocol."
+        )
+        controls.addWidget(self.proxy_default_protocol)
+        protocol_note = QLabel("Explicit protocols in each line always take priority.")
+        protocol_note.setObjectName("muted")
+        controls.addWidget(protocol_note)
+
         controls.addWidget(QLabel("Concurrency"))
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 250)
@@ -4156,6 +4176,7 @@ class MainWindow(QMainWindow):
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
             retry_attempts=self.proxy_retry_attempts.value(),
             ipqs_api_key=ipqs_api_key,
+            default_scheme=self.proxy_default_protocol.currentData(),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
