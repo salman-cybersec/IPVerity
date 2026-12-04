@@ -315,3 +315,15 @@ def test_dshield_descriptive_match_does_not_add_risk_points():
         ]},
     )
     assert result["risk_score"] == 0
+
+
+def test_confirmed_tor_exit_feed_match_contributes_tor_risk_points():
+    result = calculate_risk({}, {"is_tor": True, "status": "available"})
+    assert result["risk_score"] == 30
+    assert "Tor exit activity" in result["risk_reasons"][0]
+
+
+def test_missing_tor_exit_feed_match_does_not_claim_not_tor():
+    result = calculate_risk({}, {"is_tor": None, "status": "available"})
+    assert result["risk_score"] == 0
+    assert result["risk_assessment_status"] == "unrated"
