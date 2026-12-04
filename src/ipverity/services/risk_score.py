@@ -134,41 +134,8 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         if positives and negatives:
             notes.append(f"Conflicting indicators were observed for {label.lower()}; confidence is reduced.")
 
-    organization_raw = " ".join(str(result.get(key) or "") for key in ("isp", "organization", "network_name")).strip()
-    organization = organization_raw.casefold()
-    # Network/provider naming can be a weak supporting signal only. It is not
-    # proof of fraud and is deliberately capped to avoid over-classifying hosts.
-    network_terms = {
-        "proxy network": ("proxy", "proxy service", "proxy network", "proxy provider"),
-        "vpn provider": ("vpn", "virtual private network"),
-        "anonymization service": ("anonymizer", "anonymous hosting", "privacy network"),
-        "bulletproof hosting": ("bulletproof",),
-    }
-    matched_context = [
-        label for label, terms in network_terms.items()
-        if any(term in organization for term in terms)
-    ]
-    if matched_context:
-        # The existing flag weights are used where flags are actually observed;
-        # provider-name hints add only a small contextual adjustment.
-        context_points = min(8, 3 * len(matched_context))
-        components["Network provider-name risk context"] = context_points
-        contributions.append({
-            "factor": "Network provider-name risk context",
-            "points": context_points,
-            "evidence": f"Provider/network naming matched: {', '.join(matched_context)} ({organization_raw[:200]})",
-        })
-        reasons.append("Network-provider naming suggests potentially privacy or proxy-related infrastructure; this is contextual evidence only.")
-        notes.append("Provider-name heuristics are weak contextual signals and can produce false positives.")
-    if not observations["is_hosting"] and any(term in organization for term in ("hosting", "cloud", "datacenter", "data center", "vps", "server")):
-        components["Hosting/datacenter network context"] = 5
-        network_context = " ".join(str(result.get(key) or "") for key in ("isp", "organization")).strip()
-        contributions.append({
-            "factor": "Hosting/datacenter network context",
-            "points": 5,
-            "evidence": f"ISP / organization text: {network_context[:240]}",
-        })
-        reasons.append("The network appears to be hosted in a datacenter environment.")
+    # ISP/organization text is descriptive metadata, not proof of proxy use or fraud.
+    # Do not assign risk points from keyword matches in provider names.
 
     public_hits = reputation.get("public_feed_hits")
     if isinstance(public_hits, list) and public_hits:
@@ -231,7 +198,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    has_observed_evidence = any(observations.values()) or bool(organization_raw) or valid_reputation_count or reputation.get("status") == "available"
+    has_observed_evidence = any(observations.values()) or valid_reputation_count or reputation.get("status") == "available"
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
