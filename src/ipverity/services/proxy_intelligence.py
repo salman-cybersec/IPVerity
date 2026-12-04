@@ -86,14 +86,6 @@ def enrich_proxy_results(
     def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
         try:
             data = lookup_ip_multi_source(address, timeout=8.0)
-            if ipqs_api_key:
-                ipqs = lookup_ipqualityscore(address, api_key=ipqs_api_key, timeout=8.0)
-                data["ipqualityscore"] = ipqs
-                if ipqs.get("status") == "available":
-                    for field in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city"):
-                        if ipqs.get(field) is not None:
-                            data[field] = ipqs[field]
-                    data["ipqualityscore_fraud_score"] = ipqs.get("fraud_score")
             return address, data
         except Exception:
             # Provider failures must not expose exception text or proxy credentials.
@@ -134,6 +126,27 @@ def enrich_proxy_results(
             else:
                 pool.shutdown(wait=True)
 
+    ipqs_by_ip: dict[str, dict[str, Any]] = {}
+    if ipqs_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        def fetch_ipqs(address: str) -> tuple[str, dict[str, Any]]:
+            try:
+                return address, lookup_ipqualityscore(address, api_key=ipqs_api_key, timeout=8.0)
+            except Exception:
+                return address, {"provider": "IPQualityScore", "status": "unavailable", "error_code": "lookup_failed"}
+        ipqs_pool = ThreadPoolExecutor(max_workers=4)
+        ipqs_futures = {ipqs_pool.submit(fetch_ipqs, address): address for address in unique_ips}
+        try:
+            for future in ipqs_futures:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                try:
+                    address, data = future.result()
+                    ipqs_by_ip[address] = data
+                except Exception:
+                    continue
+        finally:
+            ipqs_pool.shutdown(wait=True, cancel_futures=True)
+
     reputation_by_ip: dict[str, dict[str, Any]] = {}
     if unique_ips and (cancel_event is None or not cancel_event.is_set()):
         try:
@@ -148,6 +161,14 @@ def enrich_proxy_results(
         address = item.get("exit_ip")
         details = lookups.get(str(address)) if address else None
         if details:
+            ipqs = ipqs_by_ip.get(str(address))
+            if ipqs is not None:
+                details["ipqualityscore"] = ipqs
+                if ipqs.get("status") == "available":
+                    for field in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city"):
+                        if ipqs.get(field) is not None:
+                            details[field] = ipqs[field]
+                    details["ipqualityscore_fraud_score"] = ipqs.get("fraud_score")
             reputation = reputation_by_ip.get(str(address))
             if reputation is not None:
                 item["reputation"] = reputation
