@@ -2741,7 +2741,7 @@ class MainWindow(QMainWindow):
         self.proxy_input.setMinimumHeight(130)
         layout.addWidget(self.proxy_input)
 
-        controls.addWidget(QLabel("Default protocol"))
+        # Protocol is inferred from explicit prefixes; unprefixed entries use HTTP.
         self.proxy_default_protocol = QComboBox()
         self.proxy_default_protocol.addItem("HTTP", "http")
         self.proxy_default_protocol.addItem("SOCKS5", "socks5")
@@ -2756,13 +2756,13 @@ class MainWindow(QMainWindow):
         protocol_note.setObjectName("muted")
         protocol_note.hide()
 
-        controls.addWidget(QLabel("Concurrency"))
+        # Concurrency is selected automatically from the batch size.
         self.proxy_concurrency = QSpinBox()
         self.proxy_concurrency.setRange(1, 250)
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         self.proxy_concurrency.setToolTip("Concurrent proxy checks (maximum 250).")
         self.proxy_concurrency.hide()
-        controls.addWidget(QLabel("Timeout (s)"))
+        # Total timeout is selected automatically from the batch size.
         self.proxy_timeout = QDoubleSpinBox()
         self.proxy_timeout.setRange(0.5, 30.0)
         self.proxy_timeout.setDecimals(1)
@@ -2770,7 +2770,7 @@ class MainWindow(QMainWindow):
         self.proxy_timeout.setValue(8.0)
         self.proxy_timeout.setToolTip("Per-proxy request timeout. Lower values finish faster but may classify slow proxies as timed out.")
         self.proxy_timeout.hide()
-        controls.addWidget(QLabel("Connect (s)"))
+        # Connection timeout is selected automatically from the batch size.
         self.proxy_connect_timeout = QDoubleSpinBox()
         self.proxy_connect_timeout.setRange(0.2, 15.0)
         self.proxy_connect_timeout.setDecimals(1)
@@ -2778,7 +2778,7 @@ class MainWindow(QMainWindow):
         self.proxy_connect_timeout.setValue(4.0)
         self.proxy_connect_timeout.setToolTip("Maximum time to establish the proxy connection. Lower values reject unreachable proxies faster; this cannot exceed the total timeout.")
         self.proxy_connect_timeout.hide()
-        controls.addWidget(QLabel("Preset"))
+        # Presets are intentionally hidden; tuning is automatic.
         self.proxy_speed_preset = QComboBox()
         self.proxy_speed_preset.addItems(["Quick", "Balanced", "Thorough"])
         self.proxy_speed_preset.setCurrentText("Quick")
@@ -2802,7 +2802,7 @@ class MainWindow(QMainWindow):
         self.proxy_use_ipqs.setChecked(False)
         self.proxy_use_ipqs.setToolTip("Optional paid/credit-based IPQS lookups for each unique working exit IP. Enable only if your IPQS plan permits the expected request volume.")
         controls.addWidget(self.proxy_use_ipqs)
-        controls.addWidget(QLabel("Retries"))
+        # Retry count is selected automatically from the batch size.
         self.proxy_retry_attempts = QSpinBox()
         self.proxy_retry_attempts.setRange(0, 2)
         self.proxy_retry_attempts.setValue(1)
