@@ -43,6 +43,7 @@ from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
 from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
+from ipverity.services.iplogs import lookup_iplogs
 from ipverity.storage import (
     clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
@@ -581,7 +582,8 @@ class LookupWorker(QObject):
         try:
             # Public threat feeds work without credentials. AbuseIPDB remains an
             # optional additional source and is never required for a useful report.
-            with ThreadPoolExecutor(max_workers=5) as pool:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                iplogs_future = pool.submit(lookup_iplogs, self.address, timeout=min(self.timeout, 10))
                 vpn_sources_future = pool.submit(lookup_vpn_proxy_evidence_batch, [self.address], timeout=min(self.timeout, 8))
                 ipqs_future = pool.submit(lookup_ipqualityscore, self.address, api_key=self.ipqs_api_key, timeout=min(self.timeout, 8))
                 intelligence_future = pool.submit(
@@ -656,7 +658,24 @@ class LookupWorker(QObject):
                     vpn_sources = vpn_sources_future.result().get(self.address, {})
                 except Exception:
                     vpn_sources = {}
+                try:
+                    iplogs = iplogs_future.result()
+                except Exception:
+                    iplogs = {"provider": "iplogs.com", "status": "unavailable"}
+                result["iplogs"] = iplogs
+                for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting"):
+                    if iplogs.get(field) is True:
+                        result[field] = True
+                iplogs_evidence = []
+                for field, category in (("is_vpn", "VPN"), ("is_proxy", "Proxy"), ("is_tor", "Tor")):
+                    if iplogs.get(field) is True:
+                        iplogs_evidence.append({"source": "iplogs.com", "category": category, "matched_network": iplogs.get("vpn_provider") or iplogs.get("proxy_type") or iplogs.get("verdict") or "provider detection"})
+                for signal in iplogs.get('signals', []):
+                    if isinstance(signal, dict):
+                        iplogs_evidence.append({"source": "iplogs.com", "category": "Matched signal", "matched_network": signal.get("type"), "detail": signal.get("detail")})
                 result["vpn_proxy_evidence"] = vpn_sources.get("matches", [])
+                result["vpn_proxy_evidence"].extend(iplogs_evidence)
+                result["vpn_proxy_sources"] = list(dict.fromkeys(result["vpn_proxy_sources"] + (["iplogs.com"] if iplogs_evidence else [])))
                 result["vpn_proxy_sources"] = vpn_sources.get("sources", [])
                 result["vpn_proxy_feed_status"] = vpn_sources.get("status")
                 if vpn_sources.get("is_vpn") is True:
