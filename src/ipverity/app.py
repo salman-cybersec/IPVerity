@@ -657,8 +657,10 @@ class ProxyBatchWorker(QObject):
         connect_timeout: float = 2.5,
         enrich_exit_ips: bool = True,
         retry_attempts: int = 1,
+        ipqs_api_key: str | None = None,
     ) -> None:
         super().__init__()
+        self.ipqs_api_key = ipqs_api_key
         self.raw_text = raw_text
         self.concurrency = concurrency
         self.protocol_filter = protocol_filter
@@ -784,7 +786,7 @@ class ProxyBatchWorker(QObject):
                 return
             if self.enrich_exit_ips:
                 self.stage.emit("Enriching exit IP intelligence…")
-                final_results = enrich_proxy_results(results, cancel_event=self.cancel_event)
+                final_results = enrich_proxy_results(results, cancel_event=self.cancel_event, ipqs_api_key=self.ipqs_api_key)
             else:
                 self.stage.emit("Connectivity checks complete — exit IP enrichment skipped.")
                 final_results = results
@@ -4043,6 +4045,7 @@ class MainWindow(QMainWindow):
             connect_timeout=self.proxy_connect_timeout.value(),
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
             retry_attempts=self.proxy_retry_attempts.value(),
+            ipqs_api_key=(get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() else None),
         )
         worker.progress.connect(self.update_proxy_progress)
         worker.results_batch_ready.connect(self.show_proxy_live_results)
