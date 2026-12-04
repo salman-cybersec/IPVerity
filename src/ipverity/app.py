@@ -675,9 +675,17 @@ class LookupWorker(QObject):
                         iplogs_evidence.append({"source": "iplogs.com", "category": "Matched signal", "matched_network": signal.get("type"), "detail": signal.get("detail")})
                 result["vpn_proxy_evidence"] = vpn_sources.get("matches", [])
                 result["vpn_proxy_evidence"].extend(iplogs_evidence)
-                result["vpn_proxy_sources"] = list(dict.fromkeys(result["vpn_proxy_sources"] + (["iplogs.com"] if iplogs_evidence else [])))
-                result["vpn_proxy_sources"] = vpn_sources.get("sources", [])
+                result["vpn_proxy_sources"] = list(dict.fromkeys(
+                    list(vpn_sources.get("sources", [])) + (["iplogs.com"] if iplogs_evidence else [])
+                ))
                 result["vpn_proxy_feed_status"] = vpn_sources.get("status")
+                if iplogs.get("status") == "available":
+                    provider_results = result.setdefault("provider_results", {})
+                    if isinstance(provider_results, dict):
+                        provider_results["iplogs.com"] = {
+                            field: iplogs.get(field)
+                            for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting")
+                        }
                 if vpn_sources.get("is_vpn") is True:
                     result["is_vpn"] = True
                 if vpn_sources.get("is_proxy") is True:
