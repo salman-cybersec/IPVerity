@@ -593,7 +593,7 @@ class LookupWorker(QObject):
                     result = intelligence_future.result()
                 except Exception as intelligence_error:
                     if ipqs.get("status") != "available":
-                        raise IPLookupError(f"IP intelligence providers and IPQualityScore could not complete this lookup: {str(intelligence_error)[:180]}") from intelligence_error
+                        raise IPLookupError(str(intelligence_error)[:180]) from intelligence_error
                     # IPQS is a valid independent fallback: do not discard a
                     # successful paid-provider result when public geolocation APIs fail.
                     result = {
@@ -2420,7 +2420,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         description = QLabel(
             "Check a public IP against available network intelligence and community threat feeds. "
-            "No paid API key is required; unavailable indicators remain Unknown."
+            "No paid API key is required. Only indicators supported by returned evidence are shown."
         )
         description.setObjectName("muted")
         description.setWordWrap(True)
@@ -2763,7 +2763,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.proxy_retry_attempts)
         # Default to the speed-first profile; analysts can switch to Balanced
         # or Thorough when they prefer fewer false negatives over throughput.
-        self.apply_proxy_speed_preset("Balanced")
+        self.apply_proxy_speed_preset("Quick")
         controls.addStretch()
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
