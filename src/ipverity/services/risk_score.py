@@ -32,17 +32,22 @@ ABUSE_CATEGORIES = {
 def _all_observed_flags(result: dict[str, Any]) -> dict[str, list[bool]]:
     observed: dict[str, list[bool]] = {key: [] for key in FLAG_WEIGHTS}
     providers = result.get("provider_results")
+    ipqs = result.get("ipqualityscore")
+    valid_ipqs = isinstance(ipqs, dict) and ipqs.get("status") == "available"
     if isinstance(providers, dict) and providers:
         candidates = [value for value in providers.values() if isinstance(value, dict)]
-        if not candidates:
+        if not candidates and not valid_ipqs:
             # A malformed provider map must not hide valid top-level evidence.
             candidates = [result]
+    elif valid_ipqs:
+        # Top-level flags may already be copied from IPQS for display. Count
+        # the original IPQS payload once rather than double-counting that copy.
+        candidates = []
     else:
         candidates = [result]
     # IPQualityScore is an independent optional source. Include its actual
     # boolean observations even when free geolocation providers also returned.
-    ipqs = result.get("ipqualityscore")
-    if isinstance(ipqs, dict) and ipqs.get("status") == "available":
+    if valid_ipqs:
         candidates.append(ipqs)
     for candidate in candidates:
         for key in FLAG_WEIGHTS:
