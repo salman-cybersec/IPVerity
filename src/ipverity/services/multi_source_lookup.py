@@ -479,13 +479,13 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "provider_field_coverage_summary": field_coverage_summary,
         "verification_coverage": (
             "Live lookup completed using IPVerity's consolidated public intelligence. "
-            + f"{len(results)} of 2 IP intelligence providers returned data. "
-            + "Field-level availability is listed separately; missing fields are not treated as negative findings. "
-            + "AbuseIPDB is checked separately when an API key is configured."
+            + f"{len(results)} of 2 independent checks returned data. "
+            + "Missing fields are not treated as negative findings. "
+            + "Optional reputation evidence is included when configured."
         ),
-        "provider_status": " | ".join(source_status) + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
+        "provider_status": " | ".join(source_status) + " | Network registration record: " + ("Available" if rdap_data else "Not returned"),
         "source_differences": difference_summary,
-        "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
-        "rdap_error": failures.get("RDAP"),
+        "provider_errors": "Some supporting checks did not return data." if failures else "None",
+        "rdap_error": "Network registration lookup did not return data." if "RDAP" in failures else None,
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
