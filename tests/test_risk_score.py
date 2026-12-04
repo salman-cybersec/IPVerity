@@ -375,7 +375,9 @@ def test_confirmed_malicious_public_feed_match_contributes_to_risk_score():
     })
     assert result["risk_score"] == 35
     assert result["risk_assessment_status"] == "rated"
-    assert any(
-        item["factor"] == "Public threat-feed matches"
-        for item in result["risk_contributions"]
+    feed_contribution = next(
+        item for item in result["risk_contributions"]
+        if item["factor"] == "Public threat-feed matches"
     )
+    assert "independent public threat-intelligence feed" in feed_contribution["evidence"]
+    assert "Feodo Tracker" not in feed_contribution["evidence"]
