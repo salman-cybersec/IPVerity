@@ -327,3 +327,39 @@ def test_missing_tor_exit_feed_match_does_not_claim_not_tor():
     result = calculate_risk({}, {"is_tor": None, "status": "available"})
     assert result["risk_score"] == 0
     assert result["risk_assessment_status"] == "unrated"
+
+
+def test_ipqualityscore_fraud_score_contributes_only_when_provider_response_is_valid():
+    result = calculate_risk({
+        "provider_results": {
+            "free-source-a": {"is_proxy": False},
+            "free-source-b": {"is_proxy": False},
+        },
+        "ipqualityscore": {
+            "status": "available",
+            "fraud_score": 90,
+            "is_vpn": True,
+        },
+    })
+    assert result["risk_score"] == 66
+    assert result["risk_assessment_status"] == "rated"
+    contributions = {item["factor"]: item for item in result["risk_contributions"]}
+    assert contributions["IPQualityScore fraud signal"]["points"] == 54
+    assert contributions["VPN infrastructure"]["points"] == 12
+
+
+@pytest.mark.parametrize("fraud_score", [None, True, -1, 101, "90"])
+def test_invalid_ipqualityscore_fraud_score_does_not_contribute(fraud_score):
+    result = calculate_risk({
+        "ipqualityscore": {"status": "available", "fraud_score": fraud_score},
+    })
+    assert result["risk_score"] == 0
+    assert result["risk_assessment_status"] == "unrated"
+
+
+def test_ipqualityscore_is_not_used_when_provider_response_is_unavailable():
+    result = calculate_risk({
+        "ipqualityscore": {"status": "unavailable", "fraud_score": 100},
+    })
+    assert result["risk_score"] == 0
+    assert result["risk_assessment_status"] == "unrated"
