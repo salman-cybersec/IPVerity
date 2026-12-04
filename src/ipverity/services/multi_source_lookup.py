@@ -382,8 +382,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             differences.append(f"{field}: " + " vs ".join(f"{name}={value}" for name, value in values))
 
     source_status = [
-        f"{name}: {'Available' if name in results else 'Unavailable'}"
-        for name in ("ipwho.is", "ipapi.co")
+        f"{len(results)} independent intelligence check(s) completed"
     ]
     provider_field_coverage: dict[str, dict[str, Any]] = {}
     for name, data in results.items():
@@ -410,14 +409,16 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         difference_summary = comparison_status
     elif differences:
         comparison_status = "Differences detected"
-        difference_summary = " | ".join(differences)
+        difference_summary = "Differences detected across independent checks"
     else:
         comparison_status = "Providers agree on shared fields"
         difference_summary = "No differences in shared fields"
-    field_coverage_summary = " | ".join(
-        f"{name}: {coverage['available_count']}/{coverage['total_fields']} fields ({coverage['coverage_percent']}%)"
-        for name, coverage in provider_field_coverage.items()
-    ) or "No provider field data available"
+    available_total = sum(item["available_count"] for item in provider_field_coverage.values())
+    total_possible = sum(item["total_fields"] for item in provider_field_coverage.values())
+    field_coverage_summary = (
+        f"IPVerity consolidated coverage: {available_total}/{total_possible} observed field values"
+        if total_possible else "No verified field values returned"
+    )
 
     def merged(field: str, *fallback_fields: str) -> Any:
         """Prefer primary values and fill missing fields from other providers."""
@@ -477,7 +478,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "comparison_status": comparison_status,
         "provider_field_coverage_summary": field_coverage_summary,
         "verification_coverage": (
-            "Live lookup completed against: " + ", ".join(results) + ". "
+            "Live lookup completed using IPVerity's consolidated public intelligence. "
             + f"{len(results)} of 2 IP intelligence providers returned data. "
             + "Field-level availability is listed separately; missing fields are not treated as negative findings. "
             + "AbuseIPDB is checked separately when an API key is configured."
