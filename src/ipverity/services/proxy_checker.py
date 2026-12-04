@@ -593,7 +593,11 @@ def summarize_proxy_results(results: list[dict[str, Any] | None]) -> dict[str, A
         protocol = str(item.get("protocol") or "unknown")
         protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
         if item.get("status") == "failed":
-            category = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
+            raw_category = item.get("failure_category")
+            if not raw_category:
+                raw_code = str(item.get("error_code") or "")
+                raw_category = _FAILURE_GUIDANCE.get(raw_code, (raw_code or "unknown", ""))[0]
+            category = normalize_proxy_failure_reason(raw_category)
             failure_counts[category] = failure_counts.get(category, 0) + 1
     return {
         "total": len(results), "completed": len(completed),
@@ -648,7 +652,11 @@ def summarize_proxy_failures(results: list[dict[str, Any] | None]) -> list[dict[
     for item in results:
         if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
             continue
-        category = normalize_proxy_failure_reason(item.get("failure_category") or item.get("error_code"))
+        raw_category = item.get("failure_category")
+            if not raw_category:
+                raw_code = str(item.get("error_code") or "")
+                raw_category = _FAILURE_GUIDANCE.get(raw_code, (raw_code or "unknown", ""))[0]
+            category = normalize_proxy_failure_reason(raw_category)
         counts[category] = counts.get(category, 0) + 1
         total += 1
     return [
