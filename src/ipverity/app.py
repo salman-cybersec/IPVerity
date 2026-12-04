@@ -3576,8 +3576,13 @@ class MainWindow(QMainWindow):
     def _add_risk_scorecard(self, result: dict[str, Any]) -> None:
         """Show the calculated risk score, severity and evidence as a compact visual card."""
         score = result.get("risk_score")
-        valid_score = isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
-        level, accent = ip_quality_band(score)
+        valid_score = (
+            result.get("risk_assessment_status") == "rated"
+            and isinstance(score, int)
+            and not isinstance(score, bool)
+            and 0 <= score <= 100
+        )
+        level, accent = ip_quality_band(score if valid_score else None)
         normalized_level = level.casefold()
         severity_text = {
             "no indicators": "No weighted risk indicators detected — not a fraud-score verdict",
@@ -3607,7 +3612,7 @@ class MainWindow(QMainWindow):
         details.addWidget(severity)
         score_column = QVBoxLayout()
         score_column.addWidget(score_label)
-        score_caption = QLabel("IPVERITY RISK ESTIMATE — NOT IPQS FRAUD SCORE")
+        score_caption = QLabel("IPVERITY CONSOLIDATED RISK ESTIMATE")
         score_caption.setStyleSheet(f"color: {secondary_text}; font-size: 8pt; font-weight: 700;")
         score_column.addWidget(score_caption)
         header.addLayout(score_column)
