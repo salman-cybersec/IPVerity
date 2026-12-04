@@ -467,7 +467,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "is_relay": merged_flag("is_relay"),
         "is_hosting": merged_flag("is_hosting"),
         "is_residential_proxy": merged_flag("is_residential_proxy"),
-        "source": " + ".join(results),
+        "source": "IPVerity consolidated intelligence",
         "provider_count": len(results),
         "provider_results": {
             name: {field: data.get(field) for field in comparison_fields}
