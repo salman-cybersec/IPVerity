@@ -268,6 +268,18 @@ async def check_proxy(
         checked = await _check_proxy_endpoint(endpoint, test_url=test_url, timeout=timeout, connect_timeout=connect_timeout)
         attempts.append({"endpoint": test_url, "status": checked.get("status"), "error_code": checked.get("error_code")})
         last_result = checked
+        # A timeout is an inconclusive proxy response, not evidence that the
+        # proxy is dead. Stop cycling through four public egress services:
+        # doing so multiplies the timeout for every slow residential gateway.
+        # The batch layer may perform a bounded retry, then keep it Slow /
+        # Unverified instead of counting it as a hard failure.
+        if checked.get("error_code") == "timeout":
+            checked["status"] = "slow"
+            checked["slow_reason"] = "Proxy did not respond within this check window; connectivity is unverified, not confirmed dead."
+            checked["check_endpoint"] = test_url
+            checked["endpoint_attempts"] = attempts
+            checked["endpoint_attempt_count"] = len(attempts)
+            return checked
         # A 407 is a proxy credential failure, not a failed check service.
         if checked.get("error_code") == "authentication_required":
             break
