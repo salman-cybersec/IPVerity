@@ -7,6 +7,7 @@ from keyring.errors import KeyringError
 
 SERVICE_NAME = "IPVerity"
 ABUSEIPDB_ACCOUNT = "abuseipdb-api-key"
+IPQUALITYSCORE_ACCOUNT = "ipqualityscore-api-key"
 
 
 class CredentialStoreError(RuntimeError):
@@ -58,3 +59,35 @@ def delete_abuseipdb_key() -> None:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The API key could not be removed from the OS credential store.") from exc
+
+
+def save_ipqualityscore_key(value: str) -> None:
+    """Save the IPQualityScore private API key in the OS credential store."""
+    secret = value.strip()
+    if not secret:
+        raise ValueError("Enter an IPQualityScore API key before saving.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, IPQUALITYSCORE_ACCOUNT, secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The IPQualityScore API key could not be saved to the OS credential store.") from exc
+
+
+def get_ipqualityscore_key() -> str | None:
+    """Return the saved IPQualityScore key, or None when not configured."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, IPQUALITYSCORE_ACCOUNT)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The IPQualityScore API key could not be read from the OS credential store.") from exc
+
+
+def delete_ipqualityscore_key() -> None:
+    """Remove the saved IPQualityScore key from the OS credential store."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, IPQUALITYSCORE_ACCOUNT)
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The IPQualityScore API key could not be removed from the OS credential store.") from exc
