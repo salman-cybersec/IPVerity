@@ -2372,6 +2372,8 @@ class MainWindow(QMainWindow):
                 data.get(field) for data in provider_results.values()
                 if isinstance(data, dict) and isinstance(data.get(field), bool)
             ]
+            if field == "is_tor" and isinstance(reputation, dict) and reputation.get("is_tor") is True:
+                observations.append(True)
             if not observations:
                 return "No public source supplied this indicator"
             detected = sum(item is True for item in observations)
@@ -2396,7 +2398,7 @@ class MainWindow(QMainWindow):
             ("IP address", result.get("ip") or "Unknown", "Validated public IP lookup"),
             ("Proxy", display_flag(result.get("is_proxy")), flag_observation("is_proxy", result.get("is_proxy"))),
             ("VPN", display_flag(result.get("is_vpn")), flag_observation("is_vpn", result.get("is_vpn"))),
-            ("Tor exit", display_flag(result.get("is_tor")), flag_observation("is_tor", result.get("is_tor"))),
+            ("Tor exit", display_flag(True if reputation.get("is_tor") is True else result.get("is_tor")), flag_observation("is_tor", result.get("is_tor"))),
             ("Hosting / datacenter", display_flag(result.get("is_hosting")), flag_observation("is_hosting", result.get("is_hosting"))),
             ("Residential proxy", display_flag(result.get("is_residential_proxy")), flag_observation("is_residential_proxy", result.get("is_residential_proxy"))),
             ("Relay", display_flag(result.get("is_relay")), flag_observation("is_relay", result.get("is_relay"))),
