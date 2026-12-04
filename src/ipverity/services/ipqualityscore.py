@@ -60,7 +60,7 @@ def lookup_ipqualityscore(value: str, *, api_key: str | None, timeout: float = 8
     if score is not None and (isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score) or not 0 <= score <= 100):
         return {**base, "status": "error", "error_code": "invalid_fraud_score"}
     result = {**base, "status": "available", "fraud_score": score}
-    mapping = {"is_proxy":"proxy", "is_vpn":"vpn", "is_tor":"tor", "is_hosting":"is_crawler",
+    mapping = {"is_proxy":"proxy", "is_vpn":"vpn", "is_tor":"tor", "is_crawler":"is_crawler",
                "recent_abuse":"recent_abuse", "bot_status":"bot_status", "frequent_abuser":"frequent_abuser",
                "active_vpn":"active_vpn", "active_tor":"active_tor", "isp":"ISP", "organization":"organization",
                "asn":"ASN", "country":"country_code", "region":"region", "city":"city", "postal":"zip_code",
