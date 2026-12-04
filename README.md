@@ -121,3 +121,12 @@ Stopping a bulk scan now propagates cancellation through both proxy-exit metadat
 
 
 Bulk proxy results also expose the number of live IP intelligence providers that returned data. Hover the **IP data sources** column to inspect per-source availability, field coverage, provider comparison, and concise provider errors. A provider outage does not change a working proxy's connectivity status.
+
+
+## Optional professional provider integration
+
+- **IPQualityScore Proxy & VPN Detection API** can be configured in Settings. Its private key is stored in the operating system credential manager. When configured, IPVerity displays the provider's actual fraud score and returned proxy/VPN/Tor, abuse, ISP, ASN and location fields separately from IPVerity's own risk estimate.
+- The Bulk Proxy Checker includes an explicit **Use IPQualityScore API** opt-in. It is off by default because IPQS requests may consume account credits; enabling it makes one provider request per unique working exit IP, subject to the user's plan and rate limits.
+- Provider failures, invalid keys, rate limits and insufficient credits are shown as provider status/errors; IPVerity does not convert them into a zero fraud score.
+- Official documentation: https://www.ipqualityscore.com/documentation/proxy-detection-api/overview
+- Bulk Balanced preset now allows a 20-second response window, an 8-second connection window and up to two bounded retries. Thorough allows 30 seconds and up to two retries. Timeouts are classified as slow/unverified where appropriate, not automatically as confirmed dead proxies.
