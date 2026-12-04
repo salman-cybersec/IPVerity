@@ -169,7 +169,10 @@ def enrich_proxy_results(
                     if reputation else None
                 ),
             })
-            item.update(calculate_risk(details, reputation))
+            risk_details = dict(details)
+            if reputation and reputation.get("is_tor") is True:
+                risk_details["is_tor"] = True
+            item.update(calculate_risk(risk_details, reputation))
         elif item.get("status") == "working":
             item["intelligence_note"] = (
                 "Exit IP enrichment unavailable; check provider availability or rate limits."
