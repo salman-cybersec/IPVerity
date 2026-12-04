@@ -75,3 +75,26 @@ def test_public_reputation_batch_returns_immediately_when_cancelled(monkeypatch)
 
     assert lookup_public_reputation_batch(["8.8.8.8"], cancel_event=event) == {}
     assert called == []
+
+
+def test_tor_exit_feed_sets_positive_tor_evidence(monkeypatch):
+    import ipverity.services.public_reputation as module
+
+    def fake_load(name, url, timeout):
+        return ({"8.8.8.8"} if name == "Tor Project Exit Nodes" else set()), {}
+
+    monkeypatch.setattr(module, "_load_feed", fake_load)
+    result = lookup_public_reputation("8.8.8.8")
+
+    assert result["is_tor"] is True
+    assert "Tor exit node" in result["categories"]
+    assert any(hit["source"] == "Tor Project Exit Nodes" for hit in result["public_feed_hits"])
+
+
+def test_tor_exit_feed_non_match_is_unknown_not_false(monkeypatch):
+    import ipverity.services.public_reputation as module
+
+    monkeypatch.setattr(module, "_load_feed", lambda name, url, timeout: (set(), {}))
+    result = lookup_public_reputation("8.8.8.8")
+
+    assert result["is_tor"] is None
