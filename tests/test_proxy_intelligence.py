@@ -195,3 +195,30 @@ def test_bulk_enrichment_preserves_provider_coverage_and_failure_diagnostics(mon
     assert "HTTP 503" in result["intelligence_provider_errors"]
     assert "4/10 fields" in result["intelligence_field_coverage"]
     assert "Not comparable" in result["intelligence_comparison"]
+
+
+def test_key_backed_intelligence_is_kept_when_free_exit_ip_lookups_fail(monkeypatch):
+    def fail_lookup(address, *, timeout):
+        raise RuntimeError("free checks unavailable")
+
+    monkeypatch.setattr("ipverity.services.proxy_intelligence.lookup_ip_multi_source", fail_lookup)
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_ipqualityscore",
+        lambda address, *, api_key, timeout: {
+            "status": "available", "ip": address, "fraud_score": 80,
+            "is_vpn": True, "is_proxy": False, "is_tor": False,
+        },
+    )
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_public_reputation_batch",
+        lambda addresses, timeout, cancel_event=None: {},
+    )
+    result = enrich_proxy_results(
+        [{"status": "working", "exit_ip": "8.8.4.4"}],
+        ipqs_api_key="test-key",
+    )[0]
+    assert result["status"] == "working"
+    assert result["ipqualityscore_fraud_score"] == 80
+    assert result["is_vpn"] is True
+    assert result["risk_score"] == 60
+    assert result["risk_assessment_status"] == "rated"
