@@ -657,10 +657,10 @@ def summarize_proxy_failures(results: list[dict[str, Any] | None]) -> list[dict[
         if not isinstance(item, dict) or str(item.get("status", "")).casefold() != "failed":
             continue
         raw_category = item.get("failure_category")
-            if not raw_category:
-                raw_code = str(item.get("error_code") or "")
-                raw_category = _FAILURE_GUIDANCE.get(raw_code, (raw_code or "unknown", ""))[0]
-            category = normalize_proxy_failure_reason(raw_category)
+        if not raw_category:
+            raw_code = str(item.get("error_code") or "")
+            raw_category = _FAILURE_GUIDANCE.get(raw_code, (raw_code or "unknown", ""))[0]
+        category = normalize_proxy_failure_reason(raw_category)
         counts[category] = counts.get(category, 0) + 1
         total += 1
     return [
