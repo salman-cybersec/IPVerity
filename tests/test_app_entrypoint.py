@@ -972,7 +972,7 @@ def test_proxy_detector_workspace_uses_public_lookup_without_required_api_key():
     assert "LookupWorker(address, self.preferences[\"lookup_timeout\"], api_key)" in detector
     assert '("Proxy", display_flag(result.get("is_proxy"))' in detector
     assert '("VPN", display_flag(result.get("is_vpn"))' in detector
-    assert '("Tor exit", display_flag(result.get("is_tor"))' in detector
+    assert '("Tor exit", display_flag(True if reputation.get("is_tor") is True else result.get("is_tor"))' in detector
     assert "No paid API key is required" in detector
     assert "not a commercial fraud score" in detector
 
