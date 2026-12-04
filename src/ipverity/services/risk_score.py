@@ -96,6 +96,10 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
     components: dict[str, int] = {}
     contributions: list[dict[str, Any]] = []
     observations = _all_observed_flags(result)
+    # The Tor Project exit list is a separate public source, not an IP API.
+    # A positive match is valid Tor evidence; absence from the list is not a negative.
+    if reputation.get("is_tor") is True:
+        observations["is_tor"].append(True)
     reputation_count = reputation.get("evidence_count")
     reputation_score = reputation.get("abuse_confidence_score")
     valid_reputation_count = (
