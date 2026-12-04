@@ -2718,7 +2718,7 @@ class MainWindow(QMainWindow):
         self.proxy_timeout.setRange(0.5, 30.0)
         self.proxy_timeout.setDecimals(1)
         self.proxy_timeout.setSingleStep(0.5)
-        self.proxy_timeout.setValue(4.0)
+        self.proxy_timeout.setValue(8.0)
         self.proxy_timeout.setToolTip("Per-proxy request timeout. Lower values finish faster but may classify slow proxies as timed out.")
         controls.addWidget(self.proxy_timeout)
         controls.addWidget(QLabel("Connect (s)"))
@@ -2726,16 +2726,16 @@ class MainWindow(QMainWindow):
         self.proxy_connect_timeout.setRange(0.2, 15.0)
         self.proxy_connect_timeout.setDecimals(1)
         self.proxy_connect_timeout.setSingleStep(0.5)
-        self.proxy_connect_timeout.setValue(2.5)
+        self.proxy_connect_timeout.setValue(4.0)
         self.proxy_connect_timeout.setToolTip("Maximum time to establish the proxy connection. Lower values reject unreachable proxies faster; this cannot exceed the total timeout.")
         controls.addWidget(self.proxy_connect_timeout)
         controls.addWidget(QLabel("Preset"))
         self.proxy_speed_preset = QComboBox()
         self.proxy_speed_preset.addItems(["Quick", "Balanced", "Thorough"])
-        self.proxy_speed_preset.setCurrentText("Balanced")
+        self.proxy_speed_preset.setCurrentText("Quick")
         self.proxy_speed_preset.setToolTip(
-            "Quick: higher concurrency and shorter timeouts; may reject slow proxies. "
-            "Balanced: default settings. Thorough: lower concurrency and longer timeouts."
+            "Quick: fast checks with one bounded retry; timeouts remain unverified, not dead. "
+            "Balanced: more time for slow gateways. Thorough: longest verification window."
         )
         self.proxy_speed_preset.currentTextChanged.connect(self.apply_proxy_speed_preset)
         controls.addWidget(self.proxy_speed_preset)
@@ -4160,9 +4160,9 @@ class MainWindow(QMainWindow):
         settings = {
             # Use a longer response window and bounded retries so slower
             # residential/mobile gateways are not prematurely discarded.
-            "Quick": {"concurrency": 100, "timeout": 12.0, "connect_timeout": 5.0, "retry_attempts": 1},
-            "Balanced": {"concurrency": 25, "timeout": 20.0, "connect_timeout": 8.0, "retry_attempts": 2},
-            "Thorough": {"concurrency": 15, "timeout": 30.0, "connect_timeout": 12.0, "retry_attempts": 2},
+            "Quick": {"concurrency": 150, "timeout": 8.0, "connect_timeout": 4.0, "retry_attempts": 1},
+            "Balanced": {"concurrency": 75, "timeout": 12.0, "connect_timeout": 6.0, "retry_attempts": 1},
+            "Thorough": {"concurrency": 40, "timeout": 20.0, "connect_timeout": 10.0, "retry_attempts": 2},
         }
         selected = settings.get(preset)
         if selected is None:
