@@ -4852,6 +4852,8 @@ class MainWindow(QMainWindow):
                     str(result.get("failure_category") or "—").replace("_", " ").title(),
                     result.get("public_feed_matches", "—"),
                     result.get("intelligence_provider_count", "—"),
+                    result.get("ipqualityscore_fraud_score", "—"),
+                    result.get("ipqualityscore_status", "Not enabled"),
                 ]
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value) if value is not None else "—")
