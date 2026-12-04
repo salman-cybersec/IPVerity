@@ -2922,11 +2922,11 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 16)
+        self.proxy_table = QTableWidget(0, 13)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
-            "Rank", "Error code", "Failure reason", "Threat feed hits", "IP data sources", "IPQS fraud score", "IPQS status",
+            "Rank", "Error code", "Failure reason", "Threat feed matches",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -2939,7 +2939,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170, 110, 145, 105, 110)):
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 90, 130, 75, 115, 170, 125)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -3455,7 +3455,7 @@ class MainWindow(QMainWindow):
         if not providers:
             return
 
-        group = QGroupBox("PROVIDER VERIFICATION & FIELD COVERAGE")
+        group = QGroupBox("IPVERITY EVIDENCE VERIFICATION")
         layout = QVBoxLayout(group)
         status = QLabel(str(result.get("comparison_status") or "Comparison status unavailable"))
         status.setWordWrap(True)
@@ -3465,7 +3465,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(status)
 
         coverage_table = QTableWidget(len(providers), 3)
-        coverage_table.setHorizontalHeaderLabels(["INTELLIGENCE SOURCE", "FIELDS AVAILABLE", "COVERAGE"])
+        coverage_table.setHorizontalHeaderLabels(["CHECK GROUP", "FIELDS AVAILABLE", "COVERAGE"])
         coverage_table.verticalHeader().setVisible(False)
         coverage_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         coverage_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -3479,7 +3479,7 @@ class MainWindow(QMainWindow):
 
         source_labels = {}
         for row, (name, _data) in enumerate(providers):
-            label = f"Source {'A' if row == 0 else 'B'}"
+            label = f"Check {'A' if row == 0 else 'B'}"
             source_labels[name] = label
             coverage = coverage_data.get(name, {}) if isinstance(coverage_data, dict) else {}
             available = coverage.get("available_count")
@@ -3513,7 +3513,7 @@ class MainWindow(QMainWindow):
             differences = str(result.get("source_differences") or "")
             comparison_table = QTableWidget(len(fields), 4)
             comparison_table.setHorizontalHeaderLabels(
-                ["FIELD", "SOURCE A", "SOURCE B", "COMPARISON"]
+                ["FIELD", "CHECK A", "CHECK B", "COMPARISON"]
             )
             comparison_table.verticalHeader().setVisible(False)
             comparison_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -3795,11 +3795,11 @@ class MainWindow(QMainWindow):
             "ASN": ipqs.get("asn"),
             "Provider error": ipqs.get("error_code") or ipqs.get("message"),
         })
-        self._add_result_section("UNIFIED INTELLIGENCE COVERAGE", {
-            "Sources available": result.get("provider_count"),
-            "Source status": result.get("provider_status"),
-            "Comparison summary": result.get("source_differences"),
-            "Evidence coverage": result.get("verification_coverage"),
+        self._add_result_section("IPVERITY EVIDENCE COVERAGE", {
+            "Checks completed": result.get("provider_count"),
+            "Evidence consistency": result.get("comparison_status"),
+            "Coverage summary": result.get("provider_field_coverage_summary"),
+            "Verification": result.get("verification_coverage"),
         })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
@@ -4276,9 +4276,6 @@ class MainWindow(QMainWindow):
                 result.get("quality_rank", "—"), result.get("error_code"),
                 str(result.get("failure_category") or "—").replace("_", " ").title(),
                 result.get("public_feed_matches", "—"),
-                result.get("intelligence_provider_count", "—"),
-                result.get("ipqualityscore_fraud_score", "—"),
-                result.get("ipqualityscore_status", "Not enabled"),
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4295,20 +4292,10 @@ class MainWindow(QMainWindow):
                 elif column == 11:
                     cell.setToolTip(result.get("recommendation") or "")
                 elif column == 12:
-                    reputation = result.get("reputation") or {}
-                    hits = reputation.get("public_feed_hits") or []
-                    sources = [
-                        f'{hit.get("source")}: {hit.get("label") or hit.get("first_seen") or "match"}'
-                        for hit in hits if isinstance(hit, dict)
-                    ]
-                    cell.setToolTip("\n".join(sources) if sources else "No matching record in the checked public feeds.")
-                elif column == 13:
-                    cell.setToolTip("\n".join(filter(None, [
-                        result.get("intelligence_provider_status") or "",
-                        "Field coverage: " + str(result.get("intelligence_field_coverage") or "Not available"),
-                        "Comparison: " + str(result.get("intelligence_comparison") or "Not available"),
-                        "Provider errors: " + str(result.get("intelligence_provider_errors") or "None"),
-                    ])))
+                    cell.setToolTip(
+                        "Count of matched public threat-intelligence records. "
+                        "The consolidated risk estimate already includes validated reputation signals."
+                    )
                 table.setItem(row, column, cell)
         table.setToolTip(f"Showing {table.rowCount()} live matching results")
 
