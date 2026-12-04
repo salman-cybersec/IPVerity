@@ -2854,11 +2854,11 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(reset_filters)
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 14)
+        self.proxy_table = QTableWidget(0, 16)
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
-            "Rank", "Error code", "Failure reason", "Threat feed hits", "IP data sources",
+            "Rank", "Error code", "Failure reason", "Threat feed hits", "IP data sources", "IPQS fraud score", "IPQS status",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -2871,7 +2871,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170, 110, 145)):
+        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 70, 95, 75, 115, 170, 110, 145, 105, 110)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -4209,6 +4209,8 @@ class MainWindow(QMainWindow):
                 str(result.get("failure_category") or "—").replace("_", " ").title(),
                 result.get("public_feed_matches", "—"),
                 result.get("intelligence_provider_count", "—"),
+                result.get("ipqualityscore_fraud_score", "—"),
+                result.get("ipqualityscore_status", "Not enabled"),
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value) if value is not None else "—")
