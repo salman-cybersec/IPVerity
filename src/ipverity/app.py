@@ -4883,9 +4883,6 @@ class MainWindow(QMainWindow):
                     result.get("quality_rank", "—"), result.get("error_code"),
                     str(result.get("failure_category") or "—").replace("_", " ").title(),
                     result.get("public_feed_matches", "—"),
-                    result.get("intelligence_provider_count", "—"),
-                    result.get("ipqualityscore_fraud_score", "—"),
-                    result.get("ipqualityscore_status", "Not enabled"),
                 ]
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4902,20 +4899,10 @@ class MainWindow(QMainWindow):
                     elif column == 11:
                         cell.setToolTip(result.get("recommendation") or "")
                     elif column == 12:
-                        reputation = result.get("reputation") or {}
-                        hits = reputation.get("public_feed_hits") or []
-                        sources = [
-                            f'{hit.get("source")}: {hit.get("label") or hit.get("first_seen") or "match"}'
-                            for hit in hits if isinstance(hit, dict)
-                        ]
-                        cell.setToolTip("\n".join(sources) if sources else "No matching record in the checked public feeds.")
-                    elif column == 13:
-                        cell.setToolTip("\n".join(filter(None, [
-                            result.get("intelligence_provider_status") or "",
-                            "Field coverage: " + str(result.get("intelligence_field_coverage") or "Not available"),
-                            "Comparison: " + str(result.get("intelligence_comparison") or "Not available"),
-                            "Provider errors: " + str(result.get("intelligence_provider_errors") or "None"),
-                        ])))
+                        cell.setToolTip(
+                            "Count of matched public threat-intelligence records. "
+                            "The consolidated risk estimate already includes validated reputation signals."
+                        )
                     table.setItem(row_index, column, cell)
             table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
         finally:
