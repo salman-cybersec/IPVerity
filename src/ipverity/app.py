@@ -3904,8 +3904,9 @@ class MainWindow(QMainWindow):
                 risk_level = result.get("risk_level")
                 risk_text = (
                     f"{risk_score} · {str(risk_level).title()}"
-                    if risk_score is not None and risk_level else
-                    str(risk_score) if risk_score is not None else "Not scored"
+                    if result.get("risk_assessment_status") != "unrated"
+                    and isinstance(risk_score, int) and not isinstance(risk_score, bool)
+                    and risk_level else "Not scored"
                 )
                 values = [
                     result.get("checked_at"), result.get("ip"), result.get("source"),
