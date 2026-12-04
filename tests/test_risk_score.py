@@ -363,3 +363,19 @@ def test_ipqualityscore_is_not_used_when_provider_response_is_unavailable():
     })
     assert result["risk_score"] == 0
     assert result["risk_assessment_status"] == "unrated"
+
+
+def test_confirmed_malicious_public_feed_match_contributes_to_risk_score():
+    result = calculate_risk({}, {
+        "status": "available",
+        "evidence_count": 1,
+        "public_feed_hits": [
+            {"source": "Feodo Tracker", "risk_relevant": True},
+        ],
+    })
+    assert result["risk_score"] == 35
+    assert result["risk_assessment_status"] == "rated"
+    assert any(
+        item["factor"] == "Public threat-feed matches"
+        for item in result["risk_contributions"]
+    )
