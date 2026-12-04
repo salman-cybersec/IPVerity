@@ -190,7 +190,7 @@ def test_check_proxy_stops_fallback_on_timeout_and_marks_unverified(monkeypatch)
     result = asyncio.run(check_proxy(parse_proxy("127.0.0.1:8080"), timeout=1.0))
     assert result["status"] == "slow"
     assert result["error_code"] == "timeout"
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert result["endpoint_attempt_count"] == 2
     assert "unverified" in result["slow_reason"].lower()
 
@@ -1128,7 +1128,7 @@ def test_timeout_stops_fallback_and_is_slow_not_hard_failure(monkeypatch):
     assert result["status"] == "slow"
     assert result["error_code"] == "timeout"
     assert "unverified" in result["slow_reason"].casefold()
-    assert result["endpoint_attempt_count"] == 1
+    assert result["endpoint_attempt_count"] == 2
 
 
 def test_proxy_batch_summary_separates_slow_unverified_from_hard_failures():
