@@ -98,3 +98,14 @@ def test_tor_exit_feed_non_match_is_unknown_not_false(monkeypatch):
     result = lookup_public_reputation("8.8.8.8")
 
     assert result["is_tor"] is None
+
+
+def test_parse_feodo_tracker_csv_with_commented_first_seen_utc_header():
+    body = (
+        "# Feodo Tracker IP Blocklist\n"
+        "# first_seen_utc,dst_ip,dst_port,c2_status,last_online,malware\n"
+        "2026-12-03 10:00:00,203.0.113.45,443,online,2026-12-03 11:00:00,ExampleBot\n"
+    )
+    addresses, first_seen = _parse_feed("Feodo Tracker", body)
+    assert addresses == {"203.0.113.45"}
+    assert first_seen["203.0.113.45"] == "2026-12-03 10:00:00"
