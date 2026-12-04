@@ -238,7 +238,35 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         notes.append("Abuse reputation evidence was unavailable or not configured; missing data was not treated as a clean reputation.")
 
     score = min(100, sum(components.values()))
-    has_observed_evidence = any(observations.values()) or valid_reputation_count or (isinstance(ipqs, dict) and ipqs.get("status") == "available" and isinstance(ipqs.get("fraud_score"), (int, float)) and not isinstance(ipqs.get("fraud_score"), bool) and math.isfinite(ipqs.get("fraud_score")) and 0 <= ipqs.get("fraud_score") <= 100)
+    # A report count by itself is not enough to rate an IP: require a
+    # successful reputation response and a validated confidence score.
+    # A successful zero-report / zero-confidence response is still an
+    # observed lookup, but it is not evidence that the address is safe.
+    valid_reputation_observation = (
+        reputation.get("status") == "available"
+        and valid_reputation_score
+        and (
+            valid_reputation_count
+            or (
+                isinstance(reputation_count, int)
+                and not isinstance(reputation_count, bool)
+                and reputation_count == 0
+            )
+        )
+    )
+    valid_ipqs_observation = (
+        isinstance(ipqs, dict)
+        and ipqs.get("status") == "available"
+        and isinstance(ipqs.get("fraud_score"), (int, float))
+        and not isinstance(ipqs.get("fraud_score"), bool)
+        and math.isfinite(ipqs.get("fraud_score"))
+        and 0 <= ipqs.get("fraud_score") <= 100
+    )
+    has_observed_evidence = (
+        any(observations.values())
+        or valid_reputation_observation
+        or valid_ipqs_observation
+    )
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
     report_count = reputation.get("evidence_count")
     if category_labels:
