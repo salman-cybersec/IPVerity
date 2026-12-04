@@ -81,6 +81,39 @@ def test_unavailable_abuse_source_is_not_scored_as_clean():
     assert result["risk_score"] == 0
     assert any("missing data was not treated as a clean reputation" in item for item in result["risk_evidence_notes"])
 
+
+@pytest.mark.parametrize(
+    "status",
+    ["unavailable", "error", "rate_limited", "not_configured"],
+)
+def test_report_count_without_successful_reputation_response_is_unrated(status):
+    result = calculate_risk(
+        {},
+        {"status": status, "evidence_count": 12, "abuse_confidence_score": 90},
+    )
+    assert result["risk_assessment_status"] == "unrated"
+    assert result["risk_level"] == "Unknown"
+
+
+def test_successful_zero_report_reputation_response_is_observed_but_not_proof_of_safety():
+    result = calculate_risk(
+        {},
+        {"status": "available", "evidence_count": 0, "abuse_confidence_score": 0},
+    )
+    assert result["risk_assessment_status"] == "rated"
+    assert result["risk_score"] == 0
+    assert result["risk_level"] == "Low"
+    assert any("does not prove the IP is safe" in item for item in result["risk_evidence_notes"])
+
+
+def test_report_count_with_missing_confidence_score_does_not_rate_ip():
+    result = calculate_risk(
+        {},
+        {"status": "available", "evidence_count": 12, "abuse_confidence_score": None},
+    )
+    assert result["risk_assessment_status"] == "unrated"
+    assert result["risk_level"] == "Unknown"
+
  
 def test_risk_score_uses_combined_provider_flags_not_only_primary_result():
     result = calculate_risk({
