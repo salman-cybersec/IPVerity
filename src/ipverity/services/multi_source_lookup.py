@@ -382,7 +382,8 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
             differences.append(f"{field}: " + " vs ".join(f"{name}={value}" for name, value in values))
 
     source_status = [
-        f"{len(results)} independent intelligence check(s) completed"
+        f"{name}: {'Available' if name in results else 'Unavailable'}"
+        for name in ("ipwho.is", "ipapi.co")
     ]
     provider_field_coverage: dict[str, dict[str, Any]] = {}
     for name, data in results.items():
@@ -409,7 +410,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         difference_summary = comparison_status
     elif differences:
         comparison_status = "Differences detected"
-        difference_summary = "Differences detected across independent checks"
+        difference_summary = " | ".join(differences)
     else:
         comparison_status = "Providers agree on shared fields"
         difference_summary = "No differences in shared fields"
@@ -479,13 +480,13 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         "provider_field_coverage_summary": field_coverage_summary,
         "verification_coverage": (
             "Live lookup completed using IPVerity's consolidated public intelligence. "
-            + f"{len(results)} of 2 independent checks returned data. "
+            + f"{len(results)} of 2 IP intelligence providers returned data. "
             + "Missing fields are not treated as negative findings. "
             + "Optional reputation evidence is included when configured."
         ),
-        "provider_status": " | ".join(source_status) + " | Network registration record: " + ("Available" if rdap_data else "Not returned"),
+        "provider_status": " | ".join(source_status) + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
         "source_differences": difference_summary,
-        "provider_errors": "Some supporting checks did not return data." if failures else "None",
-        "rdap_error": "Network registration lookup did not return data." if "RDAP" in failures else None,
+        "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
+        "rdap_error": failures.get("RDAP"),
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
