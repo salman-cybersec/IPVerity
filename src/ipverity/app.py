@@ -42,6 +42,7 @@ from ipverity.services.credentials import (
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
+from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
 from ipverity.storage import (
     clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
@@ -580,7 +581,8 @@ class LookupWorker(QObject):
         try:
             # Public threat feeds work without credentials. AbuseIPDB remains an
             # optional additional source and is never required for a useful report.
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                vpn_sources_future = pool.submit(lookup_vpn_proxy_evidence_batch, [self.address], timeout=min(self.timeout, 8))
                 ipqs_future = pool.submit(lookup_ipqualityscore, self.address, api_key=self.ipqs_api_key, timeout=min(self.timeout, 8))
                 intelligence_future = pool.submit(
                     lookup_ip_multi_source, self.address, timeout=self.timeout,
@@ -650,6 +652,17 @@ class LookupWorker(QObject):
                     reputation["abuseipdb_status"] = "optional source not used"
                     if reputation.get("status") != "available" and optional_abuse_failed:
                         reputation["error_code"] = "lookup_failed"
+                try:
+                    vpn_sources = vpn_sources_future.result().get(self.address, {})
+                except Exception:
+                    vpn_sources = {}
+                result["vpn_proxy_evidence"] = vpn_sources.get("matches", [])
+                result["vpn_proxy_sources"] = vpn_sources.get("sources", [])
+                result["vpn_proxy_feed_status"] = vpn_sources.get("status")
+                if vpn_sources.get("is_vpn") is True:
+                    result["is_vpn"] = True
+                if vpn_sources.get("is_proxy") is True:
+                    result["is_proxy"] = True
                 result["reputation"] = reputation
             self.finished.emit(result)
         except (ValueError, IPLookupError) as exc:
@@ -2541,6 +2554,16 @@ class MainWindow(QMainWindow):
                     flag_observation(field),
                 ))
 
+        vpn_hits = result.get("vpn_proxy_evidence")
+        if isinstance(vpn_hits, list) and vpn_hits:
+            rows.append((
+                "Public VPN / Proxy lists",
+                str(len(vpn_hits)) + " matching range record(s)",
+                "; ".join(
+                    str(hit.get("category")) + ": " + str(hit.get("source")) + " (" + str(hit.get("matched_network")) + ")"
+                    for hit in vpn_hits if isinstance(hit, dict)
+                ),
+            ))
         feed_hits = reputation.get("public_feed_hits")
         feeds_checked = reputation.get("feeds_checked")
         if isinstance(feeds_checked, int) and feeds_checked > 0 and isinstance(feed_hits, list):
