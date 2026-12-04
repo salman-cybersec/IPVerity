@@ -42,8 +42,6 @@ REPORT_FIELDS = (
     ("quality_rank", "Quality rank"),
     ("risk_score", "Risk score"),
     ("risk_level", "Risk level"),
-    ("ipqualityscore_fraud_score", "IPQualityScore fraud score"),
-    ("ipqualityscore_status", "IPQualityScore status"),
     ("error_code", "Error"),
     ("failure_category", "Failure category"),
     ("recommendation", "Recommendation"),
