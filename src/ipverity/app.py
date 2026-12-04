@@ -78,7 +78,7 @@ def _create_window_icon() -> QIcon:
 
 def ip_quality_band(score: Any) -> tuple[str, str]:
     """Map a validated 0-100 risk score to the user-facing IP quality band and accent."""
-    if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100 or item.get("risk_assessment_status") == "unrated":
+    if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
         return "Not scored", "#64748b"
     if score == 0:
         return "No indicators", "#64748b"
