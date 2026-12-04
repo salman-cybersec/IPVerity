@@ -372,17 +372,21 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
     primary = results.get("ipwho.is") or results.get("ipapi.co") or {}
     comparison_fields = ("country", "region", "city", "postal", "isp", "asn", "network", "timezone", "latitude", "longitude", "version", "is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy")
     differences: list[str] = []
+    source_labels = {
+        name: f"Check {'A' if index == 0 else 'B'}"
+        for index, name in enumerate(("ipwho.is", "ipapi.co"))
+    }
     for field in comparison_fields:
         values = [
-            (name, data.get(field))
+            (source_labels.get(name, "Independent check"), data.get(field))
             for name, data in results.items()
             if data.get(field) not in (None, "")
         ]
         if len(values) > 1 and len({_comparison_value(value, field) for _, value in values}) > 1:
-            differences.append(f"{field}: " + " vs ".join(f"{name}={value}" for name, value in values))
+            differences.append(f"{field}: " + " vs ".join(f"{label}={value}" for label, value in values))
 
     source_status = [
-        f"{name}: {'Available' if name in results else 'Unavailable'}"
+        f"{source_labels[name]}: {'Available' if name in results else 'Unavailable'}"
         for name in ("ipwho.is", "ipapi.co")
     ]
     provider_field_coverage: dict[str, dict[str, Any]] = {}
@@ -486,7 +490,7 @@ def lookup_ip_multi_source(value: str, *, timeout: float = 10.0) -> dict[str, An
         ),
         "provider_status": " | ".join(source_status) + " | RDAP: " + str(rdap_data.get("rdap_status") or ("Unavailable" if "RDAP" in failures else "Available")),
         "source_differences": difference_summary,
-        "provider_errors": " | ".join(f"{name}: {reason}" for name, reason in failures.items()) or "None",
+        "provider_errors": (f"{len(failures)} supporting lookup(s) did not return data." if failures else "None"),
         "rdap_error": failures.get("RDAP"),
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
