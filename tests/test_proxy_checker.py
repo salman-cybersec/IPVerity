@@ -1111,7 +1111,7 @@ def test_proxy_risk_filter_rejects_invalid_threshold(maximum):
         proxy_risk_matches_filter(10, maximum)
 
 
-def test_timeout_from_all_fallback_endpoints_is_slow_not_hard_failure(monkeypatch):
+def test_timeout_stops_fallback_and_is_slow_not_hard_failure(monkeypatch):
     from ipverity.services import proxy_checker as service
 
     async def timeout_endpoint(endpoint, *, test_url, timeout, connect_timeout):
@@ -1128,7 +1128,7 @@ def test_timeout_from_all_fallback_endpoints_is_slow_not_hard_failure(monkeypatc
     assert result["status"] == "slow"
     assert result["error_code"] == "timeout"
     assert "unverified" in result["slow_reason"].casefold()
-    assert result["endpoint_attempt_count"] == len(service.FALLBACK_TEST_URLS)
+    assert result["endpoint_attempt_count"] == 1
 
 
 def test_proxy_batch_summary_separates_slow_unverified_from_hard_failures():
