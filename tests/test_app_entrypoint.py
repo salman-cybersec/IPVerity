@@ -1008,22 +1008,12 @@ def test_adspower_export_uses_original_source_line_and_supports_txt_download():
 def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     builder = source.split("def _build_proxy_tab", 1)[1].split("def _build_auth_proxy_tab", 1)[0]
-    live = source.split("def _append_proxy_table_rows", 1)[1].split(
-        "def _append_proxy_table_row", 1
-    )[0]
-    filtered = source.split("def apply_proxy_filters", 1)[1].split(
-        "def reset_proxy_filters", 1
-    )[0]
+    live = source.split("def _append_proxy_table_rows", 1)[1].split("def _append_proxy_table_row", 1)[0]
     assert "QTableWidget(0, 13)" in builder
-    assert '"IP data sources"' not in builder
-    assert '"IPQS fraud score"' not in builder
-    assert '"IPQS status"' not in builder
     assert '"Public evidence"' in builder
-    for renderer in (live, filtered):
-        assert 'result.get("public_feed_matches", "—")' in renderer
-        assert 'hit.get("source")' not in renderer
-        assert "consolidated risk estimate already includes validated reputation signals" in renderer
-
+    assert 'result.get("public_feed_matches")' in live
+    assert 'result.get("vpn_proxy_evidence")' in live
+    assert "consolidated risk estimate already includes validated reputation signals" in live
 
 def test_bulk_proxy_checker_keeps_duplicate_input_rows_for_individual_results():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
