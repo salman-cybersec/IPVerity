@@ -94,17 +94,3 @@ jobs:
           path: dist/IPVerity-Windows-x64.zip
           if-no-files-found: error
           retention-days: 90
- }) {
-              throw "Unexpected nested IPVerity folder detected in portable ZIP."
-            }
-            Write-Host "Verified ZIP root contains IPVerity.exe and setup instructions."
-          }
-          finally { $archive.Dispose() }
-          Write-Host "Created and verified $zip"
-      - name: Upload portable ZIP artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: IPVerity-Windows-x64
-          path: dist/IPVerity-Windows-x64.zip
-          if-no-files-found: error
-          retention-days: 90
