@@ -2974,7 +2974,7 @@ class MainWindow(QMainWindow):
         self.proxy_table.setHorizontalHeaderLabels([
             "Proxy", "Protocol", "Status", "Exit IP", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
-            "Rank", "Error code", "Failure reason", "Threat feed matches",
+            "Rank", "Error code", "Failure reason", "Public evidence",
         ])
         self.proxy_table.setAlternatingRowColors(True)
         self.proxy_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -4317,7 +4317,14 @@ class MainWindow(QMainWindow):
                 f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
                 result.get("quality_rank", "—"), result.get("error_code"),
                 str(result.get("failure_category") or "—").replace("_", " ").title(),
-                result.get("public_feed_matches", "—"),
+                " | ".join([
+                    ("Threat feeds: " + str(result.get("public_feed_matches")))
+                    if result.get("public_feed_matches") not in (None, "") else "",
+                    *[
+                        str(hit.get("category")) + ": " + str(hit.get("source")) + " [" + str(hit.get("matched_network")) + "]"
+                        for hit in (result.get("vpn_proxy_evidence") or []) if isinstance(hit, dict)
+                    ],
+                ]).strip(" |") or "No public-list match",
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value) if value is not None else "—")
@@ -4335,7 +4342,7 @@ class MainWindow(QMainWindow):
                     cell.setToolTip(result.get("recommendation") or "")
                 elif column == 12:
                     cell.setToolTip(
-                        "Count of matched public threat-intelligence records. "
+                        "Matched public threat-intelligence and VPN/proxy range evidence. "
                         "The consolidated risk estimate already includes validated reputation signals."
                     )
                 table.setItem(row, column, cell)
