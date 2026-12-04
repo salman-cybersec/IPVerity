@@ -106,6 +106,7 @@ def _build_reputation_result(
             "source": name,
             "url": FEEDS[name],
             "first_seen": first_seen.get(ip),
+            "risk_relevant": name != "Tor Project Exit Nodes",
         }
         if name == "SANS DShield Threat Intelligence" and hit.get("first_seen"):
             first, last, label, country = (
@@ -119,7 +120,7 @@ def _build_reputation_result(
                 "first_seen": first, "last_seen": last,
                 "label": label, "country": country,
                 "risk_relevant": label.casefold() in {
-                    "miner", "torexit", "bruteforce", "sshscanner", "scanner", "botnet",
+                    "miner", "bruteforce", "sshscanner", "scanner", "botnet",
                 },
             })
         results.append(hit)
