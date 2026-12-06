@@ -6,7 +6,7 @@ import pytest
 from ipverity.services import optional_providers
 
 
-@pytest.mark.parametrize("provider_id", ["bigdatacloud", "greynoise", "virustotal", "otx", "ipdb"])
+@pytest.mark.parametrize("provider_id", ["bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack"])
 def test_provider_key_connection_uses_provider_authentication(provider_id, monkeypatch):
     calls = {}
 
@@ -22,7 +22,15 @@ def test_provider_key_connection_uses_provider_authentication(provider_id, monke
                 return {"data": {"id": "8.8.8.8", "type": "ip_address"}}
             if provider_id == "otx":
                 return {"pulse_info": {"count": 0}}
-            return {"ip": "8.8.8.8", "networkType": "residential"}
+            if provider_id == "ipdb":
+                return {"ip": "8.8.8.8", "networkType": "residential"}
+            if provider_id in {"ipinfo", "ipdata", "ipgeolocation", "ip2location", "ipstack"}:
+                return {"ip": "8.8.8.8", "country": "US", "country_code": "US"}
+            if provider_id == "ipregistry":
+                return {"ip": "8.8.8.8", "location": {}, "connection": {}}
+            if provider_id == "ip2proxy":
+                return {"ip": "8.8.8.8", "isProxy": False, "proxyType": "DCH"}
+            return {"ip": "8.8.8.8"}
 
     def fake_get(url, **kwargs):
         calls.update({"url": url, **kwargs})
