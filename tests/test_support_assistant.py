@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ipverity.services.support_assistant import answer_support_question, detect_support_language, requires_human_support
+from ipverity.services.support_assistant import (\n    answer_support_question, detect_support_language, requires_human_support,\n    is_technical_problem_report, customer_says_issue_resolved, technical_diagnostic_prompt,\n)
 
 
 def test_answers_supported_ip_lookup_question():
@@ -92,3 +92,24 @@ def test_unsupported_roman_urdu_is_not_escalated_automatically():
     assert result["answered"] is False
     assert result["language"] == "roman_urdu"
     assert requires_human_support(question, result) is False
+
+
+
+def test_technical_problem_starts_diagnosis_without_immediate_escalation():
+    question = "IPVerity crashes when I open the scan report"
+    assert is_technical_problem_report(question)
+    assert requires_human_support(question, answer_support_question(question)) is False
+    assert "exact error message" in technical_diagnostic_prompt("english")
+
+
+def test_roman_urdu_technical_problem_is_detected():
+    assert is_technical_problem_report("App open nahi ho rahi, error aa raha hai")
+
+
+def test_customer_can_confirm_issue_is_resolved():
+    assert customer_says_issue_resolved("Ab theek ho gaya, working now")
+    assert not customer_says_issue_resolved("It is still not working")
+
+
+def test_urdu_script_technical_problem_is_detected():
+    assert is_technical_problem_report("ایپ کھل نہیں رہی، ایرر آ رہا ہے")
