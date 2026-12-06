@@ -39,6 +39,14 @@ https://proxy.example.net:443
 ```
 
 Bulk proxy checking automatically selects bounded concurrency, connection timeout, total timeout and retry settings based on batch size. These settings are hidden from the user and prioritize throughput for large imports while retaining a longer verification window for small batches. Timeouts remain Slow/Unverified rather than confirmed dead proxies. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; it runs automatically for completed exit-IP lookups. Public-provider rate limits and field coverage still apply.
+
+### Free-plan bulk batch limit
+
+- Without a supported provider API key, Bulk Proxy Checker accepts up to **100 proxy entries per run**. After each batch completes, users can start another batch of up to 100 as often as they want. There is no daily, monthly, or lifetime batch quota.
+- A configured supported provider key — including an FFraud free-tier key, IPQualityScore, ProxyCheck.io, or AbuseIPDB — raises the per-run application cap to **5,000 entries**. Provider-specific credits, quotas, rate limits, and charges still apply; IPVerity does not bypass them.
+- An arbitrary API key cannot be used automatically: each provider must have a real integration and its own authentication/response handling. Scamalytics is not yet integrated and must not be presented as a supported key until its adapter and credential settings are implemented.
+- The same limitation and explanation are displayed at the bottom of Bulk Proxy Checker and in the in-app **Terms & Policy** page.
+- IP Lookup is not subject to the private-service device-enrollment limit. The five-attempts-per-minute rule applies only to PC enrollment/connection.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
@@ -74,9 +82,16 @@ python -m pytest -q
 
 The **Tests** GitHub Actions workflow runs on GitHub-hosted Ubuntu with Python 3.11 and 3.12 on pushes to `main`, pull requests, and manual dispatch. A workflow run must complete successfully before a test pass can be claimed.
 
+## Additional IP and email intelligence
+
+- **FFraud** supports public IP/email checks and authenticated IP/email intelligence. Its API key is stored in the operating-system credential manager; authenticated bulk IP enrichment is sent in batches of up to 100.
+- **ProxyCheck.io v3** provides proxy/VPN/Tor/hosting indicators, network allocation, approximate location, confidence and provider risk signals. Single-IP lookup can use its public allowance; an optional key is securely stored and verified with a real API request.
+- Bulk ProxyCheck enrichment requires a saved API key, uses batches of up to 1,000 IPs, and is conservatively capped at 1,000 queries per UTC day in the local database. Provider usage limits still apply; reservations are not refunded after timeouts.
+- External provider risk values remain separate evidence and are not treated as proof of malicious activity. IPVerity's consolidated score is an explainable estimate, not a guarantee.
+
 ## Windows portable ZIP
 
-The **Windows Portable ZIP Build** workflow uses GitHub-hosted Windows and can be manually dispatched. It also runs when changes are pushed to `main`.
+The **Windows Portable ZIP Build** workflow uses GitHub-hosted Windows. It runs for pull requests targeting `main`, when changes are pushed to `main`, and when manually dispatched.
 
 It creates one artifact:
 

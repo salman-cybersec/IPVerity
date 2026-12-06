@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light"}
+DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False}
 
 
 def preferences_path() -> Path:
@@ -33,6 +33,8 @@ def validate_preferences(value: dict[str, Any] | None) -> dict[str, Any]:
         "lookup_timeout": max(3, min(timeout, 60)),
         "proxy_concurrency": max(1, min(concurrency, 250)),
         "theme": theme,
+        "private_service_url": str(source.get("private_service_url", "")).strip().rstrip("/")[:240],
+        "support_email_consent": bool(source.get("support_email_consent", False)),
     }
 
 

@@ -2,7 +2,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from ipverity.storage import all_proxy_history, initialize_database, recent_lookups, recent_proxy_checks, save_lookup, save_proxy_checks, search_proxy_history
+from ipverity.storage import all_proxy_history, initialize_database, recent_lookups, recent_proxy_checks, reserve_provider_daily_queries, save_lookup, save_proxy_checks, search_proxy_history
 
 
 def test_lookup_history_is_persisted_locally(tmp_path):
@@ -443,3 +443,24 @@ def test_proxy_history_search_uses_literal_query_and_rejects_reversed_dates(tmp_
     assert search_proxy_history(
         start_date="2026-12-31", end_date="2026-12-01", path=db,
     ) == ([], 0)
+
+
+
+def test_provider_daily_quota_reservations_are_atomic_and_capped(tmp_path):
+    db = tmp_path / "quota.sqlite3"
+    assert reserve_provider_daily_queries("ProxyCheck", 700, 1000, db) == 700
+    assert reserve_provider_daily_queries("proxycheck", 500, 1000, db) == 300
+    assert reserve_provider_daily_queries("ProxyCheck", 50, 1000, db) == 0
+    assert reserve_provider_daily_queries("OtherProvider", 50, 1000, db) == 50
+
+
+def test_provider_daily_quota_rejects_invalid_reservations(tmp_path):
+    import pytest
+
+    db = tmp_path / "quota.sqlite3"
+    with pytest.raises(ValueError):
+        reserve_provider_daily_queries("ProxyCheck", -1, 1000, db)
+    with pytest.raises(ValueError):
+        reserve_provider_daily_queries("ProxyCheck", 10, -1, db)
+    with pytest.raises(ValueError):
+        reserve_provider_daily_queries("", 10, 1000, db)

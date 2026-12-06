@@ -414,3 +414,75 @@ def test_confirmed_malicious_public_feed_match_contributes_to_risk_score():
     )
     assert "independent public threat-intelligence feed" in feed_contribution["evidence"]
     assert "Feodo Tracker" not in feed_contribution["evidence"]
+
+
+def test_ffraud_fraud_score_contributes_as_independent_validated_signal():
+    result = calculate_risk({
+        "ffraud": {"status": "available", "fraud_score": 80},
+    })
+    assert result["risk_score"] == 36
+    assert result["risk_assessment_status"] == "rated"
+    contributions = {item["factor"]: item for item in result["risk_contributions"]}
+    assert contributions["Independent fraud-risk signal"]["points"] == 36
+    assert "80/100" in contributions["Independent fraud-risk signal"]["evidence"]
+
+
+@pytest.mark.parametrize("fraud_score", [None, True, -1, 101, "80"])
+def test_invalid_ffraud_fraud_score_does_not_create_a_risk_rating(fraud_score):
+    result = calculate_risk({
+        "ffraud": {"status": "available", "fraud_score": fraud_score},
+    })
+    assert result["risk_score"] == 0
+    assert result["risk_assessment_status"] == "unrated"
+    assert result["risk_level"] == "Unknown"
+
+
+def test_ffraud_score_is_ignored_when_provider_status_is_unavailable():
+    result = calculate_risk({
+        "ffraud": {"status": "unavailable", "fraud_score": 100},
+    })
+    assert result["risk_score"] == 0
+    assert result["risk_assessment_status"] == "unrated"
+
+
+def test_ffraud_provider_flags_are_counted_as_independent_observations():
+    result = calculate_risk({
+        "provider_results": {
+            "FFraud": {"is_proxy": True, "is_vpn": False},
+            "free-source": {"is_proxy": False},
+        },
+    })
+    assert result["risk_score"] == 20
+    assert any("conflicting negative" in item["evidence"] for item in result["risk_contributions"] if item["factor"] == "Proxy infrastructure")
+
+
+def test_proxycheck_risk_score_is_a_separate_validated_signal():
+    result = calculate_risk({
+        "proxycheck": {"status": "available", "risk_score": 80},
+    })
+    assert result["risk_score"] == 20
+    assert result["risk_assessment_status"] == "rated"
+    contribution = next(
+        item for item in result["risk_contributions"]
+        if item["factor"] == "Independent network-risk signal"
+    )
+    assert contribution["points"] == 20
+    assert "80/100" in contribution["evidence"]
+
+
+@pytest.mark.parametrize("score", [None, True, -1, 101, "90"])
+def test_invalid_proxycheck_risk_score_does_not_contribute(score):
+    result = calculate_risk({
+        "proxycheck": {"status": "available", "risk_score": score},
+    })
+    assert result["risk_score"] == 0
+    assert result["risk_assessment_status"] == "unrated"
+
+
+def test_proxycheck_flags_can_rate_an_ip_without_a_numeric_risk_score():
+    result = calculate_risk({
+        "proxycheck": {"status": "available", "is_proxy": True},
+        "provider_results": {"ProxyCheck.io": {"is_proxy": True}},
+    })
+    assert result["risk_score"] == 20
+    assert result["risk_assessment_status"] == "rated"

@@ -1,0 +1,156 @@
+"""Authenticated client for the separately deployed IPVerity private service."""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+from urllib.parse import urlparse
+
+import httpx
+
+
+class PrivateServiceError(RuntimeError):
+    """Raised when the private service cannot complete a request."""
+
+
+def service_base_url() -> str | None:
+    value = os.getenv("IPVERITY_SERVICE_URL", "").strip().rstrip("/")
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost"}:
+        raise PrivateServiceError("The IPVerity service URL must use HTTPS.")
+    if not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise PrivateServiceError("The IPVerity service URL is invalid.")
+    return value
+
+
+def _request(method: str, path: str, *, token: str | None = None,
+             payload: dict | None = None, timeout: float = 12.0) -> dict:
+    base = service_base_url()
+    if not base:
+        raise PrivateServiceError("Private service is not configured on this build.")
+    headers = {"Accept": "application/json", "User-Agent": "IPVerity/0.2.0"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        response = httpx.request(
+            method, base + path, headers=headers, json=payload, timeout=timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except httpx.TimeoutException as exc:
+        raise PrivateServiceError("The private service request timed out.") from exc
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        detail = "The private service rejected the request."
+        try:
+            body = exc.response.json()
+            if isinstance(body, dict) and isinstance(body.get("detail"), str):
+                detail = body["detail"][:240]
+        except ValueError:
+            pass
+        if status == 401:
+            detail = "This PC is not enrolled or its device token was revoked."
+        raise PrivateServiceError(detail) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise PrivateServiceError("The private service could not be reached or returned invalid data.") from exc
+    if not isinstance(data, dict):
+        raise PrivateServiceError("The private service returned an invalid response.")
+    return data
+
+
+def enroll_device(enrollment_code: str, device_label: str) -> str:
+    if not isinstance(enrollment_code, str) or len(enrollment_code.strip()) < 20:
+        raise ValueError("Enter the temporary enrollment code provided by the administrator.")
+    result = _request(
+        "POST", "/v1/devices/enroll",
+        payload={"enrollment_code": enrollment_code.strip(), "device_label": device_label.strip()[:80] or "IPVerity Desktop"},
+    )
+    token = result.get("device_token")
+    if not isinstance(token, str) or len(token) < 40:
+        raise PrivateServiceError("The service did not return a valid device token.")
+    return token
+
+
+def send_support_email(ticket: dict, *, device_token: str) -> dict:
+    """Deliver one explicitly consented complete support transcript for a closed ticket."""
+    if not isinstance(ticket, dict):
+        raise ValueError("A complete support ticket transcript is required.")
+    if ticket.get("consent_to_email") is not True:
+        raise ValueError("Explicit support transcript email consent is required.")
+    if not device_token:
+        raise PrivateServiceError("Enroll this PC before sending a support transcript.")
+    return _request(
+        "POST", "/v1/support/tickets/close", token=device_token,
+        payload=ticket,
+        timeout=20.0,
+    )
+
+
+def lookup_central_ffraud(ip: str, *, device_token: str) -> dict:
+    address = ipaddress.ip_address(ip.strip())
+    if not address.is_global:
+        raise ValueError("Only public IP addresses can be checked.")
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the private service.")
+    return _request("POST", "/v1/ffraud/ip", token=device_token, payload={"ip": str(address)})
+
+
+def lookup_central_ffraud_batch(ips: list[str], *, device_token: str) -> list[dict]:
+    if not ips or len(ips) > 100:
+        raise ValueError("Central FFraud batches must contain between 1 and 100 IPs.")
+    normalized = []
+    for value in ips:
+        address = ipaddress.ip_address(value.strip())
+        if not address.is_global:
+            raise ValueError("Only public IP addresses can be checked.")
+        normalized.append(str(address))
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the private service.")
+    result = _request(
+        "POST", "/v1/ffraud/batch", token=device_token,
+        payload={"ips": normalized}, timeout=25.0,
+    )
+    rows = result.get("results")
+    if not isinstance(rows, list) or len(rows) != len(normalized):
+        raise PrivateServiceError("Central FFraud returned an invalid batch result.")
+    output = []
+    for ip, row in zip(normalized, rows):
+        if not isinstance(row, dict) or row.get("ip") != ip:
+            raise PrivateServiceError("Central FFraud batch response did not match the requested IPs.")
+        output.append(row)
+    return output
+
+
+
+def fetch_central_security_news(*, device_token: str) -> dict:
+    """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the shared news service.")
+    result = _request("GET", "/v1/news", token=device_token, timeout=15.0)
+    items = result.get("items")
+    sources = result.get("sources")
+    if not isinstance(items, list) or not isinstance(sources, list):
+        raise PrivateServiceError("The shared news service returned an invalid response.")
+    safe_items = []
+    for item in items[:100]:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            continue
+        safe_items.append({
+            "title": str(item.get("title", "Untitled story"))[:180],
+            "url": url,
+            "summary": str(item.get("summary", ""))[:360],
+            "published": str(item.get("published", ""))[:80],
+            "source": str(item.get("source", "News feed"))[:100],
+        })
+    return {
+        "items": safe_items,
+        "sources": [dict(row) for row in sources[:30] if isinstance(row, dict)],
+        "checked_at": result.get("checked_at"),
+        "notice": str(result.get("notice", ""))[:240],
+    }

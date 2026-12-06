@@ -279,7 +279,7 @@ def test_proxy_batch_worker_preserves_multiple_input_lines(monkeypatch):
 
     monkeypatch.setattr(app, "parse_proxy_batch_detailed", lambda text, **kwargs: (*fake_parse(text, **kwargs), 0))
     monkeypatch.setattr(app, "check_proxy_batch", fake_check)
-    monkeypatch.setattr(app, "enrich_proxy_results", lambda results: results)
+    monkeypatch.setattr(app, "enrich_proxy_results", lambda results, **kwargs: results)
 
     worker = app.ProxyBatchWorker("192.0.2.10:8080\n192.0.2.11:8080", 2)
     completed = []
@@ -980,7 +980,8 @@ def test_proxy_detector_workspace_uses_consolidated_evidence_without_unknown_row
         "def _build_history_tab", 1
     )[0]
     assert "def start_proxy_detector" in detector
-    assert 'LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key)' in detector
+    assert "LookupWorker(" in detector
+    assert "proxycheck_api_key" in detector
     assert "Only indicators supported by returned evidence are shown." in detector
     result_view = source.split("def show_proxy_detector_result", 1)[1].split(
         "def _build_history_tab", 1
@@ -1023,3 +1024,38 @@ def test_bulk_proxy_checker_keeps_duplicate_input_rows_for_individual_results():
     assert "preserve_duplicates=True" in worker
     assert "Duplicate entries included: {duplicates}" in source
     assert "Duplicates skipped:" not in source
+
+
+def test_coordinate_map_url_accepts_valid_ip_geolocation_and_rejects_invalid_values():
+    import math
+    from ipverity.app import coordinate_map_url
+
+    assert coordinate_map_url(31.418, 73.079) == (
+        "https://www.google.com/maps?q=31.418000,73.079000"
+    )
+    assert coordinate_map_url(-90, -180) == (
+        "https://www.google.com/maps?q=-90.000000,-180.000000"
+    )
+    assert coordinate_map_url(True, 10) is None
+    assert coordinate_map_url(91, 10) is None
+    assert coordinate_map_url(10, 181) is None
+    assert coordinate_map_url(float("nan"), 10) is None
+    assert coordinate_map_url(10, float("inf")) is None
+
+
+def test_lookup_report_explains_ip_location_is_not_live_gps():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "APPROXIMATE IP LOCATION" in source
+    assert "not the device's live GPS location" in source
+    assert "Open approximate coordinates in Google Maps" in source
+
+
+def test_proxycheck_provider_is_integrated_with_secure_settings_and_lookup():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "get_proxycheck_key()" in source
+    assert "save_proxycheck_key(" in source
+    assert "delete_proxycheck_key()" in source
+    assert "verify_proxycheck_api_key(" in source
+    assert "lookup_proxycheck_ip" in source
+    assert "ProxyCheck.io — Proxy, VPN & Network Intelligence" in source
+    assert "100 queries per day" in source

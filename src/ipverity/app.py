@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import html
+import math
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -13,8 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
@@ -38,7 +41,29 @@ from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
     delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
+    delete_ffraud_key, get_ffraud_key, save_ffraud_key,
+    delete_proxycheck_key, get_proxycheck_key, save_proxycheck_key,
+    save_private_device_token, get_private_device_token, delete_private_device_token,
+    save_provider_key, get_provider_key, delete_provider_key,
 )
+from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
+from ipverity.services.news_feed import fetch_security_news
+from ipverity.services.support_assistant import (
+    answer_support_question, requires_human_support, detect_support_language,
+    is_technical_problem_report, customer_says_issue_resolved,
+    technical_diagnostic_prompt, technical_escalation_message, get_verified_troubleshooting,
+)
+from ipverity.services.support_history import (
+    recent_support_messages, save_support_message, get_support_customer, save_support_customer,
+    create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket, list_local_support_tickets,
+    queue_support_email_delivery, pending_support_email_deliveries, mark_support_email_delivery,
+)
+from ipverity.services.private_service import (
+    enroll_device as enroll_private_device, send_support_email as deliver_support_email,
+    lookup_central_ffraud, fetch_central_security_news,
+)
+from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
+from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
@@ -49,6 +74,7 @@ from ipverity.storage import (
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
     save_investigation_case, save_lookup, save_proxy_checks,
 )
+from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
 
 
 def _create_fallback_window_icon() -> QIcon:
@@ -90,6 +116,18 @@ def ip_quality_band(score: Any) -> tuple[str, str]:
     if score <= 50:
         return "Normal", "#d97706"
     return "Critical", "#dc2626"
+
+
+def coordinate_map_url(latitude: Any, longitude: Any) -> str | None:
+    """Return a safe map URL only for finite, in-range IP geolocation coordinates."""
+    if (
+        isinstance(latitude, bool) or not isinstance(latitude, (int, float))
+        or not math.isfinite(latitude) or not -90 <= latitude <= 90
+        or isinstance(longitude, bool) or not isinstance(longitude, (int, float))
+        or not math.isfinite(longitude) or not -180 <= longitude <= 180
+    ):
+        return None
+    return f"https://www.google.com/maps?q={latitude:.6f},{longitude:.6f}"
 
 
 def filter_lookup_history(
@@ -571,12 +609,17 @@ class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None) -> None:
+    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None, ffraud_api_key: str | None = None, proxycheck_api_key: str | None = None) -> None:
         super().__init__()
         self.address = address
         self.timeout = timeout
         self.api_key = api_key
         self.ipqs_api_key = ipqs_api_key
+        self.ffraud_api_key = ffraud_api_key
+        self.proxycheck_api_key = proxycheck_api_key
+        service_url = str(load_preferences().get("private_service_url", "")).strip()
+        if service_url:
+            os.environ["IPVERITY_SERVICE_URL"] = service_url
 
     def run(self) -> None:
         try:
@@ -594,6 +637,23 @@ class LookupWorker(QObject):
                 )
                 abuse_future = pool.submit(
                     lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
+                )
+                def fetch_ffraud():
+                    try:
+                        device_token = get_private_device_token()
+                        if device_token:
+                            return lookup_central_ffraud(self.address, device_token=device_token)
+                    except Exception:
+                        # If the private service is not enrolled/available, retain
+                        # the existing public or locally configured FFraud path.
+                        pass
+                    return lookup_ffraud_ip(
+                        self.address, api_key=self.ffraud_api_key, timeout=min(self.timeout, 8),
+                    )
+
+                ffraud_future = pool.submit(fetch_ffraud)
+                proxycheck_future = pool.submit(
+                    lookup_proxycheck_ip, self.address, api_key=self.proxycheck_api_key, timeout=min(self.timeout, 8),
                 )
                 try:
                     ipqs = ipqs_future.result()
@@ -615,6 +675,54 @@ class LookupWorker(QObject):
                         "provider_results": {},
                         "verification_coverage": "IPVerity returned a verified intelligence result.",
                     }
+                try:
+                    ffraud = ffraud_future.result()
+                except Exception as ffraud_error:
+                    ffraud = {"provider": "FFraud", "status": "unavailable", "error": str(ffraud_error)[:180]}
+                result["ffraud"] = ffraud
+                try:
+                    proxycheck = proxycheck_future.result()
+                except Exception as proxycheck_error:
+                    proxycheck = {"provider": "ProxyCheck.io", "status": "unavailable", "error": str(proxycheck_error)[:160]}
+                result["proxycheck"] = proxycheck
+                if proxycheck.get("status") == "available":
+                    for target in (
+                        "is_proxy", "is_vpn", "is_tor", "is_hosting",
+                        "isp", "organization", "asn", "country", "region",
+                        "city", "latitude", "longitude",
+                    ):
+                        if proxycheck.get(target) is True or (
+                            target not in ("is_proxy", "is_vpn", "is_tor", "is_hosting")
+                            and proxycheck.get(target) not in (None, "")
+                        ):
+                            if result.get(target) in (None, "") or proxycheck.get(target) is True:
+                                result[target] = proxycheck[target]
+                    provider_results = result.setdefault("provider_results", {})
+                    if isinstance(provider_results, dict):
+                        provider_results["ProxyCheck.io"] = {
+                            field: proxycheck.get(field) for field in (
+                                "is_proxy", "is_vpn", "is_tor", "is_hosting",
+                                "risk_score", "confidence", "asn", "isp",
+                                "organization", "country", "region", "city",
+                                "latitude", "longitude",
+                            )
+                        }
+                if ffraud.get("status") == "available":
+                    for target in ("is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy", "isp", "organization", "asn", "country", "region", "city", "latitude", "longitude"):
+                        if ffraud.get(target) is True or (target not in ("is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy") and ffraud.get(target) not in (None, "")):
+                            if result.get(target) in (None, "") or ffraud.get(target) is True:
+                                result[target] = ffraud[target]
+                    if isinstance(ffraud.get("fraud_score"), (int, float)) and not isinstance(ffraud.get("fraud_score"), bool):
+                        result["ffraud_fraud_score"] = ffraud["fraud_score"]
+                    provider_results = result.setdefault("provider_results", {})
+                    if isinstance(provider_results, dict):
+                        provider_results["FFraud"] = {
+                            field: ffraud.get(field) for field in (
+                                "fraud_score", "risk", "is_proxy", "is_vpn", "is_tor",
+                                "is_hosting", "is_relay", "is_residential_proxy",
+                                "is_abuser", "confidence", "asn", "isp", "organization",
+                            )
+                        }
                 result["ipqualityscore"] = ipqs
                 if ipqs.get("status") == "available":
                     for target in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city", "postal", "latitude", "longitude"):
@@ -716,6 +824,143 @@ class IPQualityScoreTestWorker(QObject):
             self.failed.emit("IPQualityScore test failed: " + str(exc)[:180])
 
 
+class ProxyCheckTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, api_key: str) -> None:
+        super().__init__()
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(verify_proxycheck_api_key(self.api_key, timeout=8.0))
+        except Exception as exc:
+            self.failed.emit("ProxyCheck.io key verification failed: " + str(exc)[:180])
+
+
+class FFraudTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, api_key: str) -> None:
+        super().__init__()
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(verify_ffraud_api_key(self.api_key, timeout=8.0))
+        except Exception as exc:
+            self.failed.emit("FFraud key verification failed: " + str(exc)[:180])
+
+
+class OptionalProviderTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, provider_id: str, api_key: str) -> None:
+        super().__init__()
+        self.provider_id = provider_id
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            result = test_provider_key(self.provider_id, self.api_key, timeout=8.0)
+            result["provider_id"] = self.provider_id
+            self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
+class SupportEmailWorker(QObject):
+    finished = Signal(list)
+    failed = Signal(str)
+
+    def run(self) -> None:
+        """Deliver queued transcripts off the GUI thread and persist each outcome."""
+        outcomes: list[dict[str, str]] = []
+        try:
+            pending = pending_support_email_deliveries(limit=10)
+            if not pending:
+                self.finished.emit(outcomes)
+                return
+            token = get_private_device_token()
+            if not token:
+                self.finished.emit([{
+                    "ticket_id": item["ticket_id"],
+                    "status": "queued",
+                    "message": "Waiting for this PC to connect to Support.",
+                } for item in pending])
+                return
+            for item in pending:
+                ticket_id = str(item["ticket_id"])
+                try:
+                    result = deliver_support_email(item["payload"], device_token=token)
+                    mark_support_email_delivery(ticket_id, sent=True)
+                    outcomes.append({
+                        "ticket_id": ticket_id,
+                        "status": str(result.get("status", "sent")),
+                        "message": "Transcript email accepted by the support service.",
+                    })
+                except Exception as exc:
+                    mark_support_email_delivery(ticket_id, sent=False, error=str(exc))
+                    outcomes.append({
+                        "ticket_id": ticket_id,
+                        "status": "queued",
+                        "message": str(exc)[:180],
+                    })
+            self.finished.emit(outcomes)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
+class NewsFeedWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, device_token: str | None = None) -> None:
+        super().__init__()
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            if self.device_token:
+                service_url = str(load_preferences().get("private_service_url", "")).strip()
+                if service_url:
+                    os.environ["IPVERITY_SERVICE_URL"] = service_url
+                try:
+                    payload = fetch_central_security_news(device_token=self.device_token)
+                    payload["delivery"] = "shared"
+                    self.finished.emit(payload)
+                    return
+                except Exception:
+                    # Keep the existing public-feed reader as a fallback when the
+                    # central service is temporarily unavailable.
+                    pass
+            payload = fetch_security_news(timeout=7.0, max_items=30)
+            payload["delivery"] = "local-fallback"
+            self.finished.emit(payload)
+        except Exception as exc:
+            self.failed.emit("Cybersecurity news refresh failed: " + str(exc)[:180])
+
+
+class FFraudEmailWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, email: str, api_key: str | None = None) -> None:
+        super().__init__()
+        self.email = email
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            from ipverity.services.ffraud import lookup_email
+            self.finished.emit(lookup_email(self.email, api_key=self.api_key, timeout=10.0))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
     connectivity_ready = Signal(list, list)
@@ -738,10 +983,16 @@ class ProxyBatchWorker(QObject):
         enrich_exit_ips: bool = True,
         retry_attempts: int = 1,
         ipqs_api_key: str | None = None,
+        ffraud_api_key: str | None = None,
+        proxycheck_api_key: str | None = None,
+        private_device_token: str | None = None,
         default_scheme: str = "socks5",
     ) -> None:
         super().__init__()
         self.ipqs_api_key = ipqs_api_key
+        self.ffraud_api_key = ffraud_api_key
+        self.proxycheck_api_key = proxycheck_api_key
+        self.private_device_token = private_device_token
         self.default_scheme = default_scheme
         self.raw_text = raw_text
         self.concurrency = concurrency
@@ -872,7 +1123,14 @@ class ProxyBatchWorker(QObject):
                 return
             if self.enrich_exit_ips:
                 self.stage.emit("Enriching exit IP intelligence…")
-                final_results = enrich_proxy_results(results, cancel_event=self.cancel_event, ipqs_api_key=self.ipqs_api_key)
+                final_results = enrich_proxy_results(
+                    results,
+                    cancel_event=self.cancel_event,
+                    ipqs_api_key=self.ipqs_api_key,
+                    ffraud_api_key=self.ffraud_api_key,
+                    private_device_token=self.private_device_token,
+                    proxycheck_api_key=self.proxycheck_api_key,
+                )
             else:
                 self.stage.emit("Connectivity checks complete — exit IP enrichment skipped.")
                 final_results = results
@@ -955,6 +1213,56 @@ def restore_proxy_resume_snapshot(
     return [dict(item) for item in base_results], list(inflight_endpoints)
 
 
+class AnimatedGlobeWidget(QWidget):
+    """Small animated vector globe; no remote image or WebGL dependency."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._angle = 0.0
+        self.setMinimumSize(220, 220)
+        self.setMaximumHeight(250)
+        self._timer = QTimer(self)
+        self._timer.setInterval(65)
+        self._timer.timeout.connect(self._advance)
+        self._timer.start()
+
+    def _advance(self) -> None:
+        self._angle = (self._angle + 0.035) % (math.pi * 2)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        diameter = min(self.width(), self.height()) - 28
+        if diameter <= 0:
+            return
+        x = (self.width() - diameter) / 2
+        y = (self.height() - diameter) / 2
+        bounds = QRectF(x, y, diameter, diameter)
+        center_x, center_y = bounds.center().x(), bounds.center().y()
+        radius = diameter / 2
+        sphere = QPainterPath()
+        sphere.addEllipse(bounds)
+        painter.setClipPath(sphere)
+        gradient = QRadialGradient(center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45)
+        gradient.setColorAt(0.0, QColor("#2879bd"))
+        gradient.setColorAt(0.72, QColor("#12375e"))
+        gradient.setColorAt(1.0, QColor("#081a30"))
+        painter.fillPath(sphere, gradient)
+        painter.setPen(QPen(QColor(107, 190, 235, 150), 1.1))
+        for latitude in (-0.72, -0.38, 0.0, 0.38, 0.72):
+            height = max(5.0, diameter * 0.20 * math.cos(latitude))
+            painter.drawEllipse(QRectF(x + 2, center_y - height / 2, diameter - 4, height))
+        for meridian in range(6):
+            width = max(4.0, diameter * abs(math.cos(self._angle + meridian * math.pi / 6)))
+            painter.drawEllipse(QRectF(center_x - width / 2, y + 2, width, diameter - 4))
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor("#64c8f2"), 1.6))
+        painter.drawEllipse(bounds)
+        painter.setPen(QPen(QColor(118, 212, 255, 125), 1))
+        painter.drawArc(bounds.adjusted(-8, -8, 8, 8), 25 * 16, 125 * 16)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -971,8 +1279,46 @@ class MainWindow(QMainWindow):
         self._proxy_live_timer.setInterval(100)
         self._proxy_live_timer.timeout.connect(self.flush_proxy_live_results)
         self._last_lookup_result: dict[str, Any] | None = None
+        self._news_thread: QThread | None = None
+        self._news_worker: NewsFeedWorker | None = None
+        self._support_email_thread: QThread | None = None
+        self._support_email_worker: SupportEmailWorker | None = None
         self.preferences = load_preferences()
         self._build_ui()
+        # Retry queued support transcripts in the background while IPVerity stays open.
+        self._support_email_retry_timer = QTimer(self)
+        self._support_email_retry_timer.setInterval(5 * 60 * 1000)
+        self._support_email_retry_timer.timeout.connect(self._deliver_pending_support_emails)
+        self._support_email_retry_timer.start()
+        self._news_timer = QTimer(self)
+        self._news_timer.setInterval(15 * 60 * 1000)
+        self._news_timer.timeout.connect(self.start_news_refresh)
+        self._news_timer.start()
+        self.start_news_refresh()
+
+    def closeEvent(self, event) -> None:
+        """Finish an active transcript request before allowing the window to close."""
+        thread = self._support_email_thread
+        if thread is not None and thread.isRunning():
+            event.ignore()
+            if not getattr(self, "_close_after_support_email", False):
+                self._close_after_support_email = True
+                retry_timer = getattr(self, "_support_email_retry_timer", None)
+                if retry_timer is not None:
+                    retry_timer.stop()
+                self.statusBar().showMessage(
+                    "Closing IPVerity after the support transcript request finishes…"
+                )
+                thread.finished.connect(self._close_after_support_email_worker)
+            return
+        retry_timer = getattr(self, "_support_email_retry_timer", None)
+        if retry_timer is not None:
+            retry_timer.stop()
+        event.accept()
+
+    def _close_after_support_email_worker(self) -> None:
+        self._close_after_support_email = False
+        self.close()
 
     def _scroll_page(self, page: QWidget) -> QScrollArea:
         area = QScrollArea()
@@ -1014,6 +1360,7 @@ class MainWindow(QMainWindow):
 
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
+        tabs.addTab(self._scroll_page(self._build_news_tab()), "Security News")
         tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
         tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")
         tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
@@ -1021,8 +1368,11 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")
         tabs.addTab(self._scroll_page(self._build_proxy_tab()), "Bulk Proxy Checker")
         tabs.addTab(self._scroll_page(self._build_auth_proxy_tab()), "Auth Proxy Extractor")
+        tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
+        tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
+        tabs.addTab(self._scroll_page(self._build_terms_tab()), "Terms & Policy")
         self.main_tabs = tabs
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
@@ -1110,6 +1460,725 @@ class MainWindow(QMainWindow):
             # Theme still applies for this session if local storage is unavailable.
             pass
 
+    def _build_support_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        heading = QLabel("IPVerity Support")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        self.support_ticket_label = QLabel("Ticket: will be created after support setup")
+        self.support_ticket_label.setObjectName("muted")
+        layout.addWidget(self.support_ticket_label)
+        self.support_idle_notice = QLabel("")
+        self.support_idle_notice.setObjectName("muted")
+        self.support_idle_notice.setWordWrap(True)
+        self.support_idle_notice.hide()
+        layout.addWidget(self.support_idle_notice)
+        description = QLabel("Ask about IPVerity scans, IP intelligence, reports, settings, installation, and troubleshooting. This built-in assistant does not use a paid AI service.")
+        description.setWordWrap(True)
+        description.setObjectName("muted")
+        layout.addWidget(description)
+        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. If you consent, your contact details and complete transcript may be emailed to IPVerity Support only when the ticket is closed. No email is sent per message. Never enter passwords or API keys.")
+        privacy.setWordWrap(True)
+        privacy.setObjectName("muted")
+        layout.addWidget(privacy)
+        self.support_profile_group = QGroupBox("First-time support setup")
+        profile_form = QFormLayout(self.support_profile_group)
+        self.support_name_input = QLineEdit()
+        self.support_name_input.setMaxLength(100)
+        self.support_name_input.setPlaceholderText("Your full name")
+        self.support_email_input = QLineEdit()
+        self.support_email_input.setMaxLength(254)
+        self.support_email_input.setPlaceholderText("name@gmail.com")
+        self.support_phone_input = QLineEdit()
+        self.support_phone_input.setMaxLength(24)
+        self.support_phone_input.setPlaceholderText("+92 3xx xxxxxxx")
+        profile_form.addRow("Full name", self.support_name_input)
+        profile_form.addRow("Gmail / email", self.support_email_input)
+        profile_form.addRow("Phone / WhatsApp", self.support_phone_input)
+        profile_note = QLabel("Your details are saved on this PC for future support sessions. Email format is checked only; ownership is not verified. Contact details and chat are not emailed until you explicitly consent.")
+        profile_note.setWordWrap(True)
+        profile_note.setObjectName("muted")
+        profile_form.addRow(profile_note)
+        save_profile_button = QPushButton("Save details and open support")
+        save_profile_button.clicked.connect(self.save_support_profile)
+        profile_form.addRow(save_profile_button)
+        layout.addWidget(self.support_profile_group)
+        enrollment = QGroupBox("Private service connection")
+        enrollment_layout = QVBoxLayout(enrollment)
+        self.private_service_url_input = QLineEdit(str(self.preferences.get("private_service_url", "")))
+        self.private_service_url_input.setPlaceholderText("Private service HTTPS URL (provided after deployment)")
+        enrollment_layout.addWidget(self.private_service_url_input)
+        enroll_row = QHBoxLayout()
+        self.private_enrollment_code_input = QLineEdit()
+        self.private_enrollment_code_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.private_enrollment_code_input.setPlaceholderText("One-time device enrollment code")
+        enroll_row.addWidget(self.private_enrollment_code_input, 1)
+        enroll_button = QPushButton("Connect this PC")
+        enroll_button.clicked.connect(self.enroll_support_device)
+        enroll_row.addWidget(enroll_button)
+        disconnect_button = QPushButton("Disconnect this PC")
+        disconnect_button.clicked.connect(self.disconnect_support_device)
+        enroll_row.addWidget(disconnect_button)
+        enrollment_layout.addLayout(enroll_row)
+        self.support_connection_status = QLabel("Checking private service configuration…")
+        self.support_connection_status.setObjectName("muted")
+        enrollment_layout.addWidget(self.support_connection_status)
+        layout.addWidget(enrollment)
+        history_row = QHBoxLayout()
+        history_row.addWidget(QLabel("Previous support tickets"))
+        self.support_ticket_history = QComboBox()
+        self.support_ticket_history.setMinimumWidth(260)
+        self.support_ticket_history.currentIndexChanged.connect(self._show_selected_support_ticket)
+        history_row.addWidget(self.support_ticket_history, 1)
+        layout.addLayout(history_row)
+        self.support_chat_view = QTextEdit()
+        self.support_chat_view.setReadOnly(True)
+        self.support_chat_view.setMinimumHeight(360)
+        layout.addWidget(self.support_chat_view, 1)
+        self.support_email_consent = QCheckBox("I consent to send my saved contact details and the complete support transcript to IPVerity Support when this ticket is closed.")
+        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
+        self.support_email_consent.toggled.connect(self.save_support_email_consent)
+        layout.addWidget(self.support_email_consent)
+        composer = QHBoxLayout()
+        self.support_input = QLineEdit()
+        self.support_input.setPlaceholderText("Ask an IPVerity support question…")
+        self.support_input.setMaxLength(2000)
+        self.support_input.returnPressed.connect(self.send_support_message)
+        self.support_input.textEdited.connect(self._reset_support_idle_timers)
+        self.support_idle_prompt_timer = QTimer(self)
+        self.support_idle_prompt_timer.setSingleShot(True)
+        self.support_idle_prompt_timer.timeout.connect(self._prompt_support_idle_close)
+        self.support_auto_close_timer = QTimer(self)
+        self.support_auto_close_timer.setSingleShot(True)
+        self.support_auto_close_timer.timeout.connect(self._auto_close_inactive_support_ticket)
+        composer.addWidget(self.support_input, 1)
+        send_button = QPushButton("Send")
+        send_button.clicked.connect(self.send_support_message)
+        self.support_send_button = send_button
+        composer.addWidget(send_button)
+        layout.addLayout(composer)
+        self.support_new_ticket_button = QPushButton("Start new support ticket")
+        self.support_new_ticket_button.clicked.connect(self.start_new_support_ticket)
+        self.support_new_ticket_button.hide()
+        layout.addWidget(self.support_new_ticket_button)
+        self.support_close_ticket_button = QPushButton("Close current ticket")
+        self.support_close_ticket_button.clicked.connect(self.close_support_ticket_by_customer)
+        self.support_close_ticket_button.setVisible(False)
+        layout.addWidget(self.support_close_ticket_button)
+        self._refresh_support_connection_status()
+        profile = get_support_customer()
+        self.support_profile_group.setVisible(profile is None)
+        self.support_chat_view.setVisible(profile is not None)
+        self.support_email_consent.setVisible(profile is not None)
+        self.support_input.setVisible(profile is not None)
+        self.support_send_button.setVisible(profile is not None)
+        if profile:
+            self.current_support_ticket_id = get_or_create_local_support_ticket()
+            self._refresh_support_ticket_history(self.current_support_ticket_id)
+            self._support_ticket_closed = False
+            self._support_diagnostic_pending = False
+            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+            self.support_close_ticket_button.setVisible(True)
+            self.support_name_input.setText(profile["full_name"])
+            self.support_email_input.setText(profile["email"])
+            self.support_phone_input.setText(profile["phone"])
+            self._reset_support_idle_timers()
+        self._load_support_history()
+        self._deliver_pending_support_emails()
+        return page
+
+    def _reset_support_idle_timers(self, *_args) -> None:
+        """Restart the 10-minute inactivity window while this ticket is active."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        self.support_auto_close_timer.stop()
+        self.support_idle_notice.hide()
+        self.support_idle_prompt_timer.start(10 * 60 * 1000)
+
+    def _prompt_support_idle_close(self) -> None:
+        """Warn after ten idle minutes and begin the five-minute close grace period."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        self.support_idle_notice.setText(
+            "Are you still there? Send a reply within 5 minutes to keep this support ticket open. "
+            "Otherwise it will close automatically as inactive."
+        )
+        self.support_idle_notice.show()
+        self.support_auto_close_timer.start(5 * 60 * 1000)
+
+    def start_new_support_ticket(self) -> None:
+        """Open a fresh ticket without mixing the previous transcript into it."""
+        try:
+            self.current_support_ticket_id = create_local_support_ticket()
+            self._refresh_support_ticket_history(self.current_support_ticket_id)
+            self._support_ticket_closed = False
+            self._support_diagnostic_pending = False
+            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+            self.support_chat_view.clear()
+            self.support_input.setEnabled(True)
+            self.support_send_button.setEnabled(True)
+            self.support_new_ticket_button.hide()
+            self.support_close_ticket_button.show()
+            self.support_idle_notice.hide()
+            self._reset_support_idle_timers()
+            self.statusBar().showMessage("New support ticket started. Previous ticket history remains saved locally.", 7000)
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Support ticket", f"Could not start a new ticket: {exc}")
+
+    def close_support_ticket_by_customer(self) -> None:
+        """Let the customer close an active ticket and queue its consented transcript."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        answer = QMessageBox.question(
+            self,
+            "Close support ticket",
+            "Close this support ticket now? You will not be able to reply in this ticket.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            if not close_local_support_ticket(ticket_id, "customer_closed"):
+                return
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_auto_close_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_close_ticket_button.hide()
+            self.support_new_ticket_button.show()
+            self.support_ticket_label.setText(f"Closed by customer: {ticket_id}")
+            self.support_idle_notice.setText(
+                "This support ticket is closed. Its transcript is saved locally; email delivery follows your consent setting."
+            )
+            self.support_idle_notice.show()
+            self._queue_closed_support_transcript(ticket_id, "customer_closed")
+            self._refresh_support_ticket_history(ticket_id)
+            self.statusBar().showMessage(
+                "Support ticket closed. A consented transcript is queued or delivered when the private service is available.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Close support ticket", str(exc))
+
+    def _queue_closed_support_transcript(self, ticket_id: str, close_reason: str) -> None:
+        """Queue a complete transcript only when the user explicitly consented."""
+        if not self.support_email_consent.isChecked():
+            return
+        try:
+            profile = get_support_customer()
+            ticket = get_local_support_ticket(ticket_id)
+            messages = recent_support_messages(limit=500, ticket_id=ticket_id)
+            if not profile or not ticket:
+                raise ValueError("Support profile or ticket details are missing.")
+            payload = {
+                "ticket_id": ticket_id,
+                "installation_id": profile["installation_id"],
+                "full_name": profile["full_name"],
+                "email": profile["email"],
+                "phone": profile["phone"],
+                "opened_at": ticket["opened_at"],
+                "closed_at": ticket["closed_at"] or datetime.now(timezone.utc).isoformat(),
+                "close_reason": close_reason,
+                "messages": [
+                    {"role": row["role"], "content": row["content"], "created_at": row["created_at"]}
+                    for row in messages
+                ],
+                "consent_to_email": True,
+            }
+            queue_support_email_delivery(ticket_id, payload)
+            self._deliver_pending_support_emails()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Support transcript is saved locally; email queue failed: {exc}", 9000)
+
+    def _deliver_pending_support_emails(self) -> None:
+        """Start transcript delivery in a worker so network delays never freeze the UI."""
+        if self._support_email_thread is not None and self._support_email_thread.isRunning():
+            return
+        try:
+            if not pending_support_email_deliveries(limit=1):
+                return
+            if not get_private_device_token():
+                pending_count = len(pending_support_email_deliveries(limit=10))
+                self.statusBar().showMessage(
+                    f"{pending_count} consented support transcript(s) queued until this PC connects to Support.",
+                    9000,
+                )
+                return
+        except (OSError, sqlite3.Error, CredentialStoreError) as exc:
+            self.statusBar().showMessage(f"Support email outbox is unavailable: {exc}", 9000)
+            return
+        thread = QThread(self)
+        worker = SupportEmailWorker()
+        self._support_email_thread = thread
+        self._support_email_worker = worker
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._show_support_email_delivery_results)
+        worker.failed.connect(self._show_support_email_delivery_error)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._clear_support_email_worker)
+        thread.start()
+
+    def _show_support_email_delivery_results(self, outcomes: list[dict[str, str]]) -> None:
+        for outcome in outcomes:
+            status = outcome.get("status", "queued")
+            if status == "queued":
+                self.statusBar().showMessage(
+                    f"Support ticket {outcome.get('ticket_id', '')} remains queued: "
+                    f"{outcome.get('message', 'Delivery will retry later')}",
+                    9000,
+                )
+            else:
+                self.statusBar().showMessage(
+                    f"Support ticket {outcome.get('ticket_id', '')} transcript email: {status}.",
+                    9000,
+                )
+
+    def _show_support_email_delivery_error(self, message: str) -> None:
+        self.statusBar().showMessage(f"Support transcript delivery remains queued: {message}", 9000)
+
+    def _clear_support_email_worker(self) -> None:
+        self._support_email_worker = None
+        self._support_email_thread = None
+
+    def _auto_close_inactive_support_ticket(self) -> None:
+        """Close an inactive local ticket once and queue its consented transcript."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            closed = close_local_support_ticket(ticket_id, "customer_inactive")
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not close inactive support ticket: {exc}", 8000)
+            return
+        if closed:
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_idle_notice.setText(
+                f"Ticket {ticket_id} was closed after inactivity. Start a new support session to continue."
+            )
+            self.support_idle_notice.show()
+            self.support_new_ticket_button.show()
+            self.support_close_ticket_button.hide()
+            self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
+            self._queue_closed_support_transcript(ticket_id, "customer_inactive")
+            self._refresh_support_ticket_history(ticket_id)
+            self.statusBar().showMessage(
+                "Support ticket closed locally. A consented transcript is queued or delivered when the private service is available.",
+                9000,
+            )
+
+    def save_support_email_consent(self, checked: bool) -> None:
+        """Persist the user's explicit preference for a single email on ticket close."""
+        self.preferences["support_email_consent"] = bool(checked)
+        try:
+            self.preferences = save_preferences(self.preferences)
+            self.statusBar().showMessage(
+                "Support transcript email consent saved." if checked
+                else "Support transcript email sharing disabled.",
+                5000,
+            )
+        except OSError as exc:
+            QMessageBox.warning(self, "Support privacy setting", f"Could not save this preference: {exc}")
+
+    def save_support_profile(self) -> None:
+        try:
+            save_support_customer(
+                self.support_name_input.text(),
+                self.support_email_input.text(),
+                self.support_phone_input.text(),
+            )
+            self.support_profile_group.setVisible(False)
+            # Reuse a pre-profile open ticket so its existing transcript is preserved.
+            self.current_support_ticket_id = get_or_create_local_support_ticket()
+            self._support_ticket_closed = False
+            self._support_diagnostic_pending = False
+            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+            self.support_close_ticket_button.setVisible(True)
+            self._reset_support_idle_timers()
+            self.support_chat_view.setVisible(True)
+            self.support_email_consent.setVisible(True)
+            self.support_input.setVisible(True)
+            self.support_send_button.setVisible(True)
+            self.statusBar().showMessage(
+                "Support details saved on this PC. Email address is format-checked, not ownership-verified.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Support details", str(exc))
+
+    def _append_support_message(self, role: str, content: str) -> None:
+        label = "You" if role == "user" else "IPVerity Support"
+        safe_content = html.escape(content).replace("\\n", "<br>")
+        self.support_chat_view.append(f"<p><b>{label}</b></p><p>{safe_content}</p><hr>")
+
+    def _load_support_history(self, ticket_id: str | None = None) -> None:
+        """Render one ticket transcript from the persistent local history."""
+        try:
+            selected_ticket = ticket_id or getattr(self, "current_support_ticket_id", None)
+            self.support_chat_view.clear()
+            messages = recent_support_messages(limit=500, ticket_id=selected_ticket)
+            for message in messages:
+                self._append_support_message(message["role"], message["content"])
+            if not messages:
+                self.support_chat_view.setPlainText("No messages are saved for this ticket yet.")
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Local support history unavailable: {exc}", 8000)
+
+    def _refresh_support_ticket_history(self, select_ticket_id: str | None = None) -> None:
+        """Refresh the ticket picker without triggering a history switch mid-update."""
+        try:
+            tickets = list_local_support_tickets(limit=100)
+            self.support_ticket_history.blockSignals(True)
+            self.support_ticket_history.clear()
+            selected_index = -1
+            for ticket in tickets:
+                state = "OPEN" if not ticket["closed_at"] else f"CLOSED: {ticket['close_reason'] or 'closed'}"
+                self.support_ticket_history.addItem(f"{ticket['ticket_id']} — {state}", ticket["ticket_id"])
+                if ticket["ticket_id"] == select_ticket_id:
+                    selected_index = self.support_ticket_history.count() - 1
+            if selected_index >= 0:
+                self.support_ticket_history.setCurrentIndex(selected_index)
+            self.support_ticket_history.blockSignals(False)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.support_ticket_history.blockSignals(False)
+            self.statusBar().showMessage(f"Could not load support ticket list: {exc}", 8000)
+
+    def _show_selected_support_ticket(self, _index: int = -1) -> None:
+        """Show a selected old transcript read-only; only the active ticket accepts replies."""
+        ticket_id = self.support_ticket_history.currentData()
+        if not ticket_id:
+            return
+        try:
+            ticket = get_local_support_ticket(str(ticket_id))
+            self._load_support_history(str(ticket_id))
+            is_active = (
+                str(ticket_id) == getattr(self, "current_support_ticket_id", None)
+                and ticket is not None and not ticket["closed_at"]
+                and not getattr(self, "_support_ticket_closed", False)
+            )
+            self.support_input.setEnabled(is_active)
+            self.support_send_button.setEnabled(is_active)
+            self.support_new_ticket_button.setVisible(not is_active)
+            self.support_close_ticket_button.setVisible(is_active)
+            if ticket and ticket["closed_at"]:
+                self.support_ticket_label.setText(
+                    f"Past ticket: {ticket_id} | Closed: {ticket['closed_at']} | Reason: {ticket['close_reason']}"
+                )
+                self.support_idle_notice.setText("This is a saved, read-only ticket. Start a new ticket to contact support.")
+                self.support_idle_notice.show()
+            else:
+                self.support_ticket_label.setText(f"Current ticket: {ticket_id}")
+                self.support_idle_notice.hide()
+                # Resume the active ticket's inactivity window after viewing old history.
+                self._reset_support_idle_timers()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
+
+    def _refresh_support_connection_status(self) -> None:
+        service_url = str(self.preferences.get("private_service_url", "")).strip()
+        if service_url:
+            os.environ["IPVERITY_SERVICE_URL"] = service_url
+        else:
+            os.environ.pop("IPVERITY_SERVICE_URL", None)
+        try:
+            token = get_private_device_token()
+            configured = bool(self.preferences.get("private_service_url"))
+            if token and configured:
+                self.support_connection_status.setText("This PC has a saved device token. Private service availability is checked when used.")
+            elif configured:
+                self.support_connection_status.setText("Service URL saved. Connect this PC with the one-time enrollment code.")
+            else:
+                self.support_connection_status.setText("Private service is not configured yet. Local support chat remains available.")
+        except CredentialStoreError as exc:
+            self.support_connection_status.setText(f"Secure credential storage unavailable: {exc}")
+
+    def enroll_support_device(self) -> None:
+        service_url = self.private_service_url_input.text().strip().rstrip("/")
+        code = self.private_enrollment_code_input.text().strip()
+        if not service_url.startswith("https://") and not service_url.startswith("http://127.0.0.1"):
+            QMessageBox.warning(self, "Secure connection required", "Enter the private service HTTPS URL.")
+            return
+        if len(code) < 20:
+            QMessageBox.warning(self, "Enrollment code required", "Enter the temporary enrollment code supplied by the administrator.")
+            return
+        try:
+            self.preferences["private_service_url"] = service_url
+            self.preferences = save_preferences(self.preferences)
+            os.environ["IPVERITY_SERVICE_URL"] = service_url
+            token = enroll_private_device(code, "IPVerity Desktop")
+            save_private_device_token(token)
+            self.private_enrollment_code_input.clear()
+            self._refresh_support_connection_status()
+            self.statusBar().showMessage("This PC is securely enrolled. The device token is stored in the OS credential manager.", 7000)
+        except Exception as exc:
+            QMessageBox.warning(self, "Device enrollment failed", str(exc))
+
+    def disconnect_support_device(self) -> None:
+        try:
+            delete_private_device_token()
+            self._refresh_support_connection_status()
+            self.statusBar().showMessage("This PC's saved device token was removed. Server-side revocation is a separate administrator action.", 7000)
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "Disconnect failed", str(exc))
+
+    def _close_support_ticket_as_resolved(self, ticket_id: str) -> None:
+        """Close an AI-resolved ticket and queue its transcript through the common close path."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            closed = close_local_support_ticket(ticket_id, "ai_resolved")
+            if not closed:
+                return
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_auto_close_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_new_ticket_button.show()
+            self.support_close_ticket_button.hide()
+            self.support_ticket_label.setText(f"Resolved and closed: {ticket_id}")
+            self.support_idle_notice.setText(
+                f"Ticket {ticket_id} was closed after the issue was marked resolved. "
+                "Start a new support ticket if you need more help."
+            )
+            self.support_idle_notice.show()
+            self._queue_closed_support_transcript(ticket_id, "ai_resolved")
+            self._refresh_support_ticket_history(ticket_id)
+            self.statusBar().showMessage(
+                "Resolved support ticket closed. Its transcript is queued or delivered if email consent is enabled.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not close resolved support ticket: {exc}", 9000)
+
+    def _escalate_support_ticket_to_human(self, ticket_id: str) -> None:
+        """Close an unsupported/requested-human ticket and queue its consented transcript."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            closed = close_local_support_ticket(ticket_id, "human_required")
+            if not closed:
+                return
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_auto_close_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_new_ticket_button.show()
+            self.support_close_ticket_button.hide()
+            self.support_ticket_label.setText(f"Human support required: {ticket_id}")
+            self.support_idle_notice.setText(
+                "This issue needs a human support specialist. The ticket is closed for follow-up. "
+                "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com. "
+                "Start a new ticket if you need to add a separate issue."
+            )
+            self.support_idle_notice.show()
+            self._queue_closed_support_transcript(ticket_id, "human_required")
+            self._refresh_support_ticket_history(ticket_id)
+            self.statusBar().showMessage(
+                "Human support escalation recorded locally. A transcript is emailed only if you opted in.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not record human support escalation: {exc}", 9000)
+
+    def send_support_message(self) -> None:
+        question = self.support_input.text().strip()
+        if not question:
+            return
+        self.support_input.clear()
+        # Messages remain local until a complete ticket is explicitly closed.
+        # Never send one email per message.
+        try:
+            if getattr(self, "_support_ticket_closed", False):
+                self.statusBar().showMessage("This support ticket is closed. Reopen Support to start a new session.", 7000)
+                return
+            self._reset_support_idle_timers()
+            save_support_message("user", question, ticket_id=getattr(self, "current_support_ticket_id", None))
+            self._append_support_message("user", question)
+            result = answer_support_question(question)
+            language = str(result.get("language") or detect_support_language(question))
+            answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
+            explicit_human_request = requires_human_support(question, result)
+            diagnostic_pending = bool(getattr(self, "_support_diagnostic_pending", False))
+            issue_resolved = customer_says_issue_resolved(question)
+            diagnostic_resolved = False
+            if issue_resolved:
+                self._support_diagnostic_pending = False
+                answer = {
+                    "roman_urdu": "Shukriya. Achha hai ke issue solve ho gaya. Agar dobara masla aaye to exact error ke sath message karein.",
+                    "urdu": "شکریہ۔ اچھا ہے کہ مسئلہ حل ہو گیا۔ دوبارہ مسئلہ آئے تو exact error کے ساتھ پیغام بھیجیں۔",
+                    "english": "Thanks for confirming. I'm glad the issue is resolved. If it happens again, send the exact error message.",
+                }.get(language, "Thanks for confirming. I'm glad the issue is resolved.")
+            elif explicit_human_request:
+                self._support_diagnostic_pending = False
+                answer = {
+                    "roman_urdu": "Aapki request par ticket human support ko bheja ja raha hai. ",
+                    "urdu": "آپ کی درخواست پر ticket human support کو بھیجا جا رہا ہے۔ ",
+                    "english": "As requested, this ticket is being sent to human support. ",
+                }.get(language, "As requested, this ticket is being sent to human support. ")
+                answer += {
+                    "roman_urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
+                    "urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com۔",
+                    "english": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
+                }.get(language, "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.")
+            elif diagnostic_pending:
+                verified_fix = get_verified_troubleshooting(question, language)
+                self._support_diagnostic_pending = False
+                if verified_fix:
+                    diagnostic_resolved = True
+                    answer = verified_fix
+                else:
+                    answer = technical_escalation_message(language)
+            elif is_technical_problem_report(question):
+                self._support_diagnostic_pending = True
+                answer = technical_diagnostic_prompt(language)
+            escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved and not diagnostic_resolved)
+            save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
+            self._append_support_message("assistant", answer)
+            if issue_resolved:
+                self._close_support_ticket_as_resolved(self.current_support_ticket_id)
+            elif escalation_required:
+                self._escalate_support_ticket_to_human(self.current_support_ticket_id)
+            else:
+                self.statusBar().showMessage(
+                    "Support conversation saved locally. The transcript is emailed when the ticket closes and email consent is enabled.",
+                    7000,
+                )
+        except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
+            QMessageBox.critical(self, "Support error", f"The support message could not be completed: {exc}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Support email not sent", f"The chat is saved locally, but email delivery failed: {exc}")
+
+    def _build_news_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(14)
+
+        title = QLabel("Cybersecurity News & Threat Updates")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel(
+            "Shared live headlines across enrolled IPVerity PCs, with public-feed fallback. "
+            "Articles open at their original publishers."
+        )
+        subtitle.setObjectName("muted")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        controls = QHBoxLayout()
+        self.news_status = QLabel("Loading latest headlines…")
+        self.news_status.setObjectName("muted")
+        controls.addWidget(self.news_status, 1)
+        self.news_refresh_button = QPushButton("Refresh news")
+        self.news_refresh_button.clicked.connect(self.start_news_refresh)
+        controls.addWidget(self.news_refresh_button)
+        layout.addLayout(controls)
+
+        self.news_cards_layout = QVBoxLayout()
+        self.news_cards_layout.setSpacing(10)
+        layout.addLayout(self.news_cards_layout)
+        layout.addStretch()
+        return page
+
+    def start_news_refresh(self) -> None:
+        if self._news_thread is not None and self._news_thread.isRunning():
+            return
+        self.news_refresh_button.setEnabled(False)
+        self.news_status.setText("Checking cybersecurity news feeds…")
+        thread = QThread(self)
+        worker = NewsFeedWorker(device_token=get_private_device_token())
+        self._news_thread = thread
+        self._news_worker = worker
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self.show_security_news)
+        worker.failed.connect(self.show_security_news_error)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._clear_news_thread)
+        thread.start()
+
+    def _clear_news_thread(self) -> None:
+        self._news_worker = None
+        self._news_thread = None
+        if hasattr(self, "news_refresh_button"):
+            self.news_refresh_button.setEnabled(True)
+
+    def show_security_news(self, payload: dict[str, Any]) -> None:
+        while self.news_cards_layout.count():
+            item = self.news_cards_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        items = payload.get("items") if isinstance(payload, dict) else []
+        items = items if isinstance(items, list) else []
+        sources = payload.get("sources") if isinstance(payload, dict) else []
+        available = sum(source.get("status") == "available" for source in sources if isinstance(source, dict))
+        self.news_status.setText(
+            f"{len(items)} headlines · {available}/{len(sources)} feeds available · "
+            f"Updated {str(payload.get('checked_at', '')).replace('T', ' ')[:19]} UTC"
+        )
+        if not items:
+            empty = QLabel("No headlines were returned. Use Refresh news to try again later.")
+            empty.setObjectName("muted")
+            self.news_cards_layout.addWidget(empty)
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            url = str(entry.get("url", ""))
+            if not url.startswith("https://"):
+                continue
+            card = QFrame()
+            card.setObjectName("panel")
+            card_layout = QVBoxLayout(card)
+            link = QLabel(
+                '<a href="' + html.escape(url, quote=True) + '">'
+                + html.escape(str(entry.get("title", "Untitled story"))) + "</a>"
+            )
+            link.setOpenExternalLinks(True)
+            link.setTextFormat(Qt.TextFormat.RichText)
+            link.setWordWrap(True)
+            link.setStyleSheet("font-size: 14px; font-weight: 700;")
+            card_layout.addWidget(link)
+            summary = QLabel(html.escape(str(entry.get("summary", ""))))
+            summary.setTextFormat(Qt.TextFormat.PlainText)
+            summary.setWordWrap(True)
+            summary.setObjectName("muted")
+            card_layout.addWidget(summary)
+            metadata = QLabel(
+                html.escape(str(entry.get("source", "News feed")))
+                + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
+            )
+            metadata.setObjectName("muted")
+            card_layout.addWidget(metadata)
+            self.news_cards_layout.addWidget(card)
+        if sources:
+            feed_line = "Feed status: " + " · ".join(
+                f"{source.get('name')}: {source.get('status')}"
+                for source in sources if isinstance(source, dict)
+            )
+            source_label = QLabel(html.escape(feed_line))
+            source_label.setObjectName("muted")
+            source_label.setWordWrap(True)
+            self.news_cards_layout.addWidget(source_label)
+
+    def show_security_news_error(self, message: str) -> None:
+        self.news_status.setText(message)
+
     def _build_dashboard_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -1119,6 +2188,24 @@ class MainWindow(QMainWindow):
         caption.setObjectName("muted")
         layout.addWidget(heading)
         layout.addWidget(caption)
+        globe_panel = QFrame()
+        globe_panel.setObjectName("panel")
+        globe_layout = QHBoxLayout(globe_panel)
+        globe_layout.addWidget(AnimatedGlobeWidget(), 0)
+        globe_text = QVBoxLayout()
+        globe_title = QLabel("Global IP intelligence")
+        globe_title.setObjectName("sectionTitle")
+        globe_caption = QLabel(
+            "Network indicators and risk signals from your saved investigations. "
+            "The globe is a visual dashboard element, not a live geolocation map."
+        )
+        globe_caption.setObjectName("muted")
+        globe_caption.setWordWrap(True)
+        globe_text.addWidget(globe_title)
+        globe_text.addWidget(globe_caption)
+        globe_text.addStretch()
+        globe_layout.addLayout(globe_text, 1)
+        layout.addWidget(globe_panel)
         period_row = QHBoxLayout()
         period_label = QLabel("Activity range")
         period_label.setObjectName("muted")
@@ -2099,6 +3186,112 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.network_table, 1)
         return tab
 
+    def _build_email_validator_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(14)
+
+        title = QLabel("Email Intelligence")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel(
+            "Check email address quality and risk signals using FFraud's documented email intelligence endpoint."
+        )
+        subtitle.setObjectName("muted")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.addWidget(QLabel("EMAIL ADDRESS"))
+        self.ffraud_email_input = QLineEdit()
+        self.ffraud_email_input.setPlaceholderText("name@example.com")
+        self.ffraud_email_input.setClearButtonEnabled(True)
+        panel_layout.addWidget(self.ffraud_email_input)
+
+        self.ffraud_email_check_button = QPushButton("Check email intelligence")
+        self.ffraud_email_check_button.clicked.connect(self.start_ffraud_email_lookup)
+        panel_layout.addWidget(self.ffraud_email_check_button)
+
+        self.ffraud_email_status = QLabel(
+            "Public checks can work without an API key. If an FFraud key is saved in Settings, "
+            "IPVerity will use the authenticated endpoint."
+        )
+        self.ffraud_email_status.setObjectName("muted")
+        self.ffraud_email_status.setWordWrap(True)
+        panel_layout.addWidget(self.ffraud_email_status)
+        layout.addWidget(panel)
+
+        privacy_note = QLabel(
+            "Privacy notice: the email address you submit is sent to FFraud for analysis. "
+            "Only check addresses you are authorized to assess. Results are provider signals, "
+            "not proof of identity, ownership, or wrongdoing."
+        )
+        privacy_note.setObjectName("muted")
+        privacy_note.setWordWrap(True)
+        layout.addWidget(privacy_note)
+
+        self.ffraud_email_result_layout = QVBoxLayout()
+        self.ffraud_email_result_layout.setSpacing(12)
+        layout.addLayout(self.ffraud_email_result_layout)
+        layout.addStretch()
+        return page
+
+    def start_ffraud_email_lookup(self) -> None:
+        email = self.ffraud_email_input.text().strip()
+        if not email or "@" not in email or email.count("@") != 1 or any(ch.isspace() for ch in email):
+            self.ffraud_email_status.setText("Enter a valid email address.")
+            return
+        try:
+            api_key = get_ffraud_key()
+        except CredentialStoreError:
+            api_key = None
+        self.ffraud_email_check_button.setEnabled(False)
+        self.ffraud_email_status.setText("Checking email intelligence securely…")
+        self._start_thread(
+            FFraudEmailWorker(email, api_key),
+            self.show_ffraud_email_result,
+            self.show_ffraud_email_error,
+        )
+
+    def show_ffraud_email_result(self, result: dict[str, Any]) -> None:
+        self.ffraud_email_check_button.setEnabled(True)
+        self.ffraud_email_status.setText("Email intelligence check completed.")
+        while self.ffraud_email_result_layout.count():
+            item = self.ffraud_email_result_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        values = {
+            key.replace("_", " ").title(): value
+            for key, value in result.items()
+            if key not in {"provider", "status", "source_url", "success", "email"}
+            and not isinstance(value, (dict, list, tuple))
+            and value not in (None, "")
+        }
+        if result.get("email"):
+            values["Email address"] = result["email"]
+        if values:
+            group = QGroupBox("EMAIL INTELLIGENCE RESULT")
+            form = QFormLayout(group)
+            for key, value in values.items():
+                value_label = QLabel(str(value))
+                value_label.setWordWrap(True)
+                form.addRow(key, value_label)
+            self.ffraud_email_result_layout.addWidget(group)
+        else:
+            empty = QLabel("The provider returned no displayable email intelligence fields.")
+            empty.setObjectName("muted")
+            self.ffraud_email_result_layout.addWidget(empty)
+        source = QLabel("Source: FFraud email intelligence")
+        source.setObjectName("muted")
+        self.ffraud_email_result_layout.addWidget(source)
+
+    def show_ffraud_email_error(self, message: str) -> None:
+        self.ffraud_email_check_button.setEnabled(True)
+        self.ffraud_email_status.setText("Email check could not be completed: " + message)
+
     def _build_reports_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -2319,6 +3512,111 @@ class MainWindow(QMainWindow):
         ipqs_docs.setObjectName("muted")
         layout.addWidget(ipqs_docs)
 
+        proxycheck_title = QLabel("ProxyCheck.io — Proxy, VPN & Network Intelligence")
+        proxycheck_title.setObjectName("sectionTitle")
+        layout.addWidget(proxycheck_title)
+        proxycheck_note = QLabel(
+            "ProxyCheck.io provides an additional independent proxy/VPN signal and network details. "
+            "It works without a key for up to 100 queries per day; a free registered key increases "
+            "the allowance to 1,000 daily queries. The key is stored in the OS credential manager."
+        )
+        proxycheck_note.setWordWrap(True)
+        proxycheck_note.setObjectName("muted")
+        layout.addWidget(proxycheck_note)
+        proxycheck_row = QHBoxLayout()
+        self.proxycheck_key_input = QLineEdit()
+        self.proxycheck_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.proxycheck_key_input.setPlaceholderText("Paste ProxyCheck.io API key (optional)")
+        proxycheck_row.addWidget(self.proxycheck_key_input, 1)
+        proxycheck_save = QPushButton("Save key securely")
+        proxycheck_save.clicked.connect(self.save_proxycheck_provider_key)
+        proxycheck_row.addWidget(proxycheck_save)
+        self.proxycheck_test_button = QPushButton("Test key")
+        self.proxycheck_test_button.clicked.connect(self.test_proxycheck_provider_key)
+        proxycheck_row.addWidget(self.proxycheck_test_button)
+        proxycheck_remove = QPushButton("Remove key")
+        proxycheck_remove.clicked.connect(self.remove_proxycheck_provider_key)
+        proxycheck_row.addWidget(proxycheck_remove)
+        layout.addLayout(proxycheck_row)
+        proxycheck_docs = QLabel('<a href="https://proxycheck.io/api/">ProxyCheck.io API documentation</a>')
+        proxycheck_docs.setOpenExternalLinks(True)
+        proxycheck_docs.setObjectName("muted")
+        layout.addWidget(proxycheck_docs)
+
+        optional_title = QLabel("Additional API providers — local to this PC")
+        optional_title.setObjectName("sectionTitle")
+        layout.addWidget(optional_title)
+        optional_note = QLabel(
+            "Each optional key is saved only in this computer's OS credential manager. "
+            "Keys are never uploaded to IPVerity's backend or synchronized to other PCs. "
+            "Test Connection checks authentication only; these providers are not added to scan scoring until their enrichment adapters are implemented."
+        )
+        optional_note.setWordWrap(True)
+        optional_note.setObjectName("muted")
+        layout.addWidget(optional_note)
+        self.optional_provider_inputs = {}
+        self.optional_provider_status = {}
+        self.optional_provider_test_buttons = {}
+        self.optional_provider_active_id = None
+        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack", "scamalytics"):
+            provider = OPTIONAL_PROVIDER_CATALOG[provider_id]
+            provider_row = QHBoxLayout()
+            provider_name = QLabel(provider["name"])
+            provider_name.setMinimumWidth(125)
+            provider_row.addWidget(provider_name)
+            provider_input = QLineEdit()
+            provider_input.setEchoMode(QLineEdit.EchoMode.Password)
+            provider_input.setPlaceholderText("username|API-key" if provider_id == "scamalytics" else "Paste API key — stored on this PC only")
+            provider_row.addWidget(provider_input, 1)
+            save_button = QPushButton("Save")
+            save_button.clicked.connect(lambda checked=False, pid=provider_id: self.save_optional_provider_key(pid))
+            provider_row.addWidget(save_button)
+            test_button = QPushButton("Test")
+            test_button.clicked.connect(lambda checked=False, pid=provider_id: self.test_optional_provider_key(pid))
+            provider_row.addWidget(test_button)
+            remove_button = QPushButton("Remove")
+            remove_button.clicked.connect(lambda checked=False, pid=provider_id: self.remove_optional_provider_key(pid))
+            provider_row.addWidget(remove_button)
+            layout.addLayout(provider_row)
+            provider_status = QLabel("Checking local key status…")
+            provider_status.setObjectName("muted")
+            layout.addWidget(provider_status)
+            self.optional_provider_inputs[provider_id] = provider_input
+            self.optional_provider_status[provider_id] = provider_status
+            self.optional_provider_test_buttons[provider_id] = test_button
+            try:
+                saved_key = get_provider_key(provider_id)
+                provider_status.setText("Key saved on this PC." if saved_key else "Not configured on this PC.")
+            except CredentialStoreError:
+                provider_status.setText("OS credential manager unavailable on this PC.")
+
+        ffraud_title = QLabel("FFraud — IP & Email Intelligence")
+        ffraud_title.setObjectName("sectionTitle")
+        layout.addWidget(ffraud_title)
+        ffraud_note = QLabel("FFraud adds an independent fraud score, risk level, proxy/VPN/Tor/hosting signals and network details. Public single-IP checks can run without a key; an account key enables authenticated checks and batch/email features. The secret key is stored in the OS credential manager.")
+        ffraud_note.setWordWrap(True)
+        ffraud_note.setObjectName("muted")
+        layout.addWidget(ffraud_note)
+        ffraud_row = QHBoxLayout()
+        self.ffraud_key_input = QLineEdit()
+        self.ffraud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ffraud_key_input.setPlaceholderText("Paste FFraud secret API key (optional)")
+        ffraud_row.addWidget(self.ffraud_key_input, 1)
+        ffraud_save = QPushButton("Save FFraud key securely")
+        ffraud_save.clicked.connect(self.save_ffraud_provider_key)
+        ffraud_row.addWidget(ffraud_save)
+        self.ffraud_test_button = QPushButton("Test key")
+        self.ffraud_test_button.clicked.connect(self.test_ffraud_provider_key)
+        ffraud_row.addWidget(self.ffraud_test_button)
+        ffraud_remove = QPushButton("Remove key")
+        ffraud_remove.clicked.connect(self.remove_ffraud_provider_key)
+        ffraud_row.addWidget(ffraud_remove)
+        layout.addLayout(ffraud_row)
+        ffraud_docs = QLabel('<a href="https://ffraud.com/docs/ip-intelligence">FFraud IP intelligence documentation</a> · <a href="https://ffraud.com/docs/email">Email checks documentation</a>')
+        ffraud_docs.setOpenExternalLinks(True)
+        ffraud_docs.setObjectName("muted")
+        layout.addWidget(ffraud_docs)
+
         help_title = QLabel("Help & Support")
         help_title.setObjectName("sectionTitle")
         layout.addWidget(help_title)
@@ -2336,6 +3634,70 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.settings_status)
         layout.addStretch()
         return tab
+
+    def save_optional_provider_key(self, provider_id: str) -> None:
+        provider = OPTIONAL_PROVIDER_CATALOG.get(provider_id)
+        field = self.optional_provider_inputs.get(provider_id)
+        if not provider or field is None:
+            return
+        try:
+            save_provider_key(provider_id, field.text())
+        except (CredentialStoreError, ValueError) as exc:
+            self.optional_provider_status[provider_id].setText("Not saved: " + str(exc))
+            return
+        field.clear()
+        self.optional_provider_status[provider_id].setText("Key saved securely on this PC only. Not synced to other devices.")
+
+    def test_optional_provider_key(self, provider_id: str) -> None:
+        provider = OPTIONAL_PROVIDER_CATALOG.get(provider_id)
+        field = self.optional_provider_inputs.get(provider_id)
+        if not provider or field is None:
+            return
+        key = field.text().strip()
+        if not key:
+            try:
+                key = get_provider_key(provider_id) or ""
+            except CredentialStoreError as exc:
+                self.optional_provider_status[provider_id].setText(str(exc))
+                return
+        if not key:
+            self.optional_provider_status[provider_id].setText("Enter or save this provider's API key before testing.")
+            return
+        self.optional_provider_active_id = provider_id
+        self.optional_provider_test_buttons[provider_id].setEnabled(False)
+        self.optional_provider_status[provider_id].setText("Testing authentication against public test IP 8.8.8.8…")
+        self._start_thread(
+            OptionalProviderTestWorker(provider_id, key),
+            self.show_optional_provider_test_success,
+            self.show_optional_provider_test_error,
+        )
+
+    def show_optional_provider_test_success(self, result: dict[str, Any]) -> None:
+        provider_id = str(result.get("provider_id") or self.optional_provider_active_id or "")
+        if provider_id in self.optional_provider_test_buttons:
+            self.optional_provider_test_buttons[provider_id].setEnabled(True)
+            self.optional_provider_status[provider_id].setText(
+                "Connected — authentication verified. Test does not affect scan risk score."
+            )
+        self.optional_provider_active_id = None
+
+    def show_optional_provider_test_error(self, message: str) -> None:
+        provider_id = self.optional_provider_active_id
+        if provider_id in self.optional_provider_test_buttons:
+            self.optional_provider_test_buttons[provider_id].setEnabled(True)
+            self.optional_provider_status[provider_id].setText("Not connected: " + str(message)[:220])
+        self.optional_provider_active_id = None
+
+    def remove_optional_provider_key(self, provider_id: str) -> None:
+        if provider_id not in OPTIONAL_PROVIDER_CATALOG:
+            return
+        try:
+            delete_provider_key(provider_id)
+        except CredentialStoreError as exc:
+            self.optional_provider_status[provider_id].setText("Could not remove key: " + str(exc))
+            return
+        self.optional_provider_inputs[provider_id].clear()
+        self.optional_provider_status[provider_id].setText("Key removed from this PC's OS credential manager.")
 
     def save_app_preferences(self) -> None:
         self.preferences = {
@@ -2412,6 +3774,90 @@ class MainWindow(QMainWindow):
         self.ipqs_key_input.clear()
         self.settings_status.setText("Saved IPQualityScore API key removed from the OS credential manager.")
 
+    def save_proxycheck_provider_key(self) -> None:
+        try:
+            save_proxycheck_key(self.proxycheck_key_input.text())
+        except (CredentialStoreError, ValueError) as exc:
+            QMessageBox.warning(self, "ProxyCheck key not saved", str(exc))
+            return
+        self.proxycheck_key_input.clear()
+        self.settings_status.setText("ProxyCheck.io API key saved in the OS credential manager.")
+
+    def test_proxycheck_provider_key(self) -> None:
+        key = self.proxycheck_key_input.text().strip()
+        if not key:
+            self.settings_status.setText("Paste a ProxyCheck.io key to test it.")
+            return
+        self.proxycheck_test_button.setEnabled(False)
+        self.settings_status.setText("Verifying ProxyCheck.io key with a live IP check…")
+        self._start_thread(
+            ProxyCheckTestWorker(key),
+            self.show_proxycheck_test_success,
+            self.show_proxycheck_test_error,
+        )
+
+    def show_proxycheck_test_success(self, result: dict[str, Any]) -> None:
+        self.proxycheck_test_button.setEnabled(True)
+        self.settings_status.setText(
+            "ProxyCheck.io key verified. Test IP proxy indicator: "
+            + str(result.get("is_proxy", "not returned"))
+        )
+
+    def show_proxycheck_test_error(self, message: str) -> None:
+        self.proxycheck_test_button.setEnabled(True)
+        self.settings_status.setText(message)
+
+    def remove_proxycheck_provider_key(self) -> None:
+        try:
+            delete_proxycheck_key()
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "ProxyCheck key not removed", str(exc))
+            return
+        self.proxycheck_key_input.clear()
+        self.settings_status.setText("Saved ProxyCheck.io API key removed from the OS credential manager.")
+
+    def save_ffraud_provider_key(self) -> None:
+        try:
+            save_ffraud_key(self.ffraud_key_input.text())
+        except (CredentialStoreError, ValueError) as exc:
+            QMessageBox.warning(self, "FFraud key not saved", str(exc))
+            return
+        self.ffraud_key_input.clear()
+        self.settings_status.setText("FFraud API key saved in the OS credential manager.")
+
+    def test_ffraud_provider_key(self) -> None:
+        key = self.ffraud_key_input.text().strip()
+        if not key:
+            self.settings_status.setText("Paste an FFraud key to test it.")
+            return
+        self.ffraud_test_button.setEnabled(False)
+        self.settings_status.setText("Verifying FFraud key against a live authenticated IP check…")
+        self._start_thread(
+            FFraudTestWorker(key),
+            self.show_ffraud_test_success,
+            self.show_ffraud_test_error,
+        )
+
+    def show_ffraud_test_success(self, result: dict[str, Any]) -> None:
+        self.ffraud_test_button.setEnabled(True)
+        self.settings_status.setText(
+            "FFraud key verified successfully. Test IP fraud score: "
+            + str(result.get("fraud_score", "not returned"))
+        )
+
+    def show_ffraud_test_error(self, message: str) -> None:
+        self.ffraud_test_button.setEnabled(True)
+        self.settings_status.setText(message)
+
+    def remove_ffraud_provider_key(self) -> None:
+        try:
+            delete_ffraud_key()
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "FFraud key not removed", str(exc))
+            return
+        self.ffraud_key_input.clear()
+        self.settings_status.setText("Saved FFraud API key removed from the OS credential manager.")
+
     def confirm_clear_history(self) -> None:
         answer = QMessageBox.question(
             self,
@@ -2436,7 +3882,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(overview)
         intro = QLabel("IP Quality Lookup")
         intro.setObjectName("sectionTitle")
-        description = QLabel("Enter an IP address to analyze its quality, reputation, country, ASN and network.")
+        description = QLabel("Enter an IP address to analyze its quality, reputation, country, ASN and network. Lookup starts immediately; device-enrollment limits do not apply.")
         description.setObjectName("muted")
         layout.addWidget(intro)
         layout.addWidget(description)
@@ -2524,8 +3970,16 @@ class MainWindow(QMainWindow):
             ipqs_api_key = get_ipqualityscore_key()
         except CredentialStoreError:
             ipqs_api_key = None
+        try:
+            ffraud_api_key = get_ffraud_key()
+        except CredentialStoreError:
+            ffraud_api_key = None
+        try:
+            proxycheck_api_key = get_proxycheck_key()
+        except CredentialStoreError:
+            proxycheck_api_key = None
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key),
             self.show_proxy_detector_result,
             self.show_proxy_detector_error,
         )
@@ -2770,8 +4224,10 @@ class MainWindow(QMainWindow):
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         note = QLabel(
-            "Paste proxies you own or are authorized to test. One entry per line; "
-            "maximum 5,000 entries. Credentials are masked in displayed results."
+            "Paste proxies you own or are authorized to test. One entry per line. "
+            "Without a supported provider API key: maximum 100 entries per batch. "
+            "A configured FFraud (including its free key), IPQualityScore, ProxyCheck.io or AbuseIPDB key "
+            "allows up to 5,000 entries per batch. Credentials are masked."
         )
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -3018,6 +4474,59 @@ class MainWindow(QMainWindow):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
+        plan_note = QLabel(
+            "FREE PLAN: without a supported provider API key, up to 100 proxies per batch. "
+            "After each batch completes, start another batch of 100 as often as you need; "
+            "there is no daily, monthly or lifetime batch quota. A supported provider key, including "
+            "a free FFraud key, allows up to 5,000 entries per batch; provider quotas still apply."
+        )
+        plan_note.setObjectName("muted")
+        plan_note.setWordWrap(True)
+        layout.addWidget(plan_note)
+        return tab
+
+    def _build_terms_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        heading = QLabel("Terms & Policy")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+
+        sections = [
+            ("Free Plan — Bulk Proxy Checker",
+             "Without an optional IP intelligence API key, each bulk run is limited to 100 proxy entries. "
+             "After that batch completes, you may start another batch of up to 100. This is a per-run limit, "
+             "not a daily, monthly, or lifetime quota. A supported provider key — including a free FFraud key, "
+             "IPQualityScore, ProxyCheck.io, or AbuseIPDB — allows up to 5,000 entries per run. "
+             "Third-party provider quotas and charges still apply; the app does not bypass them."),
+            ("IP Lookup Availability",
+             "IP Lookup starts immediately when you submit an address. It is not subject to the device-enrollment "
+             "rate limit and does not require a five-minute waiting period. Provider-specific outages or rate limits "
+             "may affect that provider only. Provider requests use bounded timeouts; they must not create a five-minute lookup lockout."),
+            ("Device Enrollment Rate Limit",
+             "The limit of five attempts per minute per source IP applies only to connecting or enrolling a PC "
+             "with the private service. It does not apply to IP Lookup or ordinary bulk proxy connectivity checks."),
+            ("Authorized Use",
+             "Only check IP addresses and proxy endpoints you own or have explicit permission to assess. "
+             "Do not use IPVerity to access systems, networks, or services without authorization."),
+            ("Provider Data and Accuracy",
+             "Third-party data may be delayed, incomplete, unavailable, or inconsistent. IPVerity must not treat "
+             "missing data as proof that an IP is safe, and must not invent a zero score when evidence is unavailable. "
+             "Geolocation is approximate and risk scores are indicators, not proof of wrongdoing."),
+            ("Credentials and Privacy",
+             "Optional API keys are stored in the operating-system credential manager. Never paste API keys or "
+             "proxy passwords into support chat. Local lookup and proxy history remain on this device unless you "
+             "explicitly choose a feature that transmits information to an external provider or support service."),
+        ]
+        for title_text, body_text in sections:
+            panel = QGroupBox(title_text)
+            panel_layout = QVBoxLayout(panel)
+            body = QLabel(body_text)
+            body.setWordWrap(True)
+            body.setObjectName("muted")
+            panel_layout.addWidget(body)
+            layout.addWidget(panel)
+        layout.addStretch()
         return tab
 
     def _build_auth_proxy_tab(self) -> QWidget:
@@ -3151,7 +4660,14 @@ class MainWindow(QMainWindow):
         self.auth_proxy_progress.setValue(0)
         self.auth_proxy_progress.setFormat("Starting…")
         self.auth_proxy_status.setText("Testing authenticated proxies…")
-        worker = ProxyBatchWorker(raw, self.auth_proxy_concurrency.value())
+        try:
+            ffraud_api_key = get_ffraud_key()
+        except CredentialStoreError:
+            ffraud_api_key = None
+        worker = ProxyBatchWorker(
+            raw, self.auth_proxy_concurrency.value(),
+            ffraud_api_key=ffraud_api_key,
+        )
         worker.progress.connect(self.update_auth_proxy_progress)
         worker.connectivity_ready.connect(self.show_auth_proxy_connectivity)
         worker.cancelled.connect(self.show_auth_proxy_cancelled)
@@ -3343,8 +4859,18 @@ class MainWindow(QMainWindow):
         except CredentialStoreError as exc:
             ipqs_api_key = None
             self.settings_status.setText(str(exc))
+        try:
+            ffraud_api_key = get_ffraud_key()
+        except CredentialStoreError as exc:
+            ffraud_api_key = None
+            self.settings_status.setText(str(exc))
+        try:
+            proxycheck_api_key = get_proxycheck_key()
+        except CredentialStoreError as exc:
+            proxycheck_api_key = None
+            self.settings_status.setText(str(exc))
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key),
             self.show_result,
             self.show_error,
         )
@@ -3826,6 +5352,23 @@ class MainWindow(QMainWindow):
             "Longitude": result.get("longitude"),
             "Calling code": result.get("calling_code"),
         })
+        map_url = coordinate_map_url(result.get("latitude"), result.get("longitude"))
+        if map_url:
+            map_group = QGroupBox("APPROXIMATE IP LOCATION")
+            map_layout = QVBoxLayout(map_group)
+            map_note = QLabel(
+                "IP geolocation is an estimate based on network registration and provider data. "
+                "It is not the device's live GPS location."
+            )
+            map_note.setWordWrap(True)
+            map_note.setObjectName("muted")
+            map_layout.addWidget(map_note)
+            map_button = QPushButton("Open approximate coordinates in Google Maps")
+            map_button.clicked.connect(
+                lambda _checked=False, url=map_url: QDesktopServices.openUrl(QUrl(url))
+            )
+            map_layout.addWidget(map_button)
+            self.result_layout.addWidget(map_group)
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),
             "Company / Organization": result.get("organization"),
@@ -3858,6 +5401,31 @@ class MainWindow(QMainWindow):
             "Coverage summary": result.get("provider_field_coverage_summary"),
             "Verification": result.get("verification_coverage"),
         })
+        ffraud = result.get("ffraud") if isinstance(result.get("ffraud"), dict) else {}
+        if ffraud.get("status") == "available":
+            self._add_result_section("INDEPENDENT FRAUD INTELLIGENCE", {
+                "Provider-reported fraud score (0–100)": ffraud.get("fraud_score"),
+                "Provider risk level": ffraud.get("risk"),
+                "Abusive IP indicator": ffraud.get("is_abuser"),
+                "Provider confidence": ffraud.get("confidence"),
+                "Residential proxy indicator": ffraud.get("is_residential_proxy"),
+                "Hosting provider": ffraud.get("cloud_provider"),
+                "VPN provider": ffraud.get("vpn_provider"),
+                "Threat tags": ", ".join(ffraud.get("threat_tags", [])) if isinstance(ffraud.get("threat_tags"), list) else None,
+            })
+        proxycheck = result.get("proxycheck") if isinstance(result.get("proxycheck"), dict) else {}
+        if proxycheck.get("status") == "available":
+            operator = proxycheck.get("operator") if isinstance(proxycheck.get("operator"), dict) else {}
+            self._add_result_section("ADDITIONAL NETWORK INTELLIGENCE", {
+                "Independent network-risk score (0–100)": proxycheck.get("risk_score"),
+                "Detection confidence": proxycheck.get("confidence"),
+                "Network allocation": proxycheck.get("network_type"),
+                "Network operator": operator.get("name"),
+                "Anonymous infrastructure": proxycheck.get("is_anonymous"),
+                "Scraper indicator": proxycheck.get("is_scraper"),
+                "Compromised infrastructure indicator": proxycheck.get("is_compromised"),
+                "Provider warning": proxycheck.get("warning"),
+            })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
@@ -4169,6 +5737,7 @@ class MainWindow(QMainWindow):
             self._proxy_duplicate_count = 0
         resume_endpoints = list(getattr(self, "_proxy_pending_endpoints", [])) if resume else None
         raw = self.proxy_input.toPlainText()
+        entry_count = len(resume_endpoints or []) if resume else count_proxy_batch_entries(raw)
         if not resume:
             self._proxy_source_lines = raw.splitlines()
         if resume and not resume_endpoints:
@@ -4178,6 +5747,27 @@ class MainWindow(QMainWindow):
         if not resume and not raw.strip():
             self.proxy_status.setText("Paste at least one proxy entry first.")
             return
+        if not resume:
+            configured_provider_keys = []
+            for getter in (
+                get_abuseipdb_key, get_ipqualityscore_key, get_ffraud_key,
+                get_proxycheck_key, get_private_device_token,
+            ):
+                try:
+                    configured_provider_keys.append(getter())
+                except CredentialStoreError:
+                    continue
+            has_intelligence_key = has_supported_api_key(*configured_provider_keys)
+            batch_limit = proxy_batch_limit(has_api_key=has_intelligence_key)
+            if entry_count > batch_limit:
+                plan_name = "configured-key" if has_intelligence_key else "Free Plan (no API key)"
+                message = (
+                    f"{plan_name} limit: maximum {batch_limit:,} proxy entries per batch. "
+                    "Complete this batch, then start another batch to continue."
+                )
+                self.proxy_status.setText(message)
+                QMessageBox.information(self, "Bulk batch limit", message)
+                return
         if resume:
             self._proxy_resume_base_results = [dict(item) for item in self._proxy_results]
             self._proxy_resume_inflight_endpoints = list(resume_endpoints or [])
@@ -4213,10 +5803,6 @@ class MainWindow(QMainWindow):
         # Start the elapsed-time clock for live throughput and ETA reporting.
         self._proxy_run_started_at = time.perf_counter()
         # Tune concurrency and bounded timeouts from the batch size automatically.
-        entry_count = sum(
-            1 for line in raw.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        )
         auto_settings = recommend_proxy_settings(entry_count)
         self.proxy_concurrency.setValue(auto_settings["concurrency"])
         self.proxy_timeout.setValue(auto_settings["timeout"])
@@ -4227,6 +5813,18 @@ class MainWindow(QMainWindow):
             ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() and self.proxy_use_ipqs.isChecked() else None
         except CredentialStoreError:
             ipqs_api_key = None
+        try:
+            ffraud_api_key = get_ffraud_key() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            ffraud_api_key = None
+        try:
+            proxycheck_api_key = get_proxycheck_key() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            proxycheck_api_key = None
+        try:
+            private_device_token = get_private_device_token() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            private_device_token = None
         worker = ProxyBatchWorker(
             raw, concurrency,
             endpoints_override=resume_endpoints,
@@ -4235,6 +5833,9 @@ class MainWindow(QMainWindow):
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
             retry_attempts=self.proxy_retry_attempts.value(),
             ipqs_api_key=ipqs_api_key,
+            ffraud_api_key=ffraud_api_key,
+            proxycheck_api_key=proxycheck_api_key,
+            private_device_token=private_device_token,
             default_scheme="http",
         )
         worker.progress.connect(self.update_proxy_progress)
