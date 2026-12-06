@@ -65,10 +65,13 @@ def _secret(name: str) -> str:
     return value
 
 
-def _rate_limit(identity: str, maximum: int = RATE_MAX_REQUESTS) -> None:
+def _rate_limit(
+    identity: str, maximum: int = RATE_MAX_REQUESTS,
+    window_seconds: int = RATE_WINDOW_SECONDS,
+) -> None:
     now = time.monotonic()
     events = _rate_events[identity]
-    while events and now - events[0] > RATE_WINDOW_SECONDS:
+    while events and now - events[0] > window_seconds:
         events.popleft()
     if len(events) >= maximum:
         raise HTTPException(status_code=429, detail="Rate limit reached; retry shortly.")
@@ -175,9 +178,13 @@ def enroll(payload: EnrollRequest, request: Request):
 
 
 @app.post("/v1/support/messages")
-def send_support_message(payload: SupportMessage, device_hash: str = Depends(_device)):
+def send_support_message(payload: SupportMessage, request: Request, device_hash: str = Depends(_device)):
     if not payload.consent_to_email:
         raise HTTPException(status_code=400, detail="Email sharing consent is required.")
+    # Prevent support-email abuse while allowing normal back-and-forth support.
+    _rate_limit(f"support-device:{device_hash}", maximum=10, window_seconds=3600)
+    source_ip = request.client.host if request.client else "unknown"
+    _rate_limit(f"support-ip:{source_ip}", maximum=30, window_seconds=3600)
     sender = _secret("IPVERITY_SMTP_USERNAME")
     app_password = _secret("IPVERITY_SMTP_APP_PASSWORD").replace(" ", "")
     recipient = _secret("IPVERITY_SUPPORT_RECIPIENT")
