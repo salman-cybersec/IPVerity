@@ -76,6 +76,28 @@ def recent_support_messages(*, limit: int = 100, path=None) -> list[dict[str, An
     ]
 
 
+def create_local_support_ticket(*, path=None) -> str:
+    """Create a unique local support session ticket for this app session."""
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
+    ticket_id = f"IPV-SUP-{now:%Y%m%d}-{secrets.token_hex(4).upper()}"
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS local_support_tickets (
+                ticket_id TEXT PRIMARY KEY,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                close_reason TEXT
+            )"""
+        )
+        connection.execute(
+            "INSERT INTO local_support_tickets(ticket_id, opened_at) VALUES (?, ?)",
+            (ticket_id, now.isoformat()),
+        )
+    return ticket_id
+
+
 def get_support_customer(*, path=None) -> dict[str, str] | None:
     """Return the saved contact profile and stable random installation ID."""
     target = path or database_path()
