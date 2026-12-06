@@ -111,6 +111,25 @@ def create_local_support_ticket(*, path=None) -> str:
     return ticket_id
 
 
+def get_or_create_local_support_ticket(*, path=None) -> str:
+    """Reuse the current open support ticket across app restarts."""
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS local_support_tickets (
+                ticket_id TEXT PRIMARY KEY,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                close_reason TEXT
+            )"""
+        )
+        row = connection.execute(
+            "SELECT ticket_id FROM local_support_tickets WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1"
+        ).fetchone()
+    return str(row[0]) if row else create_local_support_ticket(path=target)
+
+
 def close_local_support_ticket(ticket_id: str, reason: str, *, path=None) -> bool:
     """Close an open local support ticket once and record its close reason."""
     allowed_reasons = {"ai_resolved", "human_required", "customer_inactive", "customer_closed"}
