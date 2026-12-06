@@ -54,6 +54,14 @@ def initialize_database(path: Path | None = None) -> Path:
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_proxy_checks_checked_at ON proxy_checks(checked_at DESC)")
         connection.execute(
+            """CREATE TABLE IF NOT EXISTS provider_daily_usage (
+                provider TEXT NOT NULL,
+                usage_date TEXT NOT NULL,
+                query_count INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (provider, usage_date)
+            )"""
+        )
+        connection.execute(
             """CREATE TABLE IF NOT EXISTS investigation_cases (
                 ip TEXT PRIMARY KEY,
                 status TEXT NOT NULL,
@@ -568,3 +576,41 @@ def get_investigation_case(ip: str, path: Path | None = None) -> dict[str, str] 
     if row is None:
         return None
     return {"ip": row[0], "status": row[1], "notes": row[2], "updated_at": row[3]}
+
+
+
+def reserve_provider_daily_queries(
+    provider: str, requested: int, daily_limit: int, path: Path | None = None,
+) -> int:
+    """Atomically reserve provider query quota for the current UTC day.
+
+    Reservations are not refunded after a request: providers may count timed-out
+    requests, and refunding would risk exceeding their published daily allowance.
+    """
+    if not isinstance(provider, str) or not provider.strip():
+        raise ValueError("Provider name is required.")
+    if isinstance(requested, bool) or not isinstance(requested, int) or requested < 0:
+        raise ValueError("Requested query count must be a non-negative integer.")
+    if isinstance(daily_limit, bool) or not isinstance(daily_limit, int) or daily_limit < 0:
+        raise ValueError("Daily query limit must be a non-negative integer.")
+    if requested == 0 or daily_limit == 0:
+        return 0
+    usage_date = datetime.now(timezone.utc).date().isoformat()
+    target = initialize_database(path)
+    with sqlite3.connect(target, timeout=15) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT query_count FROM provider_daily_usage WHERE provider = ? AND usage_date = ?",
+            (provider.strip().casefold(), usage_date),
+        ).fetchone()
+        used = int(row[0]) if row else 0
+        allowed = max(0, min(requested, daily_limit - used))
+        if allowed:
+            connection.execute(
+                """INSERT INTO provider_daily_usage (provider, usage_date, query_count)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT(provider, usage_date)
+                   DO UPDATE SET query_count = query_count + excluded.query_count""",
+                (provider.strip().casefold(), usage_date, allowed),
+            )
+        return allowed
