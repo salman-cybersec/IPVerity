@@ -1,0 +1,95 @@
+"""Authenticated client for the separately deployed IPVerity private service."""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+from urllib.parse import urlparse
+
+import httpx
+
+
+class PrivateServiceError(RuntimeError):
+    """Raised when the private service cannot complete a request."""
+
+
+def service_base_url() -> str | None:
+    value = os.getenv("IPVERITY_SERVICE_URL", "").strip().rstrip("/")
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost"}:
+        raise PrivateServiceError("The IPVerity service URL must use HTTPS.")
+    if not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise PrivateServiceError("The IPVerity service URL is invalid.")
+    return value
+
+
+def _request(method: str, path: str, *, token: str | None = None,
+             payload: dict | None = None, timeout: float = 12.0) -> dict:
+    base = service_base_url()
+    if not base:
+        raise PrivateServiceError("Private service is not configured on this build.")
+    headers = {"Accept": "application/json", "User-Agent": "IPVerity/0.2.0"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        response = httpx.request(
+            method, base + path, headers=headers, json=payload, timeout=timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except httpx.TimeoutException as exc:
+        raise PrivateServiceError("The private service request timed out.") from exc
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        detail = "The private service rejected the request."
+        try:
+            body = exc.response.json()
+            if isinstance(body, dict) and isinstance(body.get("detail"), str):
+                detail = body["detail"][:240]
+        except ValueError:
+            pass
+        if status == 401:
+            detail = "This PC is not enrolled or its device token was revoked."
+        raise PrivateServiceError(detail) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise PrivateServiceError("The private service could not be reached or returned invalid data.") from exc
+    if not isinstance(data, dict):
+        raise PrivateServiceError("The private service returned an invalid response.")
+    return data
+
+
+def enroll_device(enrollment_code: str, device_label: str) -> str:
+    if not isinstance(enrollment_code, str) or len(enrollment_code.strip()) < 20:
+        raise ValueError("Enter the temporary enrollment code provided by the administrator.")
+    result = _request(
+        "POST", "/v1/devices/enroll",
+        payload={"enrollment_code": enrollment_code.strip(), "device_label": device_label.strip()[:80] or "IPVerity Desktop"},
+    )
+    token = result.get("device_token")
+    if not isinstance(token, str) or len(token) < 40:
+        raise PrivateServiceError("The service did not return a valid device token.")
+    return token
+
+
+def send_support_email(message: str, *, device_token: str, subject: str = "IPVerity Support Request") -> dict:
+    text = message.strip()
+    if not text or len(text) > 8000:
+        raise ValueError("Support message must contain 1–8,000 characters.")
+    if not device_token:
+        raise PrivateServiceError("Enroll this PC before sending an email support request.")
+    return _request(
+        "POST", "/v1/support/messages", token=device_token,
+        payload={"subject": subject, "message": text, "consent_to_email": True},
+    )
+
+
+def lookup_central_ffraud(ip: str, *, device_token: str) -> dict:
+    address = ipaddress.ip_address(ip.strip())
+    if not address.is_global:
+        raise ValueError("Only public IP addresses can be checked.")
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the private service.")
+    return _request("POST", "/v1/ffraud/ip", token=device_token, payload={"ip": str(address)})
