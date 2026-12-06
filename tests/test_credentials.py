@@ -69,3 +69,39 @@ def test_delete_ipqualityscore_key_uses_os_credential_store(monkeypatch):
     monkeypatch.setattr(credentials.keyring, "delete_password", lambda service, account: deleted.append((service, account)))
     credentials.delete_ipqualityscore_key()
     assert deleted == [("IPVerity", "ipqualityscore-api-key")]
+
+
+
+def test_optional_provider_key_is_saved_only_under_pc_local_provider_account(monkeypatch):
+    backend = FakeBackend()
+    store = {}
+    monkeypatch.setattr(credentials.keyring, "get_keyring", lambda: backend)
+    monkeypatch.setattr(credentials.keyring, "set_password", lambda service, account, value: store.update({(service, account): value}))
+    monkeypatch.setattr(credentials.keyring, "get_password", lambda service, account: store.get((service, account)))
+    credentials.save_provider_key("greynoise", "  local-secret  ")
+    assert credentials.get_provider_key("greynoise") == "local-secret"
+    assert store[("IPVerity", "provider-api-key:greynoise")] == "local-secret"
+
+
+def test_optional_provider_key_can_be_removed_locally(monkeypatch):
+    backend = FakeBackend()
+    deleted = []
+    monkeypatch.setattr(credentials.keyring, "get_keyring", lambda: backend)
+    monkeypatch.setattr(credentials.keyring, "delete_password", lambda service, account: deleted.append((service, account)))
+    credentials.delete_provider_key("virustotal")
+    assert deleted == [("IPVerity", "provider-api-key:virustotal")]
+
+
+@pytest.mark.parametrize("provider_id", ["", "../other", "provider:secret", "A provider"])
+def test_optional_provider_account_rejects_invalid_identifier(provider_id):
+    with pytest.raises(ValueError, match="Invalid provider identifier"):
+        credentials.save_provider_key(provider_id, "secret")
+
+
+def test_optional_provider_key_rejects_empty_or_oversized_secret(monkeypatch):
+    backend = FakeBackend()
+    monkeypatch.setattr(credentials.keyring, "get_keyring", lambda: backend)
+    with pytest.raises(ValueError, match="Enter an API key"):
+        credentials.save_provider_key("greynoise", " ")
+    with pytest.raises(ValueError, match="too long"):
+        credentials.save_provider_key("greynoise", "x" * 4097)
