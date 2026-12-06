@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import hashlib
+from email.message import EmailMessage
+
+from fastapi.testclient import TestClient
+
+from backend import app as service
+
+
+def _client(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "DB_PATH", tmp_path / "service.sqlite3")
+    monkeypatch.setenv("IPVERITY_ENROLLMENT_CODE", "enroll-code-for-tests-long-enough")
+    return TestClient(service.app)
+
+
+def _enroll(client):
+    response = client.post(
+        "/v1/devices/enroll",
+        json={"enrollment_code": "enroll-code-for-tests-long-enough", "device_label": "Test PC"},
+    )
+    assert response.status_code == 200
+    return response.json()["device_token"]
+
+
+def test_health_is_public():
+    with TestClient(service.app) as client:
+        assert client.get("/health").json()["status"] == "ok"
+
+
+def test_device_enrollment_returns_token_and_stores_only_hash(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with service._db() as connection:
+        row = connection.execute("SELECT token_hash FROM devices").fetchone()
+    assert row[0] == digest
+    assert token not in row[0]
+
+
+def test_wrong_enrollment_code_rejected(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = client.post(
+        "/v1/devices/enroll",
+        json={"enrollment_code": "wrong-enrollment-code-000000000", "device_label": "PC"},
+    )
+    assert response.status_code == 403
+
+
+def test_support_email_requires_explicit_consent(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    response = client.post(
+        "/v1/support/messages",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "Need help with reports", "consent_to_email": False},
+    )
+    assert response.status_code == 400
+
+
+def test_support_email_sends_using_server_secrets(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_SMTP_USERNAME", "ipverityofficial@gmail.com")
+    monkeypatch.setenv("IPVERITY_SMTP_APP_PASSWORD", "app-password")
+    monkeypatch.setenv("IPVERITY_SUPPORT_RECIPIENT", "cypherXsamii@gmail.com")
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            sent["connection"] = (host, port, timeout)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ehlo(self):
+            pass
+
+        def starttls(self):
+            pass
+
+        def login(self, username, password):
+            sent["login"] = (username, password)
+
+        def send_message(self, message: EmailMessage):
+            sent["message"] = message
+
+    monkeypatch.setattr(service.smtplib, "SMTP", FakeSMTP)
+    response = client.post(
+        "/v1/support/messages",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "Please help with scan export", "consent_to_email": True},
+    )
+    assert response.status_code == 200
+    assert sent["login"] == ("ipverityofficial@gmail.com", "apppassword")
+    assert sent["message"]["To"] == "cypherXsamii@gmail.com"
+
+
+def test_ffraud_lookup_uses_private_server_key(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_FFRAUD_API_KEY", "private-ffraud-key")
+    observed = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"ip": "8.8.8.8", "fraud_score": 7, "is_proxy": False}
+
+    def fake_post(url, **kwargs):
+        observed["url"] = url
+        observed.update(kwargs)
+        return FakeResponse()
+
+    monkeypatch.setattr(service.httpx, "post", fake_post)
+    response = client.post(
+        "/v1/ffraud/ip",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"ip": "8.8.8.8"},
+    )
+    assert response.status_code == 200
+    assert observed["headers"]["X-API-Key"] == "private-ffraud-key"
+    assert response.json()["fraud_score"] == 7
+    assert "api_key" not in response.json()
+
+
+def test_private_routes_require_device_token(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = client.post(
+        "/v1/ffraud/ip",
+        json={"ip": "8.8.8.8"},
+    )
+    assert response.status_code == 401
