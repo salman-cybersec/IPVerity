@@ -136,3 +136,53 @@ def test_private_routes_require_device_token(tmp_path, monkeypatch):
         json={"ip": "8.8.8.8"},
     )
     assert response.status_code == 401
+
+
+def test_ffraud_batch_requires_device_and_valid_public_ips(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    response = client.post(
+        "/v1/ffraud/batch",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"ips": ["8.8.8.8", "1.1.1.1"]},
+    )
+    # Provider configuration is intentionally absent in this test environment.
+    assert response.status_code == 503
+    invalid = client.post(
+        "/v1/ffraud/batch",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"ips": ["127.0.0.1"]},
+    )
+    assert invalid.status_code == 422
+
+
+def test_ffraud_batch_normalizes_results_and_keeps_key_private(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_FFRAUD_API_KEY", "server-only-key")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": [
+                {"ip": "8.8.8.8", "fraud_score": 9, "api_key": "should-not-return"},
+                {"ip": "1.1.1.1", "fraud_score": 4},
+            ]}
+
+    def fake_post(url, **kwargs):
+        assert url.endswith("/v1/ip/batch")
+        assert kwargs["headers"]["X-API-Key"] == "server-only-key"
+        return FakeResponse()
+
+    monkeypatch.setattr(service.httpx, "post", fake_post)
+    response = client.post(
+        "/v1/ffraud/batch",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"ips": ["8.8.8.8", "1.1.1.1"]},
+    )
+    assert response.status_code == 200
+    rows = response.json()["results"]
+    assert [row["ip"] for row in rows] == ["8.8.8.8", "1.1.1.1"]
+    assert all("api_key" not in row for row in rows)
