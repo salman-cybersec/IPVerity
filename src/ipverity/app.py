@@ -1565,6 +1565,7 @@ class MainWindow(QMainWindow):
                 raise ValueError("Support profile or ticket details are missing.")
             payload = {
                 "ticket_id": ticket_id,
+                "installation_id": profile["installation_id"],
                 "full_name": profile["full_name"],
                 "email": profile["email"],
                 "phone": profile["phone"],
