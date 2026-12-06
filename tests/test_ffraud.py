@@ -24,6 +24,7 @@ def test_public_ip_lookup_normalizes_and_labels_provider(monkeypatch):
     assert result["provider"] == "FFraud"
     assert result["status"] == "available"
     assert result["fraud_score"] == 3
+    assert result["is_proxy"] is False
 
 
 def test_private_ip_is_rejected():
@@ -54,3 +55,39 @@ def test_email_lookup_uses_public_endpoint_without_key(monkeypatch):
 def test_batch_requires_key():
     with pytest.raises(ValueError, match="API key is required"):
         ffraud.lookup_ip_batch(["8.8.8.8"], api_key="")
+
+
+def test_ip_response_normalizes_short_provider_field_names(monkeypatch):
+    monkeypatch.setattr(ffraud.httpx, "request", lambda *a, **k: FakeResponse({
+        "success": True,
+        "fraud_score": 72,
+        "proxy": True,
+        "vpn": False,
+        "tor": False,
+        "relay": True,
+        "hosting": False,
+        "residential_proxy": True,
+        "lat": 31.418,
+        "lon": 73.079,
+        "org": "Example Network",
+    }))
+    result = ffraud.lookup_ip("8.8.8.8")
+    assert result["is_proxy"] is True
+    assert result["is_vpn"] is False
+    assert result["is_tor"] is False
+    assert result["is_relay"] is True
+    assert result["is_hosting"] is False
+    assert result["is_residential_proxy"] is True
+    assert result["latitude"] == 31.418
+    assert result["longitude"] == 73.079
+    assert result["organization"] == "Example Network"
+
+
+def test_ip_response_does_not_overwrite_canonical_fields_with_aliases(monkeypatch):
+    monkeypatch.setattr(ffraud.httpx, "request", lambda *a, **k: FakeResponse({
+        "success": True,
+        "is_proxy": False,
+        "proxy": True,
+    }))
+    result = ffraud.lookup_ip("8.8.8.8")
+    assert result["is_proxy"] is False
