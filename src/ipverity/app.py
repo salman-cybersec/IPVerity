@@ -1241,6 +1241,11 @@ class MainWindow(QMainWindow):
         self._news_worker: NewsFeedWorker | None = None
         self.preferences = load_preferences()
         self._build_ui()
+        # Retry queued support transcripts in the background while IPVerity stays open.
+        self._support_email_retry_timer = QTimer(self)
+        self._support_email_retry_timer.setInterval(5 * 60 * 1000)
+        self._support_email_retry_timer.timeout.connect(self._deliver_pending_support_emails)
+        self._support_email_retry_timer.start()
         self._news_timer = QTimer(self)
         self._news_timer.setInterval(15 * 60 * 1000)
         self._news_timer.timeout.connect(self.start_news_refresh)
