@@ -192,6 +192,66 @@ def send_support_message(payload: SupportMessage, device_hash: str = Depends(_de
     return {"status": "sent", "message": "Your support message was delivered."}
 
 
+class IPBatchRequest(BaseModel):
+    ips: list[str] = Field(min_length=1, max_length=100)
+
+    @field_validator("ips")
+    @classmethod
+    def validate_public_ips(cls, values: list[str]) -> list[str]:
+        normalized = []
+        for value in values:
+            try:
+                address = ipaddress.ip_address(value.strip())
+            except (ValueError, AttributeError) as exc:
+                raise ValueError("Every batch item must be a valid IP address.") from exc
+            if not address.is_global:
+                raise ValueError("Only globally routable public IPs are supported.")
+            normalized.append(str(address))
+        return normalized
+
+
+@app.post("/v1/ffraud/batch")
+def centralized_ffraud_batch(payload: IPBatchRequest, device_hash: str = Depends(_device)):
+    api_key = _secret("IPVERITY_FFRAUD_API_KEY")
+    try:
+        response = httpx.post(
+            "https://api.ffraud.com/v1/ip/batch",
+            headers={"Accept": "application/json", "X-API-Key": api_key, "User-Agent": "IPVerity/0.2.0"},
+            json={"ips": payload.ips}, timeout=20, follow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="FFraud batch request timed out.") from exc
+    except httpx.HTTPStatusError as exc:
+        status = 429 if exc.response.status_code == 429 else 502
+        raise HTTPException(status_code=status, detail="FFraud batch provider request failed.") from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="FFraud batch returned invalid data.") from exc
+    rows = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or len(rows) != len(payload.ips):
+        raise HTTPException(status_code=502, detail="FFraud batch response did not match the submitted IP count.")
+    normalized = []
+    for requested_ip, row in zip(payload.ips, rows):
+        if not isinstance(row, dict):
+            raise HTTPException(status_code=502, detail="FFraud returned a malformed batch item.")
+        returned_ip = row.get("ip") or row.get("IP")
+        if returned_ip:
+            try:
+                if ipaddress.ip_address(str(returned_ip)) != ipaddress.ip_address(requested_ip):
+                    raise HTTPException(status_code=502, detail="FFraud batch response IP mismatch.")
+            except ValueError as exc:
+                raise HTTPException(status_code=502, detail="FFraud returned an invalid batch IP.") from exc
+        score = row.get("fraud_score")
+        if score is not None and (isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 100):
+            raise HTTPException(status_code=502, detail="FFraud returned an invalid batch fraud score.")
+        item = dict(row)
+        item.update({"ip": requested_ip, "provider": "FFraud", "status": "available"})
+        item.pop("api_key", None)
+        normalized.append(item)
+    return {"results": normalized}
+
+
 @app.post("/v1/ffraud/ip")
 def centralized_ffraud_lookup(payload: IPRequest, device_hash: str = Depends(_device)):
     api_key = _secret("IPVERITY_FFRAUD_API_KEY")
