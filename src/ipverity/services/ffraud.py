@@ -20,6 +20,36 @@ class FFraudError(RuntimeError):
     """Raised for invalid input or an unusable FFraud response."""
 
 
+_FIELD_ALIASES = {
+    "is_proxy": ("is_proxy", "proxy"),
+    "is_vpn": ("is_vpn", "vpn"),
+    "is_tor": ("is_tor", "tor"),
+    "is_relay": ("is_relay", "relay"),
+    "is_hosting": ("is_hosting", "hosting"),
+    "is_residential_proxy": ("is_residential_proxy", "residential_proxy"),
+    "is_abuser": ("is_abuser", "abuser"),
+    "latitude": ("latitude", "lat"),
+    "longitude": ("longitude", "lon", "lng"),
+    "organization": ("organization", "org"),
+}
+
+
+def _normalize_ip_payload(payload: dict[str, Any], ip: str) -> dict[str, Any]:
+    """Expose documented short provider fields under IPVerity's canonical names."""
+    result = dict(payload)
+    for canonical, aliases in _FIELD_ALIASES.items():
+        if canonical not in result:
+            for alias in aliases:
+                if alias in payload:
+                    result[canonical] = payload[alias]
+                    break
+    result["ip"] = ip
+    result["provider"] = "FFraud"
+    result["status"] = "available"
+    result["source_url"] = IP_DOCS
+    return result
+
+
 def _request(method: str, path: str, *, api_key: str | None = None,
              json: dict[str, Any] | None = None, timeout: float = 8.0) -> dict[str, Any]:
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
@@ -76,11 +106,7 @@ def lookup_ip(value: str, *, api_key: str | None = None, timeout: float = 8.0) -
     if score is not None and (isinstance(score, bool) or not isinstance(score, (int, float))
                               or not math.isfinite(score) or not 0 <= score <= 100):
         raise FFraudError("FFraud returned an invalid fraud score.")
-    payload["ip"] = ip
-    payload["provider"] = "FFraud"
-    payload["status"] = "available"
-    payload["source_url"] = IP_DOCS
-    return payload
+    return _normalize_ip_payload(payload, ip)
 
 
 def lookup_ip_batch(values: list[str], *, api_key: str, timeout: float = 12.0) -> list[dict[str, Any]]:
@@ -108,12 +134,7 @@ def lookup_ip_batch(values: list[str], *, api_key: str, timeout: float = 12.0) -
     for ip, row in zip(normalized, rows):
         if not isinstance(row, dict):
             raise FFraudError("FFraud returned a malformed batch result.")
-        result = dict(row)
-        result["ip"] = ip
-        result["provider"] = "FFraud"
-        result["status"] = "available"
-        result["source_url"] = IP_DOCS
-        output.append(result)
+        output.append(_normalize_ip_payload(row, ip))
     return output
 
 
