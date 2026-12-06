@@ -49,7 +49,10 @@ from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_k
 from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import recent_support_messages, save_support_message
-from ipverity.services.private_service import enroll_device as enroll_private_device, send_support_email as deliver_support_email
+from ipverity.services.private_service import (
+    enroll_device as enroll_private_device, send_support_email as deliver_support_email,
+    lookup_central_ffraud,
+)
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
@@ -603,6 +606,9 @@ class LookupWorker(QObject):
         self.ipqs_api_key = ipqs_api_key
         self.ffraud_api_key = ffraud_api_key
         self.proxycheck_api_key = proxycheck_api_key
+        service_url = str(load_preferences().get("private_service_url", "")).strip()
+        if service_url:
+            os.environ["IPVERITY_SERVICE_URL"] = service_url
 
     def run(self) -> None:
         try:
@@ -621,9 +627,20 @@ class LookupWorker(QObject):
                 abuse_future = pool.submit(
                     lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
                 )
-                ffraud_future = pool.submit(
-                    lookup_ffraud_ip, self.address, api_key=self.ffraud_api_key, timeout=min(self.timeout, 8),
-                )
+                def fetch_ffraud():
+                    try:
+                        device_token = get_private_device_token()
+                        if device_token:
+                            return lookup_central_ffraud(self.address, device_token=device_token)
+                    except Exception:
+                        # If the private service is not enrolled/available, retain
+                        # the existing public or locally configured FFraud path.
+                        pass
+                    return lookup_ffraud_ip(
+                        self.address, api_key=self.ffraud_api_key, timeout=min(self.timeout, 8),
+                    )
+
+                ffraud_future = pool.submit(fetch_ffraud)
                 proxycheck_future = pool.submit(
                     lookup_proxycheck_ip, self.address, api_key=self.proxycheck_api_key, timeout=min(self.timeout, 8),
                 )
