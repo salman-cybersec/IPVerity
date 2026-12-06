@@ -4491,6 +4491,19 @@ class MainWindow(QMainWindow):
                 "VPN provider": ffraud.get("vpn_provider"),
                 "Threat tags": ", ".join(ffraud.get("threat_tags", [])) if isinstance(ffraud.get("threat_tags"), list) else None,
             })
+        proxycheck = result.get("proxycheck") if isinstance(result.get("proxycheck"), dict) else {}
+        if proxycheck.get("status") == "available":
+            operator = proxycheck.get("operator") if isinstance(proxycheck.get("operator"), dict) else {}
+            self._add_result_section("ADDITIONAL NETWORK INTELLIGENCE", {
+                "Independent network-risk score (0–100)": proxycheck.get("risk_score"),
+                "Detection confidence": proxycheck.get("confidence"),
+                "Network allocation": proxycheck.get("network_type"),
+                "Network operator": operator.get("name"),
+                "Anonymous infrastructure": proxycheck.get("is_anonymous"),
+                "Scraper indicator": proxycheck.get("is_scraper"),
+                "Compromised infrastructure indicator": proxycheck.get("is_compromised"),
+                "Provider warning": proxycheck.get("warning"),
+            })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
