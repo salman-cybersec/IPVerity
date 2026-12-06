@@ -4,27 +4,27 @@ import pytest
 
 from backend.support_sessions import (
     append_ticket_message, close_ticket, create_ticket, initialize_support_schema,
-    mark_ticket_email_sent, save_verified_customer,
+    mark_ticket_email_sent, save_support_customer,
 )
 
 
 def _customer(tmp_path):
     db = tmp_path / "support.sqlite3"
     initialize_support_schema(db)
-    customer = save_verified_customer(
+    customer = save_support_customer(
         db, installation_id="install-" + "x" * 40,
         full_name="Test Customer", email="customer@gmail.com",
-        phone="+923001234567", verified_at=1_800_000_000,
+        phone="+923001234567", validated_at=1_800_000_000,
     )
     return db, customer
 
 
-def test_verified_profile_is_reused_for_same_installation(tmp_path):
+def test_saved_profile_is_reused_for_same_installation(tmp_path):
     db, first = _customer(tmp_path)
-    second = save_verified_customer(
+    second = save_support_customer(
         db, installation_id="install-" + "x" * 40,
         full_name="Updated Name", email="customer@gmail.com",
-        phone="+923001234567", verified_at=1_800_000_001,
+        phone="+923001234567", validated_at=1_800_000_001,
     )
     assert first["customer_id"] == second["customer_id"]
     assert second["full_name"] == "Updated Name"
