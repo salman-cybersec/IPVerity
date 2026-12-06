@@ -51,7 +51,7 @@ from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
-    create_local_support_ticket,
+    create_local_support_ticket, close_local_support_ticket,
 )
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
@@ -1391,6 +1391,11 @@ class MainWindow(QMainWindow):
         self.support_ticket_label = QLabel("Ticket: will be created after support setup")
         self.support_ticket_label.setObjectName("muted")
         layout.addWidget(self.support_ticket_label)
+        self.support_idle_notice = QLabel("")
+        self.support_idle_notice.setObjectName("muted")
+        self.support_idle_notice.setWordWrap(True)
+        self.support_idle_notice.hide()
+        layout.addWidget(self.support_idle_notice)
         description = QLabel("Ask about IPVerity scans, IP intelligence, reports, settings, installation, and troubleshooting. This built-in assistant does not use a paid AI service.")
         description.setWordWrap(True)
         description.setObjectName("muted")
@@ -1455,6 +1460,13 @@ class MainWindow(QMainWindow):
         self.support_input.setPlaceholderText("Ask an IPVerity support question…")
         self.support_input.setMaxLength(2000)
         self.support_input.returnPressed.connect(self.send_support_message)
+        self.support_input.textEdited.connect(self._reset_support_idle_timers)
+        self.support_idle_prompt_timer = QTimer(self)
+        self.support_idle_prompt_timer.setSingleShot(True)
+        self.support_idle_prompt_timer.timeout.connect(self._prompt_support_idle_close)
+        self.support_auto_close_timer = QTimer(self)
+        self.support_auto_close_timer.setSingleShot(True)
+        self.support_auto_close_timer.timeout.connect(self._auto_close_inactive_support_ticket)
         composer.addWidget(self.support_input, 1)
         send_button = QPushButton("Send")
         send_button.clicked.connect(self.send_support_message)
@@ -1474,8 +1486,54 @@ class MainWindow(QMainWindow):
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
             self.support_phone_input.setText(profile["phone"])
+            self._reset_support_idle_timers()
         self._load_support_history()
         return page
+
+    def _reset_support_idle_timers(self, *_args) -> None:
+        """Restart the 10-minute inactivity window while this ticket is active."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        self.support_auto_close_timer.stop()
+        self.support_idle_notice.hide()
+        self.support_idle_prompt_timer.start(10 * 60 * 1000)
+
+    def _prompt_support_idle_close(self) -> None:
+        """Warn after ten idle minutes and begin the five-minute close grace period."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        self.support_idle_notice.setText(
+            "Are you still there? Send a reply within 5 minutes to keep this support ticket open. "
+            "Otherwise it will close automatically as inactive."
+        )
+        self.support_idle_notice.show()
+        self.support_auto_close_timer.start(5 * 60 * 1000)
+
+    def _auto_close_inactive_support_ticket(self) -> None:
+        """Close an inactive local ticket once; transcript email is not yet wired."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            closed = close_local_support_ticket(ticket_id, "customer_inactive")
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not close inactive support ticket: {exc}", 8000)
+            return
+        if closed:
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_idle_notice.setText(
+                f"Ticket {ticket_id} was closed after inactivity. Start a new support session to continue."
+            )
+            self.support_idle_notice.show()
+            self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
+            self.statusBar().showMessage(
+                "Support ticket closed locally. Transcript email delivery is not yet connected.",
+                9000,
+            )
 
     def save_support_email_consent(self, checked: bool) -> None:
         """Persist the user's explicit preference for a single email on ticket close."""
@@ -1499,6 +1557,7 @@ class MainWindow(QMainWindow):
             )
             self.support_profile_group.setVisible(False)
             self.current_support_ticket_id = create_local_support_ticket()
+            self._support_ticket_closed = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self.support_chat_view.setVisible(True)
             self.support_email_consent.setVisible(True)
@@ -1578,6 +1637,10 @@ class MainWindow(QMainWindow):
         # Messages remain local until a complete ticket is explicitly closed.
         # Never send one email per message.
         try:
+            if getattr(self, "_support_ticket_closed", False):
+                self.statusBar().showMessage("This support ticket is closed. Reopen Support to start a new session.", 7000)
+                return
+            self._reset_support_idle_timers()
             save_support_message("user", question, ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("user", question)
             result = answer_support_question(question)
