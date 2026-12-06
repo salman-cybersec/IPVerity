@@ -5,7 +5,7 @@ the desktop build and contains no production credentials.
 
 ## What it provides
 
-- Temporary device enrollment using `IPVERITY_ENROLLMENT_CODE`; each installation
+- Temporary device enrollment using `IPVERITY_ENROLLMENT_CODE`, limited to five attempts per source IP per minute; each installation
   receives a unique random bearer token. Keep the code private and rotate it after
   enrolling the approved PCs. Only a SHA-256 token hash is stored.
 - Authenticated support email delivery to the configured support recipient. The
@@ -53,7 +53,7 @@ shared rate-limit store before horizontal scaling.
 - `POST /v1/devices/enroll` with `{"enrollment_code":"...","device_label":"PC 1"}`
 - `POST /v1/support/messages` with bearer device token and
   `{"subject":"Support","message":"...","consent_to_email":true}`
-- `POST /v1/ffraud/ip` with bearer device token and `{"ip":"8.8.8.8"}`
+- `POST /v1/ffraud/ip` with bearer device token and `{"ip":"8.8.8.8"}`\n- `POST /v1/ffraud/batch` with bearer device token and `{"ips":["8.8.8.8","1.1.1.1"]}` (maximum 100 public IPs per request).
 
 Enrollment returns a device token once. The desktop client must store it in the
 operating-system credential manager. Revoke a device by setting its `revoked`
