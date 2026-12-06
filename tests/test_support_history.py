@@ -236,3 +236,36 @@ def test_every_ticket_close_reason_is_recorded_once(tmp_path: Path, close_reason
     assert ticket is not None
     assert ticket["closed_at"]
     assert ticket["close_reason"] == close_reason
+
+def test_local_support_ticket_history_lists_open_and_closed_newest_first(tmp_path: Path):
+    from ipverity.services.support_history import (
+        close_local_support_ticket, create_local_support_ticket, list_local_support_tickets,
+        save_support_message, recent_support_messages,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    older = create_local_support_ticket(path=database)
+    save_support_message("user", "Older ticket transcript", ticket_id=older, path=database)
+    assert close_local_support_ticket(older, "ai_resolved", path=database)
+    newer = create_local_support_ticket(path=database)
+    save_support_message("assistant", "New active conversation", ticket_id=newer, path=database)
+
+    tickets = list_local_support_tickets(path=database)
+    assert [item["ticket_id"] for item in tickets] == [newer, older]
+    assert tickets[0]["closed_at"] is None
+    assert tickets[1]["close_reason"] == "ai_resolved"
+    assert [row["content"] for row in recent_support_messages(ticket_id=older, path=database)] == [
+        "Older ticket transcript"
+    ]
+    assert [row["content"] for row in recent_support_messages(ticket_id=newer, path=database)] == [
+        "New active conversation"
+    ]
+
+
+def test_local_support_ticket_history_is_bounded(tmp_path: Path):
+    from ipverity.services.support_history import create_local_support_ticket, list_local_support_tickets
+
+    database = tmp_path / "ipverity.sqlite3"
+    tickets = [create_local_support_ticket(path=database) for _ in range(4)]
+    assert len(list_local_support_tickets(limit=2, path=database)) == 2
+
