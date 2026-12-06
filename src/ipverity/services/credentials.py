@@ -161,3 +161,38 @@ def delete_proxycheck_key() -> None:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The ProxyCheck API key could not be removed from the OS credential store.") from exc
+
+
+PRIVATE_DEVICE_TOKEN_ACCOUNT = "private-service-device-token"
+
+
+def save_private_device_token(value: str) -> None:
+    """Save this installation's private-service token in the OS credential manager."""
+    secret = value.strip()
+    if len(secret) < 40:
+        raise ValueError("The private service returned an invalid device token.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, PRIVATE_DEVICE_TOKEN_ACCOUNT, secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The device token could not be saved to the OS credential store.") from exc
+
+
+def get_private_device_token() -> str | None:
+    """Return this installation's private-service token, if enrolled."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, PRIVATE_DEVICE_TOKEN_ACCOUNT)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The device token could not be read from the OS credential store.") from exc
+
+
+def delete_private_device_token() -> None:
+    """Remove this installation's private-service token from the OS credential manager."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, PRIVATE_DEVICE_TOKEN_ACCOUNT)
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The device token could not be removed from the OS credential store.") from exc
