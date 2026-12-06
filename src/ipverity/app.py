@@ -3017,7 +3017,7 @@ class MainWindow(QMainWindow):
         self.optional_provider_status = {}
         self.optional_provider_test_buttons = {}
         self.optional_provider_active_id = None
-        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb"):
+        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack"):
             provider = OPTIONAL_PROVIDER_CATALOG[provider_id]
             provider_row = QHBoxLayout()
             provider_name = QLabel(provider["name"])
