@@ -48,7 +48,7 @@ from ipverity.services.credentials import (
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
-from ipverity.services.support_assistant import answer_support_question, requires_human_support
+from ipverity.services.support_assistant import (\n    answer_support_question, requires_human_support, detect_support_language,\n    is_technical_problem_report, customer_says_issue_resolved,\n    technical_diagnostic_prompt, technical_escalation_message,\n)
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
     create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
@@ -1758,14 +1758,37 @@ class MainWindow(QMainWindow):
             save_support_message("user", question, ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("user", question)
             result = answer_support_question(question)
+            language = str(result.get("language") or detect_support_language(question))
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
-            escalation_required = requires_human_support(question, result)
-            if escalation_required:
-                answer += (
-                    "\\n\\nHuman support escalation: this issue needs a support specialist. "
-                    "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com."
-                )
-            save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"), ticket_id=getattr(self, "current_support_ticket_id", None))
+            explicit_human_request = requires_human_support(question, result)
+            diagnostic_pending = bool(getattr(self, "_support_diagnostic_pending", False))
+            if customer_says_issue_resolved(question):
+                self._support_diagnostic_pending = False
+                answer = {
+                    "roman_urdu": "Shukriya. Achha hai ke issue solve ho gaya. Agar dobara masla aaye to exact error ke sath message karein.",
+                    "urdu": "شکریہ۔ اچھا ہے کہ مسئلہ حل ہو گیا۔ دوبارہ مسئلہ آئے تو exact error کے ساتھ پیغام بھیجیں۔",
+                    "english": "Thanks for confirming. I'm glad the issue is resolved. If it happens again, send the exact error message.",
+                }.get(language, "Thanks for confirming. I'm glad the issue is resolved.")
+            elif explicit_human_request:
+                self._support_diagnostic_pending = False
+                answer = {
+                    "roman_urdu": "Aapki request par ticket human support ko bheja ja raha hai. ",
+                    "urdu": "آپ کی درخواست پر ticket human support کو بھیجا جا رہا ہے۔ ",
+                    "english": "As requested, this ticket is being sent to human support. ",
+                }.get(language, "As requested, this ticket is being sent to human support. ")
+                answer += {
+                    "roman_urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
+                    "urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com۔",
+                    "english": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
+                }.get(language, "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.")
+            elif diagnostic_pending:
+                self._support_diagnostic_pending = False
+                answer = technical_escalation_message(language)
+            elif is_technical_problem_report(question):
+                self._support_diagnostic_pending = True
+                answer = technical_diagnostic_prompt(language)
+            escalation_required = explicit_human_request or diagnostic_pending
+            save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("assistant", answer)
             if escalation_required:
                 self._escalate_support_ticket_to_human(self.current_support_ticket_id)
