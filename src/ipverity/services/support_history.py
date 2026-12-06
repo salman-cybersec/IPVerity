@@ -119,7 +119,10 @@ def save_support_customer(full_name: str, email: str, phone: str, *, path=None) 
     if not 2 <= len(name) <= 100 or any(ord(ch) < 32 for ch in name):
         raise ValueError("Enter your full name (2–100 characters).")
     pattern = r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+"
-    local_part = address.partition("@")[0].casefold()
+    local_part, separator, domain = address.rpartition("@")
+    local_part = local_part.casefold()
+    if not separator or domain.casefold() != "gmail.com":
+        raise ValueError("Enter a valid Gmail address ending in @gmail.com.")
     placeholder_names = {"test", "demo", "example", "sample", "user", "yourname", "name", "email"}
     if local_part in placeholder_names or local_part.startswith(("test.", "demo.", "sample.", "example.")):
         raise ValueError("Enter your real Gmail address, not a demo or sample address.")
