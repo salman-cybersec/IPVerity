@@ -89,45 +89,66 @@ def recent_support_messages(*, limit: int = 100, ticket_id: str | None = None, p
     ]
 
 
-def create_local_support_ticket(*, path=None) -> str:
-    """Create a unique local support session ticket for this app session."""
+def _ensure_ticket_table(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS local_support_tickets (
+            ticket_id TEXT PRIMARY KEY,
+            opened_at TEXT NOT NULL,
+            closed_at TEXT,
+            close_reason TEXT,
+            installation_id TEXT
+        )"""
+    )
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(local_support_tickets)")}
+    if "installation_id" not in columns:
+        connection.execute("ALTER TABLE local_support_tickets ADD COLUMN installation_id TEXT")
+
+
+def _saved_installation_id(connection: sqlite3.Connection) -> str | None:
+    exists = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='support_customer'"
+    ).fetchone()
+    if not exists:
+        return None
+    row = connection.execute("SELECT installation_id FROM support_customer WHERE id=1").fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
+def create_local_support_ticket(*, installation_id: str | None = None, path=None) -> str:
+    """Create a unique ticket linked to the saved local customer installation."""
     target = path or database_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
     ticket_id = f"IPV-SUP-{now:%Y%m%d}-{secrets.token_hex(4).upper()}"
     with sqlite3.connect(target) as connection:
+        _ensure_ticket_table(connection)
+        stable_id = installation_id or _saved_installation_id(connection)
         connection.execute(
-            """CREATE TABLE IF NOT EXISTS local_support_tickets (
-                ticket_id TEXT PRIMARY KEY,
-                opened_at TEXT NOT NULL,
-                closed_at TEXT,
-                close_reason TEXT
-            )"""
-        )
-        connection.execute(
-            "INSERT INTO local_support_tickets(ticket_id, opened_at) VALUES (?, ?)",
-            (ticket_id, now.isoformat()),
+            "INSERT INTO local_support_tickets(ticket_id, opened_at, installation_id) VALUES (?, ?, ?)",
+            (ticket_id, now.isoformat(), stable_id),
         )
     return ticket_id
 
 
 def get_or_create_local_support_ticket(*, path=None) -> str:
-    """Reuse the current open support ticket across app restarts."""
+    """Reuse the current open ticket for this saved customer installation."""
     target = path or database_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(target) as connection:
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS local_support_tickets (
-                ticket_id TEXT PRIMARY KEY,
-                opened_at TEXT NOT NULL,
-                closed_at TEXT,
-                close_reason TEXT
-            )"""
-        )
-        row = connection.execute(
-            "SELECT ticket_id FROM local_support_tickets WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1"
-        ).fetchone()
-    return str(row[0]) if row else create_local_support_ticket(path=target)
+        _ensure_ticket_table(connection)
+        installation_id = _saved_installation_id(connection)
+        if installation_id:
+            row = connection.execute(
+                "SELECT ticket_id FROM local_support_tickets "
+                "WHERE closed_at IS NULL AND installation_id = ? ORDER BY opened_at DESC LIMIT 1",
+                (installation_id,),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                "SELECT ticket_id FROM local_support_tickets "
+                "WHERE closed_at IS NULL AND installation_id IS NULL ORDER BY opened_at DESC LIMIT 1"
+            ).fetchone()
+    return str(row[0]) if row else create_local_support_ticket(installation_id=installation_id, path=target)
 
 
 
@@ -138,16 +159,9 @@ def list_local_support_tickets(*, limit: int = 50, path=None) -> list[dict[str, 
     target.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(target) as connection:
         connection.row_factory = sqlite3.Row
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS local_support_tickets (
-                ticket_id TEXT PRIMARY KEY,
-                opened_at TEXT NOT NULL,
-                closed_at TEXT,
-                close_reason TEXT
-            )"""
-        )
+        _ensure_ticket_table(connection)
         rows = connection.execute(
-            "SELECT ticket_id, opened_at, closed_at, close_reason "
+            "SELECT ticket_id, opened_at, closed_at, close_reason, installation_id "
             "FROM local_support_tickets ORDER BY opened_at DESC LIMIT ?",
             (bounded_limit,),
         ).fetchall()
@@ -163,14 +177,7 @@ def close_local_support_ticket(ticket_id: str, reason: str, *, path=None) -> boo
     target.parent.mkdir(parents=True, exist_ok=True)
     closed_at = datetime.now(timezone.utc).isoformat()
     with sqlite3.connect(target) as connection:
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS local_support_tickets (
-                ticket_id TEXT PRIMARY KEY,
-                opened_at TEXT NOT NULL,
-                closed_at TEXT,
-                close_reason TEXT
-            )"""
-        )
+        _ensure_ticket_table(connection)
         cursor = connection.execute(
             """UPDATE local_support_tickets
                SET closed_at = ?, close_reason = ?
@@ -184,8 +191,10 @@ def get_local_support_ticket(ticket_id: str, *, path=None) -> dict[str, str] | N
     target = path or database_path()
     with sqlite3.connect(target) as connection:
         connection.row_factory = sqlite3.Row
+        _ensure_ticket_table(connection)
         row = connection.execute(
-            "SELECT ticket_id, opened_at, closed_at, close_reason FROM local_support_tickets WHERE ticket_id=?",
+            "SELECT ticket_id, opened_at, closed_at, close_reason, installation_id "
+            "FROM local_support_tickets WHERE ticket_id=?",
             (ticket_id,),
         ).fetchone()
     return dict(row) if row else None
