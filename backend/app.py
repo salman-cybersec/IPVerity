@@ -270,22 +270,22 @@ def close_support_ticket(payload: SupportTicketClose, device_hash: str = Depends
         message["From"] = sender
         message["To"] = recipient
         message["Reply-To"] = payload.email
-        transcript = "\\n\\n".join(
-            f"[{item.created_at or 'time unavailable'}] {item.role.upper()}:\\n{item.content}"
+        transcript = "\n\n".join(
+            f"[{item.created_at or 'time unavailable'}] {item.role.upper()}:\n{item.content}"
             for item in payload.messages
         ) or "(No chat messages were recorded.)"
         message.set_content(
-            "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\\n\\n"
-            f"Ticket ID: {payload.ticket_id}\\n"
-            f"Name: {payload.full_name}\\n"
-            f"Customer Gmail: {payload.email} (syntax checked; ownership not verified)\\n"
-            f"Phone / WhatsApp: {payload.phone}\\n"
-            f"Device reference: {device_hash[:16]}\\n"
-            f"Opened: {payload.opened_at}\\n"
-            f"Closed: {payload.closed_at}\\n"
-            f"Close reason: {payload.close_reason}\\n\\n"
-            "COMPLETE SUPPORT TRANSCRIPT\\n"
-            "==========================\\n"
+            "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\n\n"
+            f"Ticket ID: {payload.ticket_id}\n"
+            f"Name: {payload.full_name}\n"
+            f"Customer Gmail: {payload.email} (syntax checked; ownership not verified)\n"
+            f"Phone / WhatsApp: {payload.phone}\n"
+            f"Device reference: {device_hash[:16]}\n"
+            f"Opened: {payload.opened_at}\n"
+            f"Closed: {payload.closed_at}\n"
+            f"Close reason: {payload.close_reason}\n\n"
+            "COMPLETE SUPPORT TRANSCRIPT\n"
+            "==========================\n"
             + transcript
         )
         with smtplib.SMTP(os.getenv("IPVERITY_SMTP_HOST", "smtp.gmail.com"), 587, timeout=15) as smtp:
@@ -294,7 +294,11 @@ def close_support_ticket(payload: SupportTicketClose, device_hash: str = Depends
             smtp.ehlo()
             smtp.login(sender, app_password)
             smtp.send_message(message)
-    except (OSError, smtplib.SMTPException, HTTPException):
+    except HTTPException:
+        with _db() as connection:
+            connection.execute("DELETE FROM support_email_deliveries WHERE ticket_id=? AND status='sending'", (payload.ticket_id,))
+        raise
+    except (OSError, smtplib.SMTPException):
         with _db() as connection:
             connection.execute("DELETE FROM support_email_deliveries WHERE ticket_id=? AND status='sending'", (payload.ticket_id,))
         raise HTTPException(status_code=502, detail="Support transcript delivery failed. It can be retried.")
