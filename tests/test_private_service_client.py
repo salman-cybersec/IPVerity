@@ -56,3 +56,32 @@ def test_central_ffraud_batch_validates_matching_response(monkeypatch):
         ["8.8.8.8", "1.1.1.1"], device_token="device-token"
     )
     assert [row["ip"] for row in rows] == ["8.8.8.8", "1.1.1.1"]
+
+
+
+def test_central_news_filters_unsafe_article_links(monkeypatch):
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        assert method == "GET"
+        assert path == "/v1/news"
+        assert token == "device-token"
+        return {
+            "items": [
+                {"title": "Safe", "url": "https://example.com/safe", "summary": "Summary", "source": "CISA"},
+                {"title": "Unsafe", "url": "http://example.com/unsafe"},
+                "not-a-row",
+            ],
+            "sources": [{"name": "CISA", "status": "available"}],
+            "checked_at": "2026-12-06T00:00:00+00:00",
+            "notice": "Informational only",
+        }
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    payload = private_service.fetch_central_security_news(device_token="device-token")
+    assert [row["title"] for row in payload["items"]] == ["Safe"]
+    assert payload["sources"][0]["name"] == "CISA"
+    assert payload["notice"] == "Informational only"
+
+
+def test_central_news_requires_device_token():
+    with pytest.raises(private_service.PrivateServiceError):
+        private_service.fetch_central_security_news(device_token="")
