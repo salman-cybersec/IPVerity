@@ -63,7 +63,7 @@ def _secret(name: str) -> str:
     return value
 
 
-def _rate_limit(identity: str) -> None:
+def _rate_limit(identity: str, maximum: int = RATE_MAX_REQUESTS) -> None:
     now = time.monotonic()
     events = _rate_events[identity]
     while events and now - events[0] > RATE_WINDOW_SECONDS:
