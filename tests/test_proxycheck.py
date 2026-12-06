@@ -130,3 +130,47 @@ def test_proxycheck_api_key_verification_uses_a_real_authenticated_request(monke
     result = proxycheck.verify_api_key("private-test-key")
     assert result["status"] == "available"
     assert calls[0][1]["params"]["key"] == "private-test-key"
+
+
+
+def test_proxycheck_batch_uses_authenticated_post_and_normalizes_rows(monkeypatch):
+    captured = {}
+    payload = sample_payload()
+    payload["1.1.1.1"] = sample_payload("1.1.1.1")["1.1.1.1"]
+
+    def fake_post(url, **kwargs):
+        captured.update({"url": url, **kwargs})
+        return FakeResponse(payload)
+
+    monkeypatch.setattr(proxycheck.httpx, "post", fake_post)
+    results = proxycheck.lookup_ip_batch(
+        ["8.8.8.8", "1.1.1.1", "8.8.8.8"], api_key="batch-key"
+    )
+
+    assert [row["ip"] for row in results] == ["8.8.8.8", "1.1.1.1"]
+    assert all(row["status"] == "available" for row in results)
+    assert results[0]["risk_score"] == 33
+    assert captured["url"] == "https://proxycheck.io/v3/"
+    assert captured["params"]["key"] == "batch-key"
+    assert captured["data"]["ips"] == "8.8.8.8,1.1.1.1"
+
+
+def test_proxycheck_batch_requires_key_and_limits_to_1000():
+    with pytest.raises(ValueError, match="API key"):
+        proxycheck.lookup_ip_batch(["8.8.8.8"], api_key="")
+    with pytest.raises(ValueError, match="1,000"):
+        proxycheck.lookup_ip_batch(
+            [f"8.8.{i // 256}.{i % 256}" for i in range(1001)],
+            api_key="batch-key",
+        )
+
+
+def test_proxycheck_batch_keeps_per_ip_missing_result_isolated(monkeypatch):
+    payload = sample_payload()
+    monkeypatch.setattr(proxycheck.httpx, "post", lambda *a, **k: FakeResponse(payload))
+    results = proxycheck.lookup_ip_batch(
+        ["8.8.8.8", "1.1.1.1"], api_key="batch-key"
+    )
+    assert results[0]["status"] == "available"
+    assert results[1]["status"] == "error"
+    assert results[1]["error_code"] == "missing_or_mismatched_ip"
