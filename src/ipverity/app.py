@@ -51,7 +51,7 @@ from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
-    create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
+    create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
     queue_support_email_delivery, pending_support_email_deliveries, mark_support_email_delivery,
 )
 from ipverity.services.private_service import (
@@ -1486,7 +1486,8 @@ class MainWindow(QMainWindow):
         self.support_input.setVisible(profile is not None)
         self.support_send_button.setVisible(profile is not None)
         if profile:
-            self.current_support_ticket_id = create_local_support_ticket()
+            self.current_support_ticket_id = get_or_create_local_support_ticket()
+            self._support_ticket_closed = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
