@@ -44,6 +44,7 @@ from ipverity.services.credentials import (
     delete_ffraud_key, get_ffraud_key, save_ffraud_key,
     delete_proxycheck_key, get_proxycheck_key, save_proxycheck_key,
     save_private_device_token, get_private_device_token, delete_private_device_token,
+    save_provider_key, get_provider_key, delete_provider_key,
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
