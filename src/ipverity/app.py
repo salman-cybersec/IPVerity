@@ -3017,7 +3017,7 @@ class MainWindow(QMainWindow):
         self.optional_provider_status = {}
         self.optional_provider_test_buttons = {}
         self.optional_provider_active_id = None
-        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack"):
+        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack", "scamalytics"):
             provider = OPTIONAL_PROVIDER_CATALOG[provider_id]
             provider_row = QHBoxLayout()
             provider_name = QLabel(provider["name"])
@@ -3025,7 +3025,7 @@ class MainWindow(QMainWindow):
             provider_row.addWidget(provider_name)
             provider_input = QLineEdit()
             provider_input.setEchoMode(QLineEdit.EchoMode.Password)
-            provider_input.setPlaceholderText("Paste API key — stored on this PC only")
+            provider_input.setPlaceholderText("username|API-key" if provider_id == "scamalytics" else "Paste API key — stored on this PC only")
             provider_row.addWidget(provider_input, 1)
             save_button = QPushButton("Save")
             save_button.clicked.connect(lambda checked=False, pid=provider_id: self.save_optional_provider_key(pid))
