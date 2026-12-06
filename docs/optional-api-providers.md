@@ -45,3 +45,22 @@ The existing AbuseIPDB, IPQualityScore, and ProxyCheck.io controls remain availa
 ## Providers not represented as connected
 
 IPVoid, WHOX, and Maskbreak are not marked as API-connected in this build because a verified, documented public API authentication endpoint has not been established for each one. A website lookup page is not treated as an API integration. No fake Connected state is shown for them.
+
+
+## Scan enrichment status
+
+The following optional credentials now have best-effort scan adapters for globally
+routable proxy exit IPs: GreyNoise, VirusTotal, LevelBlue OTX, IP2Proxy, and
+Scamalytics. Their returned evidence is retained with provider attribution in
+the consolidated proxy result. IP2Proxy positive proxy classification can
+contribute a proxy signal; other provider-specific counters and scores are
+exposed as evidence and are not converted into an invented universal score.
+
+The remaining newly listed providers currently support local credential
+Save/Test/Remove only. Authentication success does not mean their data is used
+in scans. Optional-provider outages, invalid responses, and quota errors do
+not change proxy connectivity status. Private, loopback, and non-global IP
+addresses are not sent to these optional scan adapters.
+
+VirusTotal lookups send the queried public IP to VirusTotal under its API
+terms; do not configure this provider if that disclosure is not acceptable.
