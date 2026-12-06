@@ -101,3 +101,44 @@ def test_support_customer_requires_gmail_address(tmp_path: Path, email):
 
     with pytest.raises(ValueError, match="Gmail"):
         save_support_customer("Test Customer", email, "+923001234567", path=tmp_path / "ipverity.sqlite3")
+
+
+
+def test_support_messages_are_scoped_to_ticket_and_legacy_rows_migrate(tmp_path: Path):
+    import sqlite3
+    from ipverity.services.support_history import create_local_support_ticket
+
+    database = tmp_path / "ipverity.sqlite3"
+    # Simulate an older installation created before ticket_id existed.
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """CREATE TABLE support_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+                topic TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            "INSERT INTO support_messages(created_at, role, topic, content) VALUES (?, ?, ?, ?)",
+            ("2026-01-01T00:00:00+00:00", "user", "", "Old legacy message"),
+        )
+
+    first_ticket = create_local_support_ticket(path=database)
+    second_ticket = create_local_support_ticket(path=database)
+    save_support_message("user", "First ticket question", ticket_id=first_ticket, path=database)
+    save_support_message("assistant", "First ticket answer", ticket_id=first_ticket, path=database)
+    save_support_message("user", "Second ticket question", ticket_id=second_ticket, path=database)
+
+    first_rows = recent_support_messages(ticket_id=first_ticket, path=database)
+    second_rows = recent_support_messages(ticket_id=second_ticket, path=database)
+
+    assert [row["content"] for row in first_rows] == [
+        "First ticket question", "First ticket answer"
+    ]
+    assert [row["content"] for row in second_rows] == ["Second ticket question"]
+    assert all(row["ticket_id"] == first_ticket for row in first_rows)
+    with sqlite3.connect(database) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(support_messages)")}
+    assert "ticket_id" in columns
