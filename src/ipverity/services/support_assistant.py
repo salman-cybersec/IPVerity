@@ -120,9 +120,67 @@ _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
 _FALLBACK = (
     "I can only help with documented IPVerity features, settings, scans, reports, "
     "installation and troubleshooting. I don't have a verified answer for that question. "
-    f"Please contact IPVerity Support on WhatsApp {SUPPORT_WHATSAPP} or email {SUPPORT_EMAIL}; do not include passwords, "
-    "API keys or proxy credentials."
+    "Please rephrase it with the IPVerity feature or error you need help with. "
+    f"If you need a support specialist, contact WhatsApp {SUPPORT_WHATSAPP} or email {SUPPORT_EMAIL}; "
+    "do not include passwords, API keys or proxy credentials."
 )
+
+# Curated offline replies: no external translation service or paid API is used.
+_LANGUAGE_ANSWERS: dict[str, dict[str, str]] = {
+    "proxy_scan": {
+        "roman_urdu": "Bulk Proxy Checker kholen, proxy list paste ya import karein, phir **Any format** select karein. IPVerity supported HTTP, HTTPS, SOCKS4, SOCKS5, username/password, hostname, IPv4 aur bracketed IPv6 formats pehchan sakta hai. Scan start karein aur results panel mein connection status aur available IP intelligence dekhein. Sirf woh proxies test karein jinhein use karne ki aapko ijazat ho.",
+        "urdu": "Bulk Proxy Checker کھولیں، proxy list paste یا import کریں، پھر **Any format** منتخب کریں۔ IPVerity supported HTTP، HTTPS، SOCKS4، SOCKS5، username/password، hostname، IPv4 اور bracketed IPv6 formats پہچان سکتا ہے۔ Scan شروع کریں اور results panel میں connection status اور دستیاب IP intelligence دیکھیں۔ صرف وہ proxies test کریں جنہیں استعمال کرنے کی آپ کو اجازت ہو۔",
+    },
+    "proxy_results": {
+        "roman_urdu": "IPVerity available provider responses aur public reputation evidence ko mila kar explainable estimate deta hai. Agar kisi provider ka response na mile to usay **unavailable** samjha jata hai, zero-risk nahi. Score sirf indicator hai, malicious activity ka proof nahi. Faisla karne se pehle evidence aur source coverage review karein.",
+        "urdu": "IPVerity دستیاب provider responses اور public reputation evidence کو ملا کر ایک قابلِ وضاحت اندازہ دیتا ہے۔ اگر کسی provider کا response نہ ملے تو اسے **unavailable** سمجھا جاتا ہے، zero-risk نہیں۔ Score صرف ایک indicator ہے، malicious activity کا ثبوت نہیں۔ فیصلہ کرنے سے پہلے evidence اور source coverage کا جائزہ لیں۔",
+    },
+    "ip_lookup": {
+        "roman_urdu": "IP Lookup view mein valid public IPv4 ya IPv6 address enter karein. IPVerity available network, ASN, approximate geolocation aur reputation fields collect karta hai. IP ki location andazati hoti hai; isay kisi device ki exact physical location na samjhein.",
+        "urdu": "IP Lookup view میں valid public IPv4 یا IPv6 address درج کریں۔ IPVerity دستیاب network، ASN، approximate geolocation اور reputation fields جمع کرتا ہے۔ IP کی location اندازاً ہوتی ہے؛ اسے کسی device کی exact physical location نہ سمجھیں۔",
+    },
+    "ipqualityscore": {
+        "roman_urdu": "IPQualityScore optional hai. Settings mein apni key add karein aur bulk run ke liye **Use IPQualityScore API** ko khud enable karein. Is se aapke provider account ke credits use ho sakte hain. Key operating system ke credential manager mein store hoti hai aur default tor par enabled nahi hoti.",
+        "urdu": "IPQualityScore اختیاری ہے۔ Settings میں اپنی key شامل کریں اور bulk run کے لیے **Use IPQualityScore API** کو خود enable کریں۔ اس سے آپ کے provider account کے credits استعمال ہو سکتے ہیں۔ Key operating system کے credential manager میں محفوظ ہوتی ہے اور default طور پر enabled نہیں ہوتی۔",
+    },
+    "ffraud": {
+        "roman_urdu": "FFraud public lookups support karta hai; valid key configure karne par mazeed authenticated features mil sakte hain. Desktop build mein provider credentials us PC ke operating-system credential manager mein store hoti hain. Multiple PCs par centralized key delivery ke liye private IPVerity service deploy hona zaroori hai. API keys shared ZIP ya support chat mein na bhejein.",
+        "urdu": "FFraud public lookups کو support کرتا ہے؛ valid key configure کرنے پر مزید authenticated features دستیاب ہو سکتے ہیں۔ Desktop build میں provider credentials اسی PC کے operating-system credential manager میں محفوظ ہوتی ہیں۔ Multiple PCs پر centralized key delivery کے لیے private IPVerity service deploy ہونا ضروری ہے۔ API keys shared ZIP یا support chat میں نہ بھیجیں۔",
+    },
+    "proxycheck": {
+        "roman_urdu": "ProxyCheck.io proxy/VPN/Tor/hosting indicators aur network evidence deta hai. Authenticated bulk enrichment ke liye saved key zaroori hai aur provider ki daily allowance apply hoti hai. Provider timeout ka matlab yeh nahi ke proxy connection fail ho gaya.",
+        "urdu": "ProxyCheck.io proxy/VPN/Tor/hosting indicators اور network evidence فراہم کرتا ہے۔ Authenticated bulk enrichment کے لیے saved key ضروری ہے اور provider کی daily allowance لاگو ہوتی ہے۔ Provider timeout کا مطلب یہ نہیں کہ proxy connection fail ہو گیا۔",
+    },
+    "history": {
+        "roman_urdu": "IP lookup history, proxy scan history, investigation notes aur preferences usi computer par locally save hoti hain jahan IPVerity chal raha ho. Yeh records automatically doosre PCs ke sath sync nahi hote. Computer change karne se pehle local IPVerity data folder ka backup bana lein.",
+        "urdu": "IP lookup history، proxy scan history، investigation notes اور preferences اسی computer پر locally محفوظ ہوتی ہیں جہاں IPVerity چل رہا ہو۔ یہ records خودکار طور پر دوسرے PCs کے ساتھ sync نہیں ہوتے۔ Computer تبدیل کرنے سے پہلے local IPVerity data folder کا backup بنا لیں۔",
+    },
+    "reports": {
+        "roman_urdu": "Relevant history ya investigation screen ke export controls se available PDF ya CSV report banayein. Report mein saved observations hoti hain; export karne se naya live lookup nahi hota. Share karne se pehle selected IP aur date range check kar lein.",
+        "urdu": "متعلقہ history یا investigation screen کے export controls سے دستیاب PDF یا CSV report بنائیں۔ Report میں محفوظ observations ہوتی ہیں؛ export کرنے سے نیا live lookup نہیں ہوتا۔ Share کرنے سے پہلے منتخب IP اور date range چیک کر لیں۔",
+    },
+    "news": {
+        "roman_urdu": "Security News view public RSS/Atom feeds se news leta hai aur internet available hone par waqtan-fawaqtan refresh hota hai. Shared news service deploy hone ke baad news multiple installations par share ho sakti hai; local scan history har PC par alag rehti hai.",
+        "urdu": "Security News view public RSS/Atom feeds سے خبریں لیتا ہے اور internet دستیاب ہونے پر وقتاً فوقتاً refresh ہوتا ہے۔ Shared news service deploy ہونے کے بعد news متعدد installations پر share ہو سکتی ہے؛ local scan history ہر PC پر الگ رہتی ہے۔",
+    },
+    "install": {
+        "roman_urdu": "Windows portable build ke liye poori ZIP ko ek folder mein extract karein aur usi folder se **IPVerity.exe** run karein. **_internal** folder aur baqi packaged files executable ke sath rehni chahiye. EXE ko akela doosri jagah move karke run na karein.",
+        "urdu": "Windows portable build کے لیے پوری ZIP کو ایک folder میں extract کریں اور اسی folder سے **IPVerity.exe** چلائیں۔ **_internal** folder اور باقی packaged files executable کے ساتھ رہنی چاہئیں۔ EXE کو اکیلا دوسری جگہ منتقل کر کے نہ چلائیں۔",
+    },
+    "troubleshooting": {
+        "roman_urdu": "Pehle confirm karein ke extracted application folder ki tamam files mojood hain aur online lookup ke liye internet chal raha hai. Provider timeout ya quota error se enrichment unavailable ho sakti hai, lekin is ka matlab proxy connection fail hona nahi. Agar masla jari rahe to Contact Support mein exact error, IPVerity version aur woh step batayein jahan issue aya. API keys ya proxy passwords share na karein.",
+        "urdu": "پہلے تصدیق کریں کہ extracted application folder کی تمام files موجود ہیں اور online lookup کے لیے internet چل رہا ہے۔ Provider timeout یا quota error سے enrichment unavailable ہو سکتی ہے، لیکن اس کا مطلب proxy connection fail ہونا نہیں۔ مسئلہ برقرار رہے تو Contact Support میں exact error، IPVerity version اور وہ step بتائیں جہاں مسئلہ آیا۔ API keys یا proxy passwords share نہ کریں۔",
+    },
+    "privacy": {
+        "roman_urdu": "IPVerity scan history aur settings ko local PC par rakhne ke liye design kiya gaya hai. Provider keys operating system ke credential manager mein store hoti hain. API keys, Gmail App Passwords, proxy passwords ya private scan data support chat mein share na karein. Central email aur shared services ki credentials private backend par honi chahiye, public desktop ZIP mein nahi.",
+        "urdu": "IPVerity کو scan history اور settings local PC پر رکھنے کے لیے design کیا گیا ہے۔ Provider keys operating system کے credential manager میں محفوظ ہوتی ہیں۔ API keys، Gmail App Passwords، proxy passwords یا private scan data support chat میں share نہ کریں۔ Central email اور shared services کی credentials private backend پر ہونی چاہئیں، public desktop ZIP میں نہیں۔",
+    },
+    "unsupported": {
+        "roman_urdu": "Main sirf IPVerity ke documented features, settings, scans, reports, installation aur troubleshooting mein madad kar sakta hoon. Is sawal ka verified jawab mere paas nahi hai. Meherbani karke IPVerity feature ya error ki tafseel ke sath sawal dobara likhein.",
+        "urdu": "میں صرف IPVerity کے documented features، settings، scans، reports، installation اور troubleshooting میں مدد کر سکتا ہوں۔ اس سوال کا verified جواب میرے پاس موجود نہیں۔ براہِ کرم IPVerity feature یا error کی تفصیل کے ساتھ سوال دوبارہ لکھیں۔",
+    },
+}
+
 
 
 def _normalize(value: Any) -> str:
@@ -132,11 +190,27 @@ def _normalize(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", normalized).strip()
 
 
+def detect_support_language(question: str) -> str:
+    """Detect English, Roman Urdu, or Urdu script without network services."""
+    if any("\\u0600" <= char <= "\\u06ff" for char in question):
+        return "urdu"
+    words = set(_normalize(question).split())
+    roman_urdu = {
+        "mujhe", "mera", "meri", "mere", "hai", "hain", "ka", "ki", "ke",
+        "kya", "kyun", "kaise", "krna", "karna", "karo", "karein", "nahi",
+        "nahin", "batao", "btao", "chahiye", "masla", "maslay", "ho", "raha",
+        "rahi", "sakta", "sakti", "isko", "isko", "apni", "aap", "mein",
+    }
+    return "roman_urdu" if len(words & roman_urdu) >= 1 else "english"
+
+
 def answer_support_question(question: str) -> dict[str, str | bool]:
     """Return a scoped answer with matched topic, or an explicit safe refusal."""
+    language = detect_support_language(question)
     normalized = _normalize(question)
     if not normalized:
-        return {"answered": False, "topic": "unsupported", "answer": _FALLBACK}
+        answer = _LANGUAGE_ANSWERS["unsupported"].get(language, _FALLBACK)
+        return {"answered": False, "topic": "unsupported", "answer": answer, "language": language}
 
     padded = f" {normalized} "
     matches: list[tuple[int, int, str, str]] = []
@@ -150,10 +224,11 @@ def answer_support_question(question: str) -> dict[str, str | bool]:
             matches.append((score, -order, topic, answer))
 
     if not matches:
-        return {"answered": False, "topic": "unsupported", "answer": _FALLBACK}
+        return {"answered": False, "topic": "unsupported", "answer": _LANGUAGE_ANSWERS["unsupported"].get(language, _FALLBACK), "language": language}
 
     _, _, topic, answer = max(matches)
-    return {"answered": True, "topic": topic, "answer": answer}
+    localized = _LANGUAGE_ANSWERS.get(topic, {}).get(language, answer)
+    return {"answered": True, "topic": topic, "answer": localized, "language": language}
 
 
 
@@ -163,12 +238,13 @@ _HUMAN_SUPPORT_PHRASES = (
     "talk to someone", "speak to someone", "contact support team",
     "insan se baat", "kisi insan", "human se baat", "banday se baat",
     "support team se", "mujhe human", "agent se baat", "real banda",
+    "mujhe kisi insan se baat karni hai", "insani agent",
 )
 
 
 def requires_human_support(question: str, result: dict[str, Any] | None = None) -> bool:
-    """Escalate explicit human requests and questions outside the verified help scope."""
+    """Escalate only an explicit request or a separately verified escalation decision."""
     normalized = f" {_normalize(question)} "
     explicit_request = any(f" {_normalize(phrase)} " in normalized for phrase in _HUMAN_SUPPORT_PHRASES)
-    unsupported = isinstance(result, dict) and result.get("answered") is False
-    return explicit_request or unsupported
+    verified_escalation = isinstance(result, dict) and result.get("escalation_required") is True
+    return explicit_request or verified_escalation
