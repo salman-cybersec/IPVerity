@@ -55,7 +55,7 @@ from ipverity.services.support_assistant import (
 )
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
-    create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
+    create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket, list_local_support_tickets,
     queue_support_email_delivery, pending_support_email_deliveries, mark_support_email_delivery,
 )
 from ipverity.services.private_service import (
@@ -1457,6 +1457,13 @@ class MainWindow(QMainWindow):
         self.support_connection_status.setObjectName("muted")
         enrollment_layout.addWidget(self.support_connection_status)
         layout.addWidget(enrollment)
+        history_row = QHBoxLayout()
+        history_row.addWidget(QLabel("Previous support tickets"))
+        self.support_ticket_history = QComboBox()
+        self.support_ticket_history.setMinimumWidth(260)
+        self.support_ticket_history.currentIndexChanged.connect(self._show_selected_support_ticket)
+        history_row.addWidget(self.support_ticket_history, 1)
+        layout.addLayout(history_row)
         self.support_chat_view = QTextEdit()
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
@@ -1496,6 +1503,7 @@ class MainWindow(QMainWindow):
         self.support_send_button.setVisible(profile is not None)
         if profile:
             self.current_support_ticket_id = get_or_create_local_support_ticket()
+            self._refresh_support_ticket_history(self.current_support_ticket_id)
             self._support_ticket_closed = False
             self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
@@ -1531,6 +1539,7 @@ class MainWindow(QMainWindow):
         """Open a fresh ticket without mixing the previous transcript into it."""
         try:
             self.current_support_ticket_id = create_local_support_ticket()
+            self._refresh_support_ticket_history(self.current_support_ticket_id)
             self._support_ticket_closed = False
             self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
@@ -1625,6 +1634,7 @@ class MainWindow(QMainWindow):
             self.support_new_ticket_button.show()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
             self._queue_closed_support_transcript(ticket_id, "customer_inactive")
+            self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Support ticket closed locally. A consented transcript is queued or delivered when the private service is available.",
                 9000,
@@ -1672,12 +1682,65 @@ class MainWindow(QMainWindow):
         safe_content = html.escape(content).replace("\\n", "<br>")
         self.support_chat_view.append(f"<p><b>{label}</b></p><p>{safe_content}</p><hr>")
 
-    def _load_support_history(self) -> None:
+    def _load_support_history(self, ticket_id: str | None = None) -> None:
+        """Render one ticket transcript from the persistent local history."""
         try:
-            for message in recent_support_messages(limit=200, ticket_id=getattr(self, "current_support_ticket_id", None)):
+            selected_ticket = ticket_id or getattr(self, "current_support_ticket_id", None)
+            self.support_chat_view.clear()
+            messages = recent_support_messages(limit=500, ticket_id=selected_ticket)
+            for message in messages:
                 self._append_support_message(message["role"], message["content"])
+            if not messages:
+                self.support_chat_view.setPlainText("No messages are saved for this ticket yet.")
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Local support history unavailable: {exc}", 8000)
+
+    def _refresh_support_ticket_history(self, select_ticket_id: str | None = None) -> None:
+        """Refresh the ticket picker without triggering a history switch mid-update."""
+        try:
+            tickets = list_local_support_tickets(limit=100)
+            self.support_ticket_history.blockSignals(True)
+            self.support_ticket_history.clear()
+            selected_index = -1
+            for ticket in tickets:
+                state = "OPEN" if not ticket["closed_at"] else f"CLOSED: {ticket['close_reason'] or 'closed'}"
+                self.support_ticket_history.addItem(f"{ticket['ticket_id']} — {state}", ticket["ticket_id"])
+                if ticket["ticket_id"] == select_ticket_id:
+                    selected_index = self.support_ticket_history.count() - 1
+            if selected_index >= 0:
+                self.support_ticket_history.setCurrentIndex(selected_index)
+            self.support_ticket_history.blockSignals(False)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.support_ticket_history.blockSignals(False)
+            self.statusBar().showMessage(f"Could not load support ticket list: {exc}", 8000)
+
+    def _show_selected_support_ticket(self, _index: int = -1) -> None:
+        """Show a selected old transcript read-only; only the active ticket accepts replies."""
+        ticket_id = self.support_ticket_history.currentData()
+        if not ticket_id:
+            return
+        try:
+            ticket = get_local_support_ticket(str(ticket_id))
+            self._load_support_history(str(ticket_id))
+            is_active = (
+                str(ticket_id) == getattr(self, "current_support_ticket_id", None)
+                and ticket is not None and not ticket["closed_at"]
+                and not getattr(self, "_support_ticket_closed", False)
+            )
+            self.support_input.setEnabled(is_active)
+            self.support_send_button.setEnabled(is_active)
+            self.support_new_ticket_button.setVisible(not is_active)
+            if ticket and ticket["closed_at"]:
+                self.support_ticket_label.setText(
+                    f"Past ticket: {ticket_id} | Closed: {ticket['closed_at']} | Reason: {ticket['close_reason']}"
+                )
+                self.support_idle_notice.setText("This is a saved, read-only ticket. Start a new ticket to contact support.")
+                self.support_idle_notice.show()
+            else:
+                self.support_ticket_label.setText(f"Current ticket: {ticket_id}")
+                self.support_idle_notice.hide()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
     def _refresh_support_connection_status(self) -> None:
         service_url = str(self.preferences.get("private_service_url", "")).strip()
@@ -1747,6 +1810,7 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self._queue_closed_support_transcript(ticket_id, "ai_resolved")
+            self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Resolved support ticket closed. Its transcript is queued or delivered if email consent is enabled.",
                 9000,
@@ -1776,6 +1840,7 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self._queue_closed_support_transcript(ticket_id, "human_required")
+            self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Human support escalation recorded locally. A transcript is emailed only if you opted in.",
                 9000,
