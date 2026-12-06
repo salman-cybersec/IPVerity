@@ -154,3 +154,21 @@ def answer_support_question(question: str) -> dict[str, str | bool]:
 
     _, _, topic, answer = max(matches)
     return {"answered": True, "topic": topic, "answer": answer}
+
+
+
+_HUMAN_SUPPORT_PHRASES = (
+    "human support", "human agent", "talk to human", "speak to human",
+    "real person", "live agent", "support representative", "customer service",
+    "talk to someone", "speak to someone", "contact support team",
+    "insan se baat", "kisi insan", "human se baat", "banday se baat",
+    "support team se", "mujhe human", "agent se baat", "real banda",
+)
+
+
+def requires_human_support(question: str, result: dict[str, Any] | None = None) -> bool:
+    """Escalate explicit human requests and questions outside the verified help scope."""
+    normalized = f" {_normalize(question)} "
+    explicit_request = any(f" {_normalize(phrase)} " in normalized for phrase in _HUMAN_SUPPORT_PHRASES)
+    unsupported = isinstance(result, dict) and result.get("answered") is False
+    return explicit_request or unsupported
