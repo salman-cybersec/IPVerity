@@ -130,6 +130,30 @@ def get_or_create_local_support_ticket(*, path=None) -> str:
     return str(row[0]) if row else create_local_support_ticket(path=target)
 
 
+
+def list_local_support_tickets(*, limit: int = 50, path=None) -> list[dict[str, str | None]]:
+    """Return recent tickets newest first for the local support history picker."""
+    bounded_limit = max(1, min(int(limit), 200))
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS local_support_tickets (
+                ticket_id TEXT PRIMARY KEY,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                close_reason TEXT
+            )"""
+        )
+        rows = connection.execute(
+            "SELECT ticket_id, opened_at, closed_at, close_reason "
+            "FROM local_support_tickets ORDER BY opened_at DESC LIMIT ?",
+            (bounded_limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def close_local_support_ticket(ticket_id: str, reason: str, *, path=None) -> bool:
     """Close an open local support ticket once and record its close reason."""
     allowed_reasons = {"ai_resolved", "human_required", "customer_inactive", "customer_closed"}
