@@ -42,11 +42,13 @@ from ipverity.services.credentials import (
     delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
     delete_ffraud_key, get_ffraud_key, save_ffraud_key,
     delete_proxycheck_key, get_proxycheck_key, save_proxycheck_key,
+    save_private_device_token, get_private_device_token, delete_private_device_token,
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import recent_support_messages, save_support_message
+from ipverity.services.private_service import enroll_device as enroll_private_device, send_support_email as deliver_support_email
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
@@ -1325,14 +1327,38 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         description.setObjectName("muted")
         layout.addWidget(description)
-        privacy = QLabel("LOCAL CHAT: Messages and replies are saved on this PC. Remote email delivery is not connected yet. Do not enter passwords or API keys.")
+        privacy = QLabel("LOCAL CHAT: Messages and replies stay on this PC by default. Email is sent only when you tick the consent box. Never enter passwords or API keys.")
         privacy.setWordWrap(True)
         privacy.setObjectName("muted")
         layout.addWidget(privacy)
+        enrollment = QGroupBox("Private service connection")
+        enrollment_layout = QVBoxLayout(enrollment)
+        self.private_service_url_input = QLineEdit(str(self.preferences.get("private_service_url", "")))
+        self.private_service_url_input.setPlaceholderText("Private service HTTPS URL (provided after deployment)")
+        enrollment_layout.addWidget(self.private_service_url_input)
+        enroll_row = QHBoxLayout()
+        self.private_enrollment_code_input = QLineEdit()
+        self.private_enrollment_code_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.private_enrollment_code_input.setPlaceholderText("One-time device enrollment code")
+        enroll_row.addWidget(self.private_enrollment_code_input, 1)
+        enroll_button = QPushButton("Connect this PC")
+        enroll_button.clicked.connect(self.enroll_support_device)
+        enroll_row.addWidget(enroll_button)
+        disconnect_button = QPushButton("Disconnect this PC")
+        disconnect_button.clicked.connect(self.disconnect_support_device)
+        enroll_row.addWidget(disconnect_button)
+        enrollment_layout.addLayout(enroll_row)
+        self.support_connection_status = QLabel("Checking private service configuration…")
+        self.support_connection_status.setObjectName("muted")
+        enrollment_layout.addWidget(self.support_connection_status)
+        layout.addWidget(enrollment)
         self.support_chat_view = QTextEdit()
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
+        self.support_email_consent = QCheckBox("I agree to email this question and the IPVerity Support reply to the support team. It will include the text shown in this chat.")
+        self.support_email_consent.setWordWrap(True)
+        layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
         self.support_input.setPlaceholderText("Ask an IPVerity support question…")
@@ -1343,6 +1369,7 @@ class MainWindow(QMainWindow):
         send_button.clicked.connect(self.send_support_message)
         composer.addWidget(send_button)
         layout.addLayout(composer)
+        self._refresh_support_connection_status()
         self._load_support_history()
         return page
 
@@ -1358,6 +1385,49 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Local support history unavailable: {exc}", 8000)
 
+    def _refresh_support_connection_status(self) -> None:
+        try:
+            token = get_private_device_token()
+            configured = bool(self.preferences.get("private_service_url"))
+            if token and configured:
+                self.support_connection_status.setText("This PC has a saved device token. Private service availability is checked when used.")
+            elif configured:
+                self.support_connection_status.setText("Service URL saved. Connect this PC with the one-time enrollment code.")
+            else:
+                self.support_connection_status.setText("Private service is not configured yet. Local support chat remains available.")
+        except CredentialStoreError as exc:
+            self.support_connection_status.setText(f"Secure credential storage unavailable: {exc}")
+
+    def enroll_support_device(self) -> None:
+        service_url = self.private_service_url_input.text().strip().rstrip("/")
+        code = self.private_enrollment_code_input.text().strip()
+        if not service_url.startswith("https://") and not service_url.startswith("http://127.0.0.1"):
+            QMessageBox.warning(self, "Secure connection required", "Enter the private service HTTPS URL.")
+            return
+        if len(code) < 20:
+            QMessageBox.warning(self, "Enrollment code required", "Enter the temporary enrollment code supplied by the administrator.")
+            return
+        try:
+            self.preferences["private_service_url"] = service_url
+            self.preferences = save_preferences(self.preferences)
+            import os
+            os.environ["IPVERITY_SERVICE_URL"] = service_url
+            token = enroll_private_device(code, "IPVerity Desktop")
+            save_private_device_token(token)
+            self.private_enrollment_code_input.clear()
+            self._refresh_support_connection_status()
+            self.statusBar().showMessage("This PC is securely enrolled. The device token is stored in the OS credential manager.", 7000)
+        except Exception as exc:
+            QMessageBox.warning(self, "Device enrollment failed", str(exc))
+
+    def disconnect_support_device(self) -> None:
+        try:
+            delete_private_device_token()
+            self._refresh_support_connection_status()
+            self.statusBar().showMessage("This PC's saved device token was removed. Server-side revocation is a separate administrator action.", 7000)
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "Disconnect failed", str(exc))
+
     def send_support_message(self) -> None:
         question = self.support_input.text().strip()
         if not question:
@@ -1370,9 +1440,20 @@ class MainWindow(QMainWindow):
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
             save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"))
             self._append_support_message("assistant", answer)
-            self.statusBar().showMessage("Support conversation saved locally on this PC.", 5000)
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            QMessageBox.critical(self, "Support error", f"The support message could not be saved locally: {exc}")
+            if self.support_email_consent.isChecked():
+                token = get_private_device_token()
+                if not token:
+                    self.statusBar().showMessage("Chat saved locally, but this PC must be enrolled before email delivery.", 7000)
+                    return
+                conversation = f"User question:\\n{question}\\n\\nIPVerity Support reply:\\n{answer}"
+                deliver_support_email(conversation, device_token=token)
+                self.statusBar().showMessage("Conversation saved locally and emailed with your consent.", 7000)
+            else:
+                self.statusBar().showMessage("Support conversation saved locally on this PC only.", 5000)
+        except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
+            QMessageBox.critical(self, "Support error", f"The support message could not be completed: {exc}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Support email not sent", f"The chat is saved locally, but email delivery failed: {exc}")
 
     def _build_news_tab(self) -> QWidget:
         page = QWidget()
