@@ -980,7 +980,7 @@ def test_proxy_detector_workspace_uses_consolidated_evidence_without_unknown_row
         "def _build_history_tab", 1
     )[0]
     assert "def start_proxy_detector" in detector
-    assert 'LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key)' in detector
+    assert 'LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key)' in detector
     assert "Only indicators supported by returned evidence are shown." in detector
     result_view = source.split("def show_proxy_detector_result", 1)[1].split(
         "def _build_history_tab", 1
@@ -1047,3 +1047,14 @@ def test_lookup_report_explains_ip_location_is_not_live_gps():
     assert "APPROXIMATE IP LOCATION" in source
     assert "not the device's live GPS location" in source
     assert "Open approximate coordinates in Google Maps" in source
+
+
+def test_proxycheck_provider_is_integrated_with_secure_settings_and_lookup():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "get_proxycheck_key()" in source
+    assert "save_proxycheck_key(" in source
+    assert "delete_proxycheck_key()" in source
+    assert "verify_proxycheck_api_key(" in source
+    assert "lookup_proxycheck_ip" in source
+    assert "ProxyCheck.io — Proxy, VPN & Network Intelligence" in source
+    assert "100 queries per day" in source
