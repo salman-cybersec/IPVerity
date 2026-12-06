@@ -3094,6 +3094,70 @@ class MainWindow(QMainWindow):
         layout.addStretch()
         return tab
 
+    def save_optional_provider_key(self, provider_id: str) -> None:
+        provider = OPTIONAL_PROVIDER_CATALOG.get(provider_id)
+        field = self.optional_provider_inputs.get(provider_id)
+        if not provider or field is None:
+            return
+        try:
+            save_provider_key(provider_id, field.text())
+        except (CredentialStoreError, ValueError) as exc:
+            self.optional_provider_status[provider_id].setText("Not saved: " + str(exc))
+            return
+        field.clear()
+        self.optional_provider_status[provider_id].setText("Key saved securely on this PC only. Not synced to other devices.")
+
+    def test_optional_provider_key(self, provider_id: str) -> None:
+        provider = OPTIONAL_PROVIDER_CATALOG.get(provider_id)
+        field = self.optional_provider_inputs.get(provider_id)
+        if not provider or field is None:
+            return
+        key = field.text().strip()
+        if not key:
+            try:
+                key = get_provider_key(provider_id) or ""
+            except CredentialStoreError as exc:
+                self.optional_provider_status[provider_id].setText(str(exc))
+                return
+        if not key:
+            self.optional_provider_status[provider_id].setText("Enter or save this provider's API key before testing.")
+            return
+        self.optional_provider_active_id = provider_id
+        self.optional_provider_test_buttons[provider_id].setEnabled(False)
+        self.optional_provider_status[provider_id].setText("Testing authentication against public test IP 8.8.8.8…")
+        self._start_thread(
+            OptionalProviderTestWorker(provider_id, key),
+            self.show_optional_provider_test_success,
+            self.show_optional_provider_test_error,
+        )
+
+    def show_optional_provider_test_success(self, result: dict[str, Any]) -> None:
+        provider_id = str(result.get("provider_id") or self.optional_provider_active_id or "")
+        if provider_id in self.optional_provider_test_buttons:
+            self.optional_provider_test_buttons[provider_id].setEnabled(True)
+            self.optional_provider_status[provider_id].setText(
+                "Connected — authentication verified. Test does not affect scan risk score."
+            )
+        self.optional_provider_active_id = None
+
+    def show_optional_provider_test_error(self, message: str) -> None:
+        provider_id = self.optional_provider_active_id
+        if provider_id in self.optional_provider_test_buttons:
+            self.optional_provider_test_buttons[provider_id].setEnabled(True)
+            self.optional_provider_status[provider_id].setText("Not connected: " + str(message)[:220])
+        self.optional_provider_active_id = None
+
+    def remove_optional_provider_key(self, provider_id: str) -> None:
+        if provider_id not in OPTIONAL_PROVIDER_CATALOG:
+            return
+        try:
+            delete_provider_key(provider_id)
+        except CredentialStoreError as exc:
+            self.optional_provider_status[provider_id].setText("Could not remove key: " + str(exc))
+            return
+        self.optional_provider_inputs[provider_id].clear()
+        self.optional_provider_status[provider_id].setText("Key removed from this PC's OS credential manager.")
+
     def save_app_preferences(self) -> None:
         self.preferences = {
             **self.preferences,
