@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import json
 import re
 import secrets
 from datetime import datetime, timezone
@@ -134,6 +135,99 @@ def close_local_support_ticket(ticket_id: str, reason: str, *, path=None) -> boo
             (closed_at, reason, ticket_id),
         )
         return cursor.rowcount == 1
+
+
+def get_local_support_ticket(ticket_id: str, *, path=None) -> dict[str, str] | None:
+    target = path or database_path()
+    with sqlite3.connect(target) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT ticket_id, opened_at, closed_at, close_reason FROM local_support_tickets WHERE ticket_id=?",
+            (ticket_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def queue_support_email_delivery(ticket_id: str, payload: dict[str, Any], *, path=None) -> bool:
+    """Persist a consented transcript for delivery/retry without losing it offline."""
+    if not isinstance(payload, dict) or payload.get("consent_to_email") is not True:
+        raise ValueError("Explicit support transcript email consent is required.")
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 15000:
+        raise ValueError("Support transcript is too large to queue.")
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS support_email_outbox (
+                ticket_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'sent')),
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                sent_at TEXT
+            )"""
+        )
+        cursor = connection.execute(
+            """INSERT OR IGNORE INTO support_email_outbox
+               (ticket_id, payload_json, status, created_at)
+               VALUES (?, ?, 'pending', ?)""",
+            (ticket_id, encoded, datetime.now(timezone.utc).isoformat()),
+        )
+        return cursor.rowcount == 1
+
+
+def pending_support_email_deliveries(*, limit: int = 20, path=None) -> list[dict[str, Any]]:
+    target = path or database_path()
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS support_email_outbox (
+                ticket_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'sent')),
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                sent_at TEXT
+            )"""
+        )
+        rows = connection.execute(
+            "SELECT ticket_id, payload_json FROM support_email_outbox WHERE status='pending' ORDER BY created_at LIMIT ?",
+            (max(1, min(int(limit), 100)),),
+        ).fetchall()
+    pending = []
+    for ticket_id, payload_json in rows:
+        try:
+            payload = json.loads(payload_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict):
+            pending.append({"ticket_id": ticket_id, "payload": payload})
+    return pending
+
+
+def mark_support_email_delivery(ticket_id: str, *, sent: bool, error: str = "", path=None) -> None:
+    target = path or database_path()
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS support_email_outbox (
+                ticket_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'sent')),
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                sent_at TEXT
+            )"""
+        )
+        if sent:
+            connection.execute(
+                "UPDATE support_email_outbox SET status='sent', last_error='', sent_at=? WHERE ticket_id=?",
+                (datetime.now(timezone.utc).isoformat(), ticket_id),
+            )
+        else:
+            connection.execute(
+                "UPDATE support_email_outbox SET last_error=? WHERE ticket_id=? AND status='pending'",
+                (str(error)[:240], ticket_id),
+            )
 
 
 def get_support_customer(*, path=None) -> dict[str, str] | None:
