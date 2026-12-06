@@ -106,7 +106,7 @@ def get_support_customer(*, path=None) -> dict[str, str] | None:
         connection.row_factory = sqlite3.Row
         _ensure_customer_tables(connection)
         row = connection.execute(
-            "SELECT installation_id, full_name, email, phone FROM support_customer WHERE id=1"
+            "SELECT installation_id, full_name, email, phone, email_status FROM support_customer WHERE id=1"
         ).fetchone()
     return dict(row) if row else None
 
@@ -122,7 +122,7 @@ def save_support_customer(full_name: str, email: str, phone: str, *, path=None) 
     local_part, separator, domain = address.rpartition("@")
     local_part = local_part.casefold()
     if not separator or domain.casefold() != "gmail.com":
-        raise ValueError("Enter a valid Gmail address ending in @gmail.com.")
+        raise ValueError("Enter a valid email address using the @gmail.com domain.")
     placeholder_names = {"test", "demo", "example", "sample", "user", "yourname", "name", "email"}
     if local_part in placeholder_names or local_part.startswith(("test.", "demo.", "sample.", "example.")):
         raise ValueError("Enter your real Gmail address, not a demo or sample address.")
