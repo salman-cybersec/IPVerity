@@ -40,14 +40,20 @@ def _db():
     connection = sqlite3.connect(DB_PATH, timeout=10)
     try:
         connection.execute(
-        """CREATE TABLE IF NOT EXISTS devices (
-            token_hash TEXT PRIMARY KEY,
-            device_label TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            revoked INTEGER NOT NULL DEFAULT 0
-        )"""
-    )
-    return connection
+            """CREATE TABLE IF NOT EXISTS devices (
+                token_hash TEXT PRIMARY KEY,
+                device_label TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def _secret(name: str) -> str:
