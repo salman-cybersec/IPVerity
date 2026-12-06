@@ -422,3 +422,48 @@ def test_failed_ticket_email_can_be_retried_without_duplicate_after_success(tmp_
     assert duplicate.status_code == 200
     assert duplicate.json()["status"] == "already_sent"
     assert len(sent) == 1
+
+def test_closed_support_ticket_accepts_full_urdu_transcript_within_limit(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_SMTP_USERNAME", "ipverityofficial@gmail.com")
+    monkeypatch.setenv("IPVERITY_SMTP_APP_PASSWORD", "test-app-password")
+    monkeypatch.setenv("IPVERITY_SUPPORT_RECIPIENT", "cypherXSamii@gmail.com")
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def ehlo(self): pass
+        def starttls(self): pass
+        def login(self, *args): pass
+        def send_message(self, message): sent.append(message)
+
+    monkeypatch.setattr(service.smtplib, "SMTP", FakeSMTP)
+    urdu_text = "مسئلہ حل کرنے کی کوشش جاری ہے۔" * 100
+    payload = {
+        "ticket_id": "IPV-SUP-20261206-URDU1234",
+        "full_name": "Urdu Customer",
+        "email": "customer@gmail.com",
+        "phone": "+923001234567",
+        "opened_at": "2026-12-06T10:00:00+00:00",
+        "closed_at": "2026-12-06T10:15:00+00:00",
+        "close_reason": "customer_closed",
+        "consent_to_email": True,
+        "messages": [
+            {"role": "user", "content": urdu_text, "created_at": "10:01"},
+            {"role": "assistant", "content": urdu_text, "created_at": "10:02"},
+            {"role": "user", "content": urdu_text, "created_at": "10:03"},
+            {"role": "assistant", "content": urdu_text, "created_at": "10:04"},
+        ],
+    }
+    response = client.post(
+        "/v1/support/tickets/close",
+        headers={"Authorization": f"Bearer {token}"},
+        json=payload,
+    )
+    assert response.status_code == 200
+    assert len(sent) == 1
+    assert sent[0].get_content().count("مسئلہ حل کرنے کی کوشش جاری ہے۔") >= 4
+
