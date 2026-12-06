@@ -218,7 +218,7 @@ def queue_support_email_delivery(ticket_id: str, payload: dict[str, Any], *, pat
     if not isinstance(payload, dict) or payload.get("consent_to_email") is not True:
         raise ValueError("Explicit support transcript email consent is required.")
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    if len(encoded.encode("utf-8")) > 15000:
+    if len(encoded.encode("utf-8")) > 60000:
         raise ValueError("Support transcript is too large to queue.")
     target = path or database_path()
     target.parent.mkdir(parents=True, exist_ok=True)
