@@ -51,7 +51,7 @@ from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import recent_support_messages, save_support_message
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
-    lookup_central_ffraud,
+    lookup_central_ffraud, fetch_central_security_news,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
