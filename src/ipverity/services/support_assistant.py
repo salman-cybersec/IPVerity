@@ -204,11 +204,40 @@ def detect_support_language(question: str) -> str:
     return "roman_urdu" if len(words & roman_urdu) >= 1 else "english"
 
 
+_URDU_TOPIC_HINTS: dict[str, tuple[str, ...]] = {
+    "proxy_scan": ("پراکسی", "پراکسیز", "بلک اسکین", "پراکسی چیک"),
+    "proxy_results": ("رسک اسکور", "فراڈ اسکور", "نتائج", "رسک"),
+    "ip_lookup": ("آئی پی", "ip address", "آئی پی ایڈریس", "لوکیشن", "آئی پی کی معلومات"),
+    "ipqualityscore": ("آئی پی کوالٹی", "ipqualityscore"),
+    "ffraud": ("ف فراڈ", "ffraud"),
+    "proxycheck": ("پراکسی چیک", "proxycheck"),
+    "history": ("ہسٹری", "ریکارڈ", "محفوظ"),
+    "reports": ("رپورٹ", "پی ڈی ایف", "csv", "ایکسپورٹ"),
+    "news": ("نیوز", "خبریں", "سیکیورٹی نیوز"),
+    "install": ("انسٹال", "انسٹالیشن", "ایپ نہیں کھل"),
+    "troubleshooting": ("خرابی", "ایرر", "کریش", "نہیں چل", "کام نہیں کر"),
+    "privacy": ("پرائیویسی", "پاس ورڈ", "اے پی آئی کی", "سکیورٹی"),
+}
+
+
 def answer_support_question(question: str) -> dict[str, str | bool]:
     """Return a scoped answer with matched topic, or an explicit safe refusal."""
     language = detect_support_language(question)
     normalized = _normalize(question)
-    if not normalized:
+    if not normalized and language != "urdu":
+        answer = _LANGUAGE_ANSWERS["unsupported"].get(language, _FALLBACK)
+        return {"answered": False, "topic": "unsupported", "answer": answer, "language": language}
+
+    if language == "urdu":
+        raw_question = unicodedata.normalize("NFKC", question).casefold()
+        for topic, phrases in _URDU_TOPIC_HINTS.items():
+            if any(phrase in raw_question for phrase in phrases):
+                return {
+                    "answered": True,
+                    "topic": topic,
+                    "answer": _LANGUAGE_ANSWERS.get(topic, {}).get(language, _FALLBACK),
+                    "language": language,
+                }
         answer = _LANGUAGE_ANSWERS["unsupported"].get(language, _FALLBACK)
         return {"answered": False, "topic": "unsupported", "answer": answer, "language": language}
 
