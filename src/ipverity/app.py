@@ -872,6 +872,48 @@ class OptionalProviderTestWorker(QObject):
             self.failed.emit(str(exc)[:220])
 
 
+class SupportEmailWorker(QObject):
+    finished = Signal(list)
+    failed = Signal(str)
+
+    def run(self) -> None:
+        """Deliver queued transcripts off the GUI thread and persist each outcome."""
+        outcomes: list[dict[str, str]] = []
+        try:
+            pending = pending_support_email_deliveries(limit=10)
+            if not pending:
+                self.finished.emit(outcomes)
+                return
+            token = get_private_device_token()
+            if not token:
+                self.finished.emit([{
+                    "ticket_id": item["ticket_id"],
+                    "status": "queued",
+                    "message": "Waiting for this PC to connect to Support.",
+                } for item in pending])
+                return
+            for item in pending:
+                ticket_id = str(item["ticket_id"])
+                try:
+                    result = deliver_support_email(item["payload"], device_token=token)
+                    mark_support_email_delivery(ticket_id, sent=True)
+                    outcomes.append({
+                        "ticket_id": ticket_id,
+                        "status": str(result.get("status", "sent")),
+                        "message": "Transcript email accepted by the support service.",
+                    })
+                except Exception as exc:
+                    mark_support_email_delivery(ticket_id, sent=False, error=str(exc))
+                    outcomes.append({
+                        "ticket_id": ticket_id,
+                        "status": "queued",
+                        "message": str(exc)[:180],
+                    })
+            self.finished.emit(outcomes)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
 class NewsFeedWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
@@ -1239,6 +1281,8 @@ class MainWindow(QMainWindow):
         self._last_lookup_result: dict[str, Any] | None = None
         self._news_thread: QThread | None = None
         self._news_worker: NewsFeedWorker | None = None
+        self._support_email_thread: QThread | None = None
+        self._support_email_worker: SupportEmailWorker | None = None
         self.preferences = load_preferences()
         self._build_ui()
         # Retry queued support transcripts in the background while IPVerity stays open.
@@ -1628,34 +1672,58 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Support transcript is saved locally; email queue failed: {exc}", 9000)
 
     def _deliver_pending_support_emails(self) -> None:
-        """Retry queued consented transcripts when a private service is available."""
+        """Start transcript delivery in a worker so network delays never freeze the UI."""
+        if self._support_email_thread is not None and self._support_email_thread.isRunning():
+            return
         try:
-            pending = pending_support_email_deliveries(limit=10)
-            if not pending:
+            if not pending_support_email_deliveries(limit=1):
                 return
-            token = get_private_device_token()
-            if not token:
+            if not get_private_device_token():
+                pending_count = len(pending_support_email_deliveries(limit=10))
                 self.statusBar().showMessage(
-                    f"{len(pending)} consented support transcript(s) queued until this PC connects to Support.",
+                    f"{pending_count} consented support transcript(s) queued until this PC connects to Support.",
                     9000,
                 )
                 return
-            for item in pending:
-                try:
-                    result = deliver_support_email(item["payload"], device_token=token)
-                    mark_support_email_delivery(item["ticket_id"], sent=True)
-                    self.statusBar().showMessage(
-                        f"Support ticket {item['ticket_id']} transcript email: {result.get('status', 'sent')}.",
-                        9000,
-                    )
-                except Exception as exc:
-                    mark_support_email_delivery(item["ticket_id"], sent=False, error=str(exc))
-                    self.statusBar().showMessage(
-                        f"Support transcript remains queued for retry: {exc}",
-                        9000,
-                    )
         except (OSError, sqlite3.Error, CredentialStoreError) as exc:
             self.statusBar().showMessage(f"Support email outbox is unavailable: {exc}", 9000)
+            return
+        thread = QThread(self)
+        worker = SupportEmailWorker()
+        self._support_email_thread = thread
+        self._support_email_worker = worker
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._show_support_email_delivery_results)
+        worker.failed.connect(self._show_support_email_delivery_error)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._clear_support_email_worker)
+        thread.start()
+
+    def _show_support_email_delivery_results(self, outcomes: list[dict[str, str]]) -> None:
+        for outcome in outcomes:
+            status = outcome.get("status", "queued")
+            if status == "queued":
+                self.statusBar().showMessage(
+                    f"Support ticket {outcome.get('ticket_id', '')} remains queued: "
+                    f"{outcome.get('message', 'Delivery will retry later')}",
+                    9000,
+                )
+            else:
+                self.statusBar().showMessage(
+                    f"Support ticket {outcome.get('ticket_id', '')} transcript email: {status}.",
+                    9000,
+                )
+
+    def _show_support_email_delivery_error(self, message: str) -> None:
+        self.statusBar().showMessage(f"Support transcript delivery remains queued: {message}", 9000)
+
+    def _clear_support_email_worker(self) -> None:
+        self._support_email_worker = None
+        self._support_email_thread = None
 
     def _auto_close_inactive_support_ticket(self) -> None:
         """Close an inactive local ticket once and queue its consented transcript."""
