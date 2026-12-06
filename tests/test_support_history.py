@@ -161,3 +161,44 @@ def test_local_support_ticket_closes_once_with_reason(tmp_path: Path):
         ).fetchone()
     assert closed_at
     assert reason == "customer_inactive"
+
+
+
+def test_support_email_outbox_persists_consent_and_marks_delivery_once(tmp_path: Path):
+    from ipverity.services.support_history import (
+        mark_support_email_delivery,
+        pending_support_email_deliveries,
+        queue_support_email_delivery,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    ticket_id = "IPV-SUP-20261206-1234ABCD"
+    payload = {
+        "ticket_id": ticket_id,
+        "full_name": "Test Customer",
+        "email": "customer@gmail.com",
+        "consent_to_email": True,
+        "messages": [{"role": "user", "content": "Need help"}],
+    }
+
+    assert queue_support_email_delivery(ticket_id, payload, path=database) is True
+    assert queue_support_email_delivery(ticket_id, payload, path=database) is False
+    pending = pending_support_email_deliveries(path=database)
+    assert len(pending) == 1
+    assert pending[0]["payload"] == payload
+
+    mark_support_email_delivery(ticket_id, sent=False, error="offline", path=database)
+    assert len(pending_support_email_deliveries(path=database)) == 1
+    mark_support_email_delivery(ticket_id, sent=True, path=database)
+    assert pending_support_email_deliveries(path=database) == []
+
+
+def test_support_email_outbox_rejects_missing_consent(tmp_path: Path):
+    from ipverity.services.support_history import queue_support_email_delivery
+
+    with pytest.raises(ValueError, match="consent"):
+        queue_support_email_delivery(
+            "IPV-SUP-20261206-1234ABCD",
+            {"consent_to_email": False},
+            path=tmp_path / "ipverity.sqlite3",
+        )
