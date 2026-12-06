@@ -39,6 +39,13 @@ https://proxy.example.net:443
 ```
 
 Bulk proxy checking automatically selects bounded concurrency, connection timeout, total timeout and retry settings based on batch size. These settings are hidden from the user and prioritize throughput for large imports while retaining a longer verification window for small batches. Timeouts remain Slow/Unverified rather than confirmed dead proxies. Exit-IP country/ISP/ASN and available proxy/VPN/Tor/hosting enrichment is enabled by default so bulk results include intelligence where public sources provide it; it runs automatically for completed exit-IP lookups. Public-provider rate limits and field coverage still apply.
+
+### Free-plan bulk batch limit
+
+- Without an optional IP intelligence API key, Bulk Proxy Checker accepts up to **100 proxy entries per run**. Once that batch completes, the user can start another batch of up to 100; this is a per-run limit, not a daily or lifetime quota.
+- With an optional intelligence API key configured, the application permits up to **5,000 entries per run**. This does not increase any third-party provider's own quota or rate limit.
+- The same limitation and explanation are displayed at the bottom of Bulk Proxy Checker and in the in-app **Terms & Policy** page.
+- IP Lookup is not subject to the private-service device-enrollment limit. The five-attempts-per-minute rule applies only to PC enrollment/connection.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows portable application build workflow.
 
