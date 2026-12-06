@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from ipverity.services.support_assistant import (\n    answer_support_question, detect_support_language, requires_human_support,\n    is_technical_problem_report, customer_says_issue_resolved, technical_diagnostic_prompt,\n)
+from ipverity.services.support_assistant import (
+    answer_support_question, detect_support_language, requires_human_support,
+    is_technical_problem_report, customer_says_issue_resolved,
+    technical_diagnostic_prompt, get_verified_troubleshooting,
+)
 
 
 def test_answers_supported_ip_lookup_question():
