@@ -64,7 +64,7 @@ from ipverity.storage import (
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
     save_investigation_case, save_lookup, save_proxy_checks,
 )
-from ipverity.services.plan_limits import count_proxy_batch_entries, proxy_batch_limit
+from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
 
 
 def _create_fallback_window_icon() -> QIcon:
@@ -3536,8 +3536,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         note = QLabel(
             "Paste proxies you own or are authorized to test. One entry per line. "
-            "Without an optional intelligence API key: maximum 100 entries per batch; "
-            "with a configured intelligence key: maximum 5,000 entries. Credentials are masked."
+            "Without a supported provider API key: maximum 100 entries per batch. "
+            "A configured FFraud (including its free key), IPQualityScore, ProxyCheck.io or AbuseIPDB key "
+            "allows up to 5,000 entries per batch. Credentials are masked."
         )
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -3785,9 +3786,10 @@ class MainWindow(QMainWindow):
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
         plan_note = QLabel(
-            "FREE PLAN (no optional intelligence API key): up to 100 proxies per batch. "
-            "When a batch finishes, you can start another batch of up to 100. "
-            "This is a per-run limit, not a daily or lifetime quota."
+            "FREE PLAN: without a supported provider API key, up to 100 proxies per batch. "
+            "After each batch completes, start another batch of 100 as often as you need; "
+            "there is no daily, monthly or lifetime batch quota. A supported provider key, including "
+            "a free FFraud key, allows up to 5,000 entries per batch; provider quotas still apply."
         )
         plan_note.setObjectName("muted")
         plan_note.setWordWrap(True)
@@ -3805,8 +3807,9 @@ class MainWindow(QMainWindow):
             ("Free Plan — Bulk Proxy Checker",
              "Without an optional IP intelligence API key, each bulk run is limited to 100 proxy entries. "
              "After that batch completes, you may start another batch of up to 100. This is a per-run limit, "
-             "not a daily, monthly, or lifetime quota. With a configured optional intelligence API key, "
-             "the application allows up to 5,000 entries per run; third-party provider quotas still apply."),
+             "not a daily, monthly, or lifetime quota. A supported provider key — including a free FFraud key, "
+             "IPQualityScore, ProxyCheck.io, or AbuseIPDB — allows up to 5,000 entries per run. "
+             "Third-party provider quotas and charges still apply; the app does not bypass them."),
             ("IP Lookup Availability",
              "IP Lookup starts immediately when you submit an address. It is not subject to the device-enrollment "
              "rate limit and does not require a five-minute waiting period. Provider-specific outages or rate limits "
@@ -5056,12 +5059,16 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText("Paste at least one proxy entry first.")
             return
         if not resume:
-            has_intelligence_key = False
-            for getter in (get_ipqualityscore_key, get_ffraud_key, get_proxycheck_key, get_private_device_token):
+            configured_provider_keys = []
+            for getter in (
+                get_abuseipdb_key, get_ipqualityscore_key, get_ffraud_key,
+                get_proxycheck_key, get_private_device_token,
+            ):
                 try:
-                    has_intelligence_key = has_intelligence_key or bool(getter())
+                    configured_provider_keys.append(getter())
                 except CredentialStoreError:
                     continue
+            has_intelligence_key = has_supported_api_key(*configured_provider_keys)
             batch_limit = proxy_batch_limit(has_api_key=has_intelligence_key)
             if entry_count > batch_limit:
                 plan_name = "configured-key" if has_intelligence_key else "Free Plan (no API key)"
