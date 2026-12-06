@@ -363,3 +363,47 @@ def technical_escalation_message(language: str) -> str:
         ),
     }
     return messages.get(language, messages["english"])
+
+
+
+def get_verified_troubleshooting(question: str, language: str) -> str | None:
+    """Return only documented first-line fixes; None means human review is needed."""
+    normalized = _normalize(question)
+    raw = unicodedata.normalize("NFKC", question).casefold()
+    if any(term in normalized for term in ("zip", "internal folder", "exe", "portable", "launch", "startup")) or any(
+        term in raw for term in ("zip", "ایگزیکیوٹیبل", "ایپ کھل")
+    ):
+        replies = {
+            "english": "For the portable build, extract the complete ZIP into one folder and run IPVerity.exe from there. Keep the _internal folder and all packaged files beside it; do not move the EXE by itself. If it still fails, send the exact Windows error text.",
+            "roman_urdu": "Portable build ke liye poori ZIP ek folder mein extract karein aur IPVerity.exe usi folder se run karein. _internal folder aur tamam packaged files sath rehni chahiye; EXE ko akela move na karein. Agar phir bhi open na ho to Windows ka exact error text bhejein.",
+            "urdu": "Portable build کے لیے پوری ZIP ایک folder میں extract کریں اور IPVerity.exe اسی folder سے چلائیں۔ _internal folder اور تمام packaged files ساتھ رہنی چاہئیں؛ EXE کو اکیلا move نہ کریں۔ پھر بھی نہ کھلے تو Windows کا exact error text بھیجیں۔",
+        }
+        return replies.get(language, replies["english"])
+    if any(term in normalized for term in ("timeout", "timed out", "provider unavailable", "provider error")) or any(
+        term in raw for term in ("ٹائم آؤٹ", "provider unavailable")
+    ):
+        replies = {
+            "english": "A provider timeout means that source did not return data in time; it does not prove the proxy itself failed. Check internet access, retry later, and review the other available sources. If every lookup times out while browsing works, send the exact provider error and the time it occurred.",
+            "roman_urdu": "Provider timeout ka matlab hai ke woh source waqt par data return nahi kar saka; is se proxy fail hona prove nahi hota. Internet check karein, kuch dair baad retry karein aur baqi available sources review karein. Agar browsing theek hai lekin har lookup timeout hota hai to exact provider error aur time bhejein.",
+            "urdu": "Provider timeout کا مطلب ہے کہ وہ source وقت پر data واپس نہیں کر سکا؛ اس سے proxy fail ہونا ثابت نہیں ہوتا۔ Internet چیک کریں، کچھ دیر بعد دوبارہ کوشش کریں اور باقی available sources دیکھیں۔ اگر browsing درست ہے لیکن ہر lookup timeout ہوتا ہے تو exact provider error اور وقت بھیجیں۔",
+        }
+        return replies.get(language, replies["english"])
+    if any(term in normalized for term in ("quota", "rate limit", "daily limit", "credits exhausted", "credit limit")) or any(
+        term in raw for term in ("کوٹہ", "روزانہ کی حد", "کریڈٹ ختم")
+    ):
+        replies = {
+            "english": "This looks like a provider quota or rate-limit response. Check the provider account's remaining allowance and retry after its reset window. Do not repeatedly retry a request that is already returning a quota error.",
+            "roman_urdu": "Yeh provider quota ya rate-limit response lagta hai. Provider account ki remaining allowance check karein aur reset window ke baad retry karein. Quota error aane par bar bar request retry na karein.",
+            "urdu": "یہ provider quota یا rate-limit response معلوم ہوتا ہے۔ Provider account کی remaining allowance چیک کریں اور reset window کے بعد دوبارہ کوشش کریں۔ Quota error آنے پر بار بار request retry نہ کریں۔",
+        }
+        return replies.get(language, replies["english"])
+    if any(term in normalized for term in ("report", "export", "pdf", "csv", "download")) or any(
+        term in raw for term in ("رپورٹ", "ایکسپورٹ", "پی ڈی ایف", "ڈاؤن لوڈ")
+    ):
+        replies = {
+            "english": "Open the relevant lookup/proxy history or investigation screen and use its export control. Export uses saved observations and does not run a new lookup. Confirm that the intended records and date range are selected. If export fails, send the exact error and report format.",
+            "roman_urdu": "Relevant lookup/proxy history ya investigation screen kholen aur uska export control use karein. Export saved observations use karta hai, naya lookup nahi chalata. Selected records aur date range confirm karein. Export fail ho to exact error aur report format bhejein.",
+            "urdu": "متعلقہ lookup/proxy history یا investigation screen کھولیں اور اس کا export control استعمال کریں۔ Export محفوظ observations استعمال کرتا ہے، نیا lookup نہیں چلاتا۔ منتخب records اور date range کی تصدیق کریں۔ Export fail ہو تو exact error اور report format بھیجیں۔",
+        }
+        return replies.get(language, replies["english"])
+    return None
