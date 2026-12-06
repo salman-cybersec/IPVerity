@@ -202,3 +202,18 @@ def test_support_email_outbox_rejects_missing_consent(tmp_path: Path):
             {"consent_to_email": False},
             path=tmp_path / "ipverity.sqlite3",
         )
+
+
+
+def test_active_local_support_ticket_is_reused_until_closed(tmp_path: Path):
+    from ipverity.services.support_history import (
+        close_local_support_ticket,
+        get_or_create_local_support_ticket,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    first = get_or_create_local_support_ticket(path=database)
+    assert get_or_create_local_support_ticket(path=database) == first
+    assert close_local_support_ticket(first, "customer_closed", path=database) is True
+    second = get_or_create_local_support_ticket(path=database)
+    assert second != first
