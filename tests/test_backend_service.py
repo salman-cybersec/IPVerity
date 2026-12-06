@@ -9,6 +9,7 @@ from backend import app as service
 
 
 def _client(tmp_path, monkeypatch):
+    service._rate_events.clear()
     monkeypatch.setattr(service, "DB_PATH", tmp_path / "service.sqlite3")
     monkeypatch.setenv("IPVERITY_ENROLLMENT_CODE", "enroll-code-for-tests-long-enough")
     return TestClient(service.app)
