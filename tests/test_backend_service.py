@@ -234,3 +234,36 @@ def test_shared_news_returns_central_cache_for_enrolled_device(tmp_path, monkeyp
     )
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_support_email_has_per_device_hourly_limit(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_SMTP_USERNAME", "ipverityofficial@gmail.com")
+    monkeypatch.setenv("IPVERITY_SMTP_APP_PASSWORD", "test-app-password")
+    monkeypatch.setenv("IPVERITY_SUPPORT_RECIPIENT", "cypherXSamii@gmail.com")
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def ehlo(self):
+            pass
+        def starttls(self):
+            pass
+        def login(self, *args):
+            pass
+        def send_message(self, message):
+            pass
+
+    monkeypatch.setattr(service.smtplib, "SMTP", FakeSMTP)
+    headers = {"Authorization": f"Bearer {token}"}
+    payload = {"message": "Please help with my scan.", "consent_to_email": True}
+    statuses = [
+        client.post("/v1/support/messages", headers=headers, json=payload).status_code
+        for _ in range(11)
+    ]
+    assert statuses == [200] * 10 + [429]
