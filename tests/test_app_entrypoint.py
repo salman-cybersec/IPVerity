@@ -980,7 +980,7 @@ def test_proxy_detector_workspace_uses_consolidated_evidence_without_unknown_row
         "def _build_history_tab", 1
     )[0]
     assert "def start_proxy_detector" in detector
-    assert 'LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key)' in detector
+    assert 'LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key)' in detector
     assert "Only indicators supported by returned evidence are shown." in detector
     result_view = source.split("def show_proxy_detector_result", 1)[1].split(
         "def _build_history_tab", 1
