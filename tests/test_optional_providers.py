@@ -6,7 +6,7 @@ import pytest
 from ipverity.services import optional_providers
 
 
-@pytest.mark.parametrize("provider_id", ["bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack"])
+@pytest.mark.parametrize("provider_id", ["bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack", "scamalytics"])
 def test_provider_key_connection_uses_provider_authentication(provider_id, monkeypatch):
     calls = {}
 
@@ -30,6 +30,8 @@ def test_provider_key_connection_uses_provider_authentication(provider_id, monke
                 return {"ip": "8.8.8.8", "location": {}, "connection": {}}
             if provider_id == "ip2proxy":
                 return {"ip": "8.8.8.8", "isProxy": False, "proxyType": "DCH"}
+            if provider_id == "scamalytics":
+                return {"scamalytics": {"status": "ok", "mode": "test", "ip": "8.8.8.8"}}
             return {"ip": "8.8.8.8"}
 
     def fake_get(url, **kwargs):
@@ -70,3 +72,30 @@ def test_unverified_provider_is_not_claimed_as_integrated():
 def test_empty_key_is_rejected():
     with pytest.raises(ValueError, match="Enter the provider API key"):
         optional_providers.test_provider_key("greynoise", "")
+
+
+
+def test_scamalytics_requires_username_and_api_key_pair():
+    with pytest.raises(ValueError, match="username|API-key"):
+        optional_providers.test_provider_key("scamalytics", "only-a-key")
+
+
+def test_scamalytics_uses_test_mode_and_username_path(monkeypatch):
+    calls = {}
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"scamalytics": {"status": "ok", "mode": "test", "ip": "8.8.8.8"}}
+
+    def fake_get(url, **kwargs):
+        calls.update({"url": url, **kwargs})
+        return Response()
+
+    monkeypatch.setattr(optional_providers.httpx, "get", fake_get)
+    result = optional_providers.test_provider_key("scamalytics", "account-name|secret-key")
+    assert result["status"] == "connected"
+    assert calls["url"].endswith("/account-name")
+    assert calls["params"]["key"] == "secret-key"
+    assert calls["params"]["test"] == "1"
