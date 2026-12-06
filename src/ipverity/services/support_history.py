@@ -96,10 +96,14 @@ def save_support_customer(full_name: str, email: str, phone: str, *, path=None) 
     contact = str(phone or "").strip()
     if not 2 <= len(name) <= 100 or any(ord(ch) < 32 for ch in name):
         raise ValueError("Enter your full name (2–100 characters).")
-    pattern = r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+"
+    pattern = r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+"
+    local_part = address.partition("@")[0].casefold()
+    placeholder_names = {"test", "demo", "example", "sample", "user", "yourname", "name", "email"}
+    if local_part in placeholder_names or local_part.startswith(("test.", "demo.", "sample.", "example.")):
+        raise ValueError("Enter your real Gmail address, not a demo or sample address.")
     if len(address) > 254 or not re.fullmatch(pattern, address, re.IGNORECASE):
         raise ValueError("Enter a valid email address. Email ownership is not verified.")
-    digits = re.sub(r"\\D", "", contact)
+    digits = re.sub(r"\D", "", contact)
     if not 7 <= len(digits) <= 15 or len(contact) > 24:
         raise ValueError("Enter a valid phone or WhatsApp number with country code.")
     target = path or database_path()
