@@ -112,7 +112,10 @@ def lookup_ip(value: str, *, api_key: str | None = None, timeout: float = 8.0) -
         compromised = _flag(normalized_detection.get("compromised"), "compromised")
         anonymous = _flag(normalized_detection.get("anonymous"), "anonymous")
         confidence = _score(normalized_detection.get("confidence"), "confidence score")
-        risk_score = _score(row.get("risk_score", row.get("risk")), "risk score")
+        raw_risk_score = row.get("risk_score")
+        if raw_risk_score is None and isinstance(row.get("risk"), (int, float)) and not isinstance(row.get("risk"), bool):
+            raw_risk_score = row.get("risk")
+        risk_score = _score(raw_risk_score, "risk score")
         latitude = normalized_location.get("latitude", normalized_location.get("lat"))
         longitude = normalized_location.get("longitude", normalized_location.get("lon"))
         if latitude is not None and (
