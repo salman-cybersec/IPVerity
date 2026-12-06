@@ -185,7 +185,7 @@ def enrich_proxy_results(
             for offset in range(0, reserved, 1000):
                 if cancel_event is not None and cancel_event.is_set():
                     break
-                chunk = unique_ips[offset:offset + 1000]
+                chunk = unique_ips[offset:min(offset + 1000, reserved)]
                 rows = lookup_proxycheck_ip_batch(
                     chunk, api_key=proxycheck_api_key, timeout=30.0
                 )
