@@ -270,7 +270,8 @@ def test_support_email_has_per_device_hourly_limit(tmp_path, monkeypatch):
 
 
 
-def test_closed_support_ticket_sends_one_complete_transcript_email(tmp_path, monkeypatch):
+@pytest.mark.parametrize("close_reason", ["ai_resolved", "human_required", "customer_inactive", "customer_closed"])
+def test_closed_support_ticket_sends_one_complete_transcript_email(tmp_path, monkeypatch, close_reason):
     client = _client(tmp_path, monkeypatch)
     token = _enroll(client)
     monkeypatch.setenv("IPVERITY_SMTP_USERNAME", "ipverityofficial@gmail.com")
@@ -302,7 +303,7 @@ def test_closed_support_ticket_sends_one_complete_transcript_email(tmp_path, mon
         "phone": "+923001234567",
         "opened_at": "2026-12-06T10:00:00+00:00",
         "closed_at": "2026-12-06T10:15:00+00:00",
-        "close_reason": "customer_inactive",
+        "close_reason": close_reason,
         "consent_to_email": True,
         "messages": [
             {"role": "user", "content": "My report is not exporting.", "created_at": "10:01"},
@@ -366,3 +367,54 @@ def test_closed_support_ticket_rejects_non_gmail_contact(tmp_path, monkeypatch):
         },
     )
     assert response.status_code == 422
+
+def test_failed_ticket_email_can_be_retried_without_duplicate_after_success(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_SMTP_USERNAME", "ipverityofficial@gmail.com")
+    monkeypatch.setenv("IPVERITY_SMTP_APP_PASSWORD", "test-app-password")
+    monkeypatch.setenv("IPVERITY_SUPPORT_RECIPIENT", "cypherXsamii@gmail.com")
+    sent = []
+    state = {"fail": True}
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def ehlo(self): pass
+        def starttls(self): pass
+        def login(self, *args): pass
+        def send_message(self, message):
+            if state["fail"]:
+                raise service.smtplib.SMTPException("temporary test failure")
+            sent.append(message)
+
+    monkeypatch.setattr(service.smtplib, "SMTP", FakeSMTP)
+    headers = {"Authorization": f"Bearer {token}"}
+    payload = {
+        "ticket_id": "IPV-SUP-20261206-RETRY123",
+        "full_name": "Test Customer",
+        "email": "customer@gmail.com",
+        "phone": "+923001234567",
+        "opened_at": "2026-12-06T10:00:00+00:00",
+        "closed_at": "2026-12-06T10:15:00+00:00",
+        "close_reason": "ai_resolved",
+        "consent_to_email": True,
+        "messages": [{"role": "user", "content": "It is fixed now.", "created_at": "10:15"}],
+    }
+    failed = client.post("/v1/support/tickets/close", headers=headers, json=payload)
+    assert failed.status_code == 502
+    with service._db() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM support_email_deliveries WHERE ticket_id=?",
+            (payload["ticket_id"],),
+        ).fetchone()[0]
+    assert count == 0
+    state["fail"] = False
+    retried = client.post("/v1/support/tickets/close", headers=headers, json=payload)
+    duplicate = client.post("/v1/support/tickets/close", headers=headers, json=payload)
+    assert retried.status_code == 200
+    assert retried.json()["status"] == "sent"
+    assert duplicate.status_code == 200
+    assert duplicate.json()["status"] == "already_sent"
+    assert len(sent) == 1
