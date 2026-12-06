@@ -844,6 +844,24 @@ class FFraudTestWorker(QObject):
             self.failed.emit("FFraud key verification failed: " + str(exc)[:180])
 
 
+class OptionalProviderTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, provider_id: str, api_key: str) -> None:
+        super().__init__()
+        self.provider_id = provider_id
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            result = test_provider_key(self.provider_id, self.api_key, timeout=8.0)
+            result["provider_id"] = self.provider_id
+            self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
 class NewsFeedWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
