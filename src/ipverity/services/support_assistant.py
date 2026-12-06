@@ -277,3 +277,89 @@ def requires_human_support(question: str, result: dict[str, Any] | None = None) 
     explicit_request = any(f" {_normalize(phrase)} " in normalized for phrase in _HUMAN_SUPPORT_PHRASES)
     verified_escalation = isinstance(result, dict) and result.get("escalation_required") is True
     return explicit_request or verified_escalation
+
+
+
+_TECHNICAL_PROBLEM_PHRASES = (
+    "crash", "crashes", "crashed", "not opening", "won't open", "doesn't open",
+    "not working", "isn't working", "stopped working", "freezes", "frozen",
+    "exception", "traceback", "error", "failed to start", "cannot launch",
+    "app closes", "blank screen", "stuck", "hangs", "keeps failing",
+    "kaam nahi kar", "kam nahi kar", "open nahi ho", "khul nahi", "band ho jati",
+    "crash ho", "error aa", "masla aa", "problem aa", "nahi chal raha",
+    "nahi chal rahi", "ruk jata", "hang ho",
+)
+_RESOLVED_PHRASES = (
+    "fixed", "working now", "works now", "resolved", "solved", "issue is gone",
+    "theek ho gaya", "theek hogaya", "ab chal raha", "ab chal rahi",
+    "masla hal", "problem solve", "ab sahi hai",
+)
+
+
+def is_technical_problem_report(question: str) -> bool:
+    """Detect a likely IPVerity malfunction; this only starts diagnosis, not escalation."""
+    normalized = _normalize(question)
+    raw = unicodedata.normalize("NFKC", question).casefold()
+    return any(_normalize(phrase) in normalized for phrase in _TECHNICAL_PROBLEM_PHRASES) or any(
+        phrase in raw for phrase in ("خرابی", "ایرر", "کریش", "نہیں چل", "کام نہیں کر", "مسئلہ")
+    )
+
+
+def customer_says_issue_resolved(question: str) -> bool:
+    normalized = _normalize(question)
+    raw = unicodedata.normalize("NFKC", question).casefold()
+    return any(_normalize(phrase) in normalized for phrase in _RESOLVED_PHRASES) or any(
+        phrase in raw for phrase in ("مسئلہ حل", "اب ٹھیک", "اب چل رہا", "اب چل رہی")
+    )
+
+
+def technical_diagnostic_prompt(language: str) -> str:
+    """Ask for safe diagnostic facts before escalating a technical issue."""
+    prompts = {
+        "roman_urdu": (
+            "Main pehle issue diagnose karne ki koshish karta hoon. Meherbani karke yeh 3 details bhejein: "
+            "(1) exact error message ya screenshot ka text, (2) IPVerity version, "
+            "(3) issue se pehle aap ne kaunsa step kiya tha? "
+            "API keys, passwords, proxy credentials ya private data share na karein. "
+            "Details milne ke baad main verified troubleshooting bataunga; agar masla phir bhi solve na hua "
+            "to ticket human support ko bhej diya jayega."
+        ),
+        "urdu": (
+            "میں پہلے مسئلے کی تشخیص کرنے کی کوشش کرتا ہوں۔ براہِ کرم یہ 3 تفصیلات بھیجیں: "
+            "(1) exact error message یا screenshot کا متن، (2) IPVerity version، "
+            "(3) مسئلے سے پہلے آپ نے کون سا step کیا تھا؟ "
+            "API keys، passwords، proxy credentials یا private data شیئر نہ کریں۔ "
+            "تفصیلات ملنے کے بعد میں verified troubleshooting بتاؤں گا؛ اگر مسئلہ پھر بھی حل نہ ہوا "
+            "تو ticket human support کو بھیج دیا جائے گا۔"
+        ),
+        "english": (
+            "I'll try to diagnose this first. Please send these 3 details: "
+            "(1) the exact error message or the text shown in the screenshot, "
+            "(2) your IPVerity version, and (3) the step you took immediately before the issue. "
+            "Do not share API keys, passwords, proxy credentials or private data. "
+            "I'll use those details to provide verified troubleshooting; if the issue remains unresolved, "
+            "the ticket will be escalated to human support."
+        ),
+    }
+    return prompts.get(language, prompts["english"])
+
+
+def technical_escalation_message(language: str) -> str:
+    messages = {
+        "roman_urdu": (
+            "Di hui details ke baad bhi main is technical issue ka verified hal confirm nahi kar sakta. "
+            "Is liye ticket human support specialist ko follow-up ke liye bheja ja raha hai. "
+            f"WhatsApp: {SUPPORT_WHATSAPP} | Email: {SUPPORT_EMAIL}."
+        ),
+        "urdu": (
+            "دی گئی تفصیلات کے بعد بھی میں اس technical مسئلے کا verified حل confirm نہیں کر سکتا۔ "
+            "اس لیے ticket کو human support specialist کے follow-up کے لیے بھیجا جا رہا ہے۔ "
+            f"WhatsApp: {SUPPORT_WHATSAPP} | Email: {SUPPORT_EMAIL}۔"
+        ),
+        "english": (
+            "I still cannot confirm a verified fix from the details provided, so this ticket is being "
+            "escalated to a human support specialist for follow-up. "
+            f"WhatsApp: {SUPPORT_WHATSAPP} | Email: {SUPPORT_EMAIL}."
+        ),
+    }
+    return messages.get(language, messages["english"])
