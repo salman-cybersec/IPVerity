@@ -51,6 +51,7 @@ from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
+    create_local_support_ticket,
 )
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
@@ -1387,6 +1388,9 @@ class MainWindow(QMainWindow):
         heading = QLabel("IPVerity Support")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
+        self.support_ticket_label = QLabel("Ticket: will be created after support setup")
+        self.support_ticket_label.setObjectName("muted")
+        layout.addWidget(self.support_ticket_label)
         description = QLabel("Ask about IPVerity scans, IP intelligence, reports, settings, installation, and troubleshooting. This built-in assistant does not use a paid AI service.")
         description.setWordWrap(True)
         description.setObjectName("muted")
@@ -1464,6 +1468,8 @@ class MainWindow(QMainWindow):
         self.support_input.setVisible(profile is not None)
         self.support_send_button.setVisible(profile is not None)
         if profile:
+            self.current_support_ticket_id = create_local_support_ticket()
+            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
             self.support_phone_input.setText(profile["phone"])
@@ -1478,6 +1484,8 @@ class MainWindow(QMainWindow):
                 self.support_phone_input.text(),
             )
             self.support_profile_group.setVisible(False)
+            self.current_support_ticket_id = create_local_support_ticket()
+            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self.support_chat_view.setVisible(True)
             self.support_email_consent.setVisible(True)
             self.support_input.setVisible(True)
