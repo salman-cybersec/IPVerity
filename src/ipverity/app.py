@@ -64,6 +64,7 @@ from ipverity.storage import (
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
     save_investigation_case, save_lookup, save_proxy_checks,
 )
+from ipverity.services.plan_limits import count_proxy_batch_entries, proxy_batch_limit
 
 
 def _create_fallback_window_icon() -> QIcon:
@@ -1251,6 +1252,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
+        tabs.addTab(self._scroll_page(self._build_terms_tab()), "Terms & Policy")
         self.main_tabs = tabs
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
@@ -3191,7 +3193,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(overview)
         intro = QLabel("IP Quality Lookup")
         intro.setObjectName("sectionTitle")
-        description = QLabel("Enter an IP address to analyze its quality, reputation, country, ASN and network.")
+        description = QLabel("Enter an IP address to analyze its quality, reputation, country, ASN and network. Lookup starts immediately; device-enrollment limits do not apply.")
         description.setObjectName("muted")
         layout.addWidget(intro)
         layout.addWidget(description)
@@ -3533,8 +3535,9 @@ class MainWindow(QMainWindow):
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         note = QLabel(
-            "Paste proxies you own or are authorized to test. One entry per line; "
-            "maximum 5,000 entries. Credentials are masked in displayed results."
+            "Paste proxies you own or are authorized to test. One entry per line. "
+            "Without an optional intelligence API key: maximum 100 entries per batch; "
+            "with a configured intelligence key: maximum 5,000 entries. Credentials are masked."
         )
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -3781,6 +3784,57 @@ class MainWindow(QMainWindow):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
+        plan_note = QLabel(
+            "FREE PLAN (no optional intelligence API key): up to 100 proxies per batch. "
+            "When a batch finishes, you can start another batch of up to 100. "
+            "This is a per-run limit, not a daily or lifetime quota."
+        )
+        plan_note.setObjectName("muted")
+        plan_note.setWordWrap(True)
+        layout.addWidget(plan_note)
+        return tab
+
+    def _build_terms_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        heading = QLabel("Terms & Policy")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+
+        sections = [
+            ("Free Plan — Bulk Proxy Checker",
+             "Without an optional IP intelligence API key, each bulk run is limited to 100 proxy entries. "
+             "After that batch completes, you may start another batch of up to 100. This is a per-run limit, "
+             "not a daily, monthly, or lifetime quota. With a configured optional intelligence API key, "
+             "the application allows up to 5,000 entries per run; third-party provider quotas still apply."),
+            ("IP Lookup Availability",
+             "IP Lookup starts immediately when you submit an address. It is not subject to the device-enrollment "
+             "rate limit and does not require a five-minute waiting period. Provider-specific outages or rate limits "
+             "may affect that provider only; available results should still be shown without waiting for every source."),
+            ("Device Enrollment Rate Limit",
+             "The limit of five attempts per minute per source IP applies only to connecting or enrolling a PC "
+             "with the private service. It does not apply to IP Lookup or ordinary bulk proxy connectivity checks."),
+            ("Authorized Use",
+             "Only check IP addresses and proxy endpoints you own or have explicit permission to assess. "
+             "Do not use IPVerity to access systems, networks, or services without authorization."),
+            ("Provider Data and Accuracy",
+             "Third-party data may be delayed, incomplete, unavailable, or inconsistent. IPVerity must not treat "
+             "missing data as proof that an IP is safe, and must not invent a zero score when evidence is unavailable. "
+             "Geolocation is approximate and risk scores are indicators, not proof of wrongdoing."),
+            ("Credentials and Privacy",
+             "Optional API keys are stored in the operating-system credential manager. Never paste API keys or "
+             "proxy passwords into support chat. Local lookup and proxy history remain on this device unless you "
+             "explicitly choose a feature that transmits information to an external provider or support service."),
+        ]
+        for title_text, body_text in sections:
+            panel = QGroupBox(title_text)
+            panel_layout = QVBoxLayout(panel)
+            body = QLabel(body_text)
+            body.setWordWrap(True)
+            body.setObjectName("muted")
+            panel_layout.addWidget(body)
+            layout.addWidget(panel)
+        layout.addStretch()
         return tab
 
     def _build_auth_proxy_tab(self) -> QWidget:
@@ -4991,6 +5045,7 @@ class MainWindow(QMainWindow):
             self._proxy_duplicate_count = 0
         resume_endpoints = list(getattr(self, "_proxy_pending_endpoints", [])) if resume else None
         raw = self.proxy_input.toPlainText()
+        entry_count = len(resume_endpoints or []) if resume else count_proxy_batch_entries(raw)
         if not resume:
             self._proxy_source_lines = raw.splitlines()
         if resume and not resume_endpoints:
@@ -5000,6 +5055,23 @@ class MainWindow(QMainWindow):
         if not resume and not raw.strip():
             self.proxy_status.setText("Paste at least one proxy entry first.")
             return
+        if not resume:
+            has_intelligence_key = False
+            for getter in (get_ipqualityscore_key, get_ffraud_key, get_proxycheck_key, get_private_device_token):
+                try:
+                    has_intelligence_key = has_intelligence_key or bool(getter())
+                except CredentialStoreError:
+                    continue
+            batch_limit = proxy_batch_limit(has_api_key=has_intelligence_key)
+            if entry_count > batch_limit:
+                plan_name = "configured-key" if has_intelligence_key else "Free Plan (no API key)"
+                message = (
+                    f"{plan_name} limit: maximum {batch_limit:,} proxy entries per batch. "
+                    "Complete this batch, then start another batch to continue."
+                )
+                self.proxy_status.setText(message)
+                QMessageBox.information(self, "Bulk batch limit", message)
+                return
         if resume:
             self._proxy_resume_base_results = [dict(item) for item in self._proxy_results]
             self._proxy_resume_inflight_endpoints = list(resume_endpoints or [])
@@ -5035,10 +5107,6 @@ class MainWindow(QMainWindow):
         # Start the elapsed-time clock for live throughput and ETA reporting.
         self._proxy_run_started_at = time.perf_counter()
         # Tune concurrency and bounded timeouts from the batch size automatically.
-        entry_count = sum(
-            1 for line in raw.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        )
         auto_settings = recommend_proxy_settings(entry_count)
         self.proxy_concurrency.setValue(auto_settings["concurrency"])
         self.proxy_timeout.setValue(auto_settings["timeout"])
