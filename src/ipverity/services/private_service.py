@@ -93,3 +93,29 @@ def lookup_central_ffraud(ip: str, *, device_token: str) -> dict:
     if not device_token:
         raise PrivateServiceError("This PC is not enrolled in the private service.")
     return _request("POST", "/v1/ffraud/ip", token=device_token, payload={"ip": str(address)})
+
+
+def lookup_central_ffraud_batch(ips: list[str], *, device_token: str) -> list[dict]:
+    if not ips or len(ips) > 100:
+        raise ValueError("Central FFraud batches must contain between 1 and 100 IPs.")
+    normalized = []
+    for value in ips:
+        address = ipaddress.ip_address(value.strip())
+        if not address.is_global:
+            raise ValueError("Only public IP addresses can be checked.")
+        normalized.append(str(address))
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the private service.")
+    result = _request(
+        "POST", "/v1/ffraud/batch", token=device_token,
+        payload={"ips": normalized}, timeout=25.0,
+    )
+    rows = result.get("results")
+    if not isinstance(rows, list) or len(rows) != len(normalized):
+        raise PrivateServiceError("Central FFraud returned an invalid batch result.")
+    output = []
+    for ip, row in zip(normalized, rows):
+        if not isinstance(row, dict) or row.get("ip") != ip:
+            raise PrivateServiceError("Central FFraud batch response did not match the requested IPs.")
+        output.append(row)
+    return output
