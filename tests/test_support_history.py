@@ -142,3 +142,22 @@ def test_support_messages_are_scoped_to_ticket_and_legacy_rows_migrate(tmp_path:
     with sqlite3.connect(database) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(support_messages)")}
     assert "ticket_id" in columns
+
+
+
+def test_local_support_ticket_closes_once_with_reason(tmp_path: Path):
+    import sqlite3
+    from ipverity.services.support_history import close_local_support_ticket, create_local_support_ticket
+
+    database = tmp_path / "ipverity.sqlite3"
+    ticket_id = create_local_support_ticket(path=database)
+
+    assert close_local_support_ticket(ticket_id, "customer_inactive", path=database) is True
+    assert close_local_support_ticket(ticket_id, "customer_inactive", path=database) is False
+    with sqlite3.connect(database) as connection:
+        closed_at, reason = connection.execute(
+            "SELECT closed_at, close_reason FROM local_support_tickets WHERE ticket_id = ?",
+            (ticket_id,),
+        ).fetchone()
+    assert closed_at
+    assert reason == "customer_inactive"
