@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import html
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,7 @@ from ipverity.services.credentials import (
     delete_ffraud_key, get_ffraud_key, save_ffraud_key,
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
+from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
@@ -758,6 +760,17 @@ class FFraudTestWorker(QObject):
             self.failed.emit("FFraud key verification failed: " + str(exc)[:180])
 
 
+class NewsFeedWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(fetch_security_news(timeout=7.0, max_items=30))
+        except Exception as exc:
+            self.failed.emit("Cybersecurity news refresh failed: " + str(exc)[:180])
+
+
 class FFraudEmailWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
@@ -1037,8 +1050,15 @@ class MainWindow(QMainWindow):
         self._proxy_live_timer.setInterval(100)
         self._proxy_live_timer.timeout.connect(self.flush_proxy_live_results)
         self._last_lookup_result: dict[str, Any] | None = None
+        self._news_thread: QThread | None = None
+        self._news_worker: NewsFeedWorker | None = None
         self.preferences = load_preferences()
         self._build_ui()
+        self._news_timer = QTimer(self)
+        self._news_timer.setInterval(15 * 60 * 1000)
+        self._news_timer.timeout.connect(self.start_news_refresh)
+        self._news_timer.start()
+        self.start_news_refresh()
 
     def _scroll_page(self, page: QWidget) -> QScrollArea:
         area = QScrollArea()
@@ -1080,6 +1100,7 @@ class MainWindow(QMainWindow):
 
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
+        tabs.addTab(self._scroll_page(self._build_news_tab()), "Security News")
         tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
         tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")
         tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
@@ -1176,6 +1197,124 @@ class MainWindow(QMainWindow):
         except OSError:
             # Theme still applies for this session if local storage is unavailable.
             pass
+
+    def _build_news_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(14)
+
+        title = QLabel("Cybersecurity News & Threat Updates")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel(
+            "Recent headlines from established cybersecurity news and official advisory feeds. "
+            "Articles open at their original publishers."
+        )
+        subtitle.setObjectName("muted")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        controls = QHBoxLayout()
+        self.news_status = QLabel("Loading latest headlines…")
+        self.news_status.setObjectName("muted")
+        controls.addWidget(self.news_status, 1)
+        self.news_refresh_button = QPushButton("Refresh news")
+        self.news_refresh_button.clicked.connect(self.start_news_refresh)
+        controls.addWidget(self.news_refresh_button)
+        layout.addLayout(controls)
+
+        self.news_cards_layout = QVBoxLayout()
+        self.news_cards_layout.setSpacing(10)
+        layout.addLayout(self.news_cards_layout)
+        layout.addStretch()
+        return page
+
+    def start_news_refresh(self) -> None:
+        if self._news_thread is not None and self._news_thread.isRunning():
+            return
+        self.news_refresh_button.setEnabled(False)
+        self.news_status.setText("Checking cybersecurity news feeds…")
+        thread = QThread(self)
+        worker = NewsFeedWorker()
+        self._news_thread = thread
+        self._news_worker = worker
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self.show_security_news)
+        worker.failed.connect(self.show_security_news_error)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._clear_news_thread)
+        thread.start()
+
+    def _clear_news_thread(self) -> None:
+        self._news_worker = None
+        self._news_thread = None
+        if hasattr(self, "news_refresh_button"):
+            self.news_refresh_button.setEnabled(True)
+
+    def show_security_news(self, payload: dict[str, Any]) -> None:
+        while self.news_cards_layout.count():
+            item = self.news_cards_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        items = payload.get("items") if isinstance(payload, dict) else []
+        items = items if isinstance(items, list) else []
+        sources = payload.get("sources") if isinstance(payload, dict) else []
+        available = sum(source.get("status") == "available" for source in sources if isinstance(source, dict))
+        self.news_status.setText(
+            f"{len(items)} headlines · {available}/{len(sources)} feeds available · "
+            f"Updated {str(payload.get('checked_at', '')).replace('T', ' ')[:19]} UTC"
+        )
+        if not items:
+            empty = QLabel("No headlines were returned. Use Refresh news to try again later.")
+            empty.setObjectName("muted")
+            self.news_cards_layout.addWidget(empty)
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            url = str(entry.get("url", ""))
+            if not url.startswith("https://"):
+                continue
+            card = QFrame()
+            card.setObjectName("panel")
+            card_layout = QVBoxLayout(card)
+            link = QLabel(
+                '<a href="' + html.escape(url, quote=True) + '">'
+                + html.escape(str(entry.get("title", "Untitled story"))) + "</a>"
+            )
+            link.setOpenExternalLinks(True)
+            link.setTextFormat(Qt.TextFormat.RichText)
+            link.setWordWrap(True)
+            link.setStyleSheet("font-size: 14px; font-weight: 700;")
+            card_layout.addWidget(link)
+            summary = QLabel(html.escape(str(entry.get("summary", ""))))
+            summary.setTextFormat(Qt.TextFormat.PlainText)
+            summary.setWordWrap(True)
+            summary.setObjectName("muted")
+            card_layout.addWidget(summary)
+            metadata = QLabel(
+                html.escape(str(entry.get("source", "News feed")))
+                + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
+            )
+            metadata.setObjectName("muted")
+            card_layout.addWidget(metadata)
+            self.news_cards_layout.addWidget(card)
+        if sources:
+            feed_line = "Feed status: " + " · ".join(
+                f"{source.get('name')}: {source.get('status')}"
+                for source in sources if isinstance(source, dict)
+            )
+            source_label = QLabel(html.escape(feed_line))
+            source_label.setObjectName("muted")
+            source_label.setWordWrap(True)
+            self.news_cards_layout.addWidget(source_label)
+
+    def show_security_news_error(self, message: str) -> None:
+        self.news_status.setText(message)
 
     def _build_dashboard_tab(self) -> QWidget:
         tab = QWidget()
