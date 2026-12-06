@@ -872,11 +872,13 @@ class ProxyBatchWorker(QObject):
         retry_attempts: int = 1,
         ipqs_api_key: str | None = None,
         ffraud_api_key: str | None = None,
+        proxycheck_api_key: str | None = None,
         default_scheme: str = "socks5",
     ) -> None:
         super().__init__()
         self.ipqs_api_key = ipqs_api_key
         self.ffraud_api_key = ffraud_api_key
+        self.proxycheck_api_key = proxycheck_api_key
         self.default_scheme = default_scheme
         self.raw_text = raw_text
         self.concurrency = concurrency
@@ -1012,6 +1014,7 @@ class ProxyBatchWorker(QObject):
                     cancel_event=self.cancel_event,
                     ipqs_api_key=self.ipqs_api_key,
                     ffraud_api_key=self.ffraud_api_key,
+                    proxycheck_api_key=self.proxycheck_api_key,
                 )
             else:
                 self.stage.emit("Connectivity checks complete — exit IP enrichment skipped.")
@@ -4881,6 +4884,10 @@ class MainWindow(QMainWindow):
             ffraud_api_key = get_ffraud_key() if self.proxy_enrich_exit_ips.isChecked() else None
         except CredentialStoreError:
             ffraud_api_key = None
+        try:
+            proxycheck_api_key = get_proxycheck_key() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            proxycheck_api_key = None
         worker = ProxyBatchWorker(
             raw, concurrency,
             endpoints_override=resume_endpoints,
@@ -4890,6 +4897,7 @@ class MainWindow(QMainWindow):
             retry_attempts=self.proxy_retry_attempts.value(),
             ipqs_api_key=ipqs_api_key,
             ffraud_api_key=ffraud_api_key,
+            proxycheck_api_key=proxycheck_api_key,
             default_scheme="http",
         )
         worker.progress.connect(self.update_proxy_progress)
