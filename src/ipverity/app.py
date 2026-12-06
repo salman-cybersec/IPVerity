@@ -54,7 +54,7 @@ from ipverity.services.private_service import (
     lookup_central_ffraud, fetch_central_security_news,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
-from ipverity.services.ipqualityscore import lookup_ipqualityscore
+from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key\nfrom ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
 from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
