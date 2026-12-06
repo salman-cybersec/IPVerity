@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices, QUrl
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
@@ -95,6 +95,18 @@ def ip_quality_band(score: Any) -> tuple[str, str]:
     if score <= 50:
         return "Normal", "#d97706"
     return "Critical", "#dc2626"
+
+
+def coordinate_map_url(latitude: Any, longitude: Any) -> str | None:
+    """Return a safe map URL only for finite, in-range IP geolocation coordinates."""
+    if (
+        isinstance(latitude, bool) or not isinstance(latitude, (int, float))
+        or not math.isfinite(latitude) or not -90 <= latitude <= 90
+        or isinstance(longitude, bool) or not isinstance(longitude, (int, float))
+        or not math.isfinite(longitude) or not -180 <= longitude <= 180
+    ):
+        return None
+    return f"https://www.google.com/maps?q={latitude:.6f},{longitude:.6f}"
 
 
 def filter_lookup_history(
@@ -4292,6 +4304,23 @@ class MainWindow(QMainWindow):
             "Longitude": result.get("longitude"),
             "Calling code": result.get("calling_code"),
         })
+        map_url = coordinate_map_url(result.get("latitude"), result.get("longitude"))
+        if map_url:
+            map_group = QGroupBox("APPROXIMATE IP LOCATION")
+            map_layout = QVBoxLayout(map_group)
+            map_note = QLabel(
+                "IP geolocation is an estimate based on network registration and provider data. "
+                "It is not the device's live GPS location."
+            )
+            map_note.setWordWrap(True)
+            map_note.setObjectName("muted")
+            map_layout.addWidget(map_note)
+            map_button = QPushButton("Open approximate coordinates in Google Maps")
+            map_button.clicked.connect(
+                lambda _checked=False, url=map_url: QDesktopServices.openUrl(QUrl(url))
+            )
+            map_layout.addWidget(map_button)
+            self.result_layout.addWidget(map_group)
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),
             "Company / Organization": result.get("organization"),
