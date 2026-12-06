@@ -81,3 +81,15 @@ def test_support_customer_rejects_demo_email_addresses(tmp_path: Path, email):
 
     with pytest.raises(ValueError, match="demo or sample"):
         save_support_customer("Test Customer", email, "+923001234567", path=tmp_path / "ipverity.sqlite3")
+
+
+def test_local_support_tickets_are_unique(tmp_path: Path):
+    from ipverity.services.support_history import create_local_support_ticket
+
+    database = tmp_path / "ipverity.sqlite3"
+    first = create_local_support_ticket(path=database)
+    second = create_local_support_ticket(path=database)
+
+    assert first.startswith("IPV-SUP-")
+    assert second.startswith("IPV-SUP-")
+    assert first != second
