@@ -2252,7 +2252,18 @@ class MainWindow(QMainWindow):
         }
         if result.get("email"):
             values["Email address"] = result["email"]
-        self._add_result_section("EMAIL INTELLIGENCE RESULT", values)
+        if values:
+            group = QGroupBox("EMAIL INTELLIGENCE RESULT")
+            form = QFormLayout(group)
+            for key, value in values.items():
+                value_label = QLabel(str(value))
+                value_label.setWordWrap(True)
+                form.addRow(key, value_label)
+            self.ffraud_email_result_layout.addWidget(group)
+        else:
+            empty = QLabel("The provider returned no displayable email intelligence fields.")
+            empty.setObjectName("muted")
+            self.ffraud_email_result_layout.addWidget(empty)
         source = QLabel("Source: FFraud email intelligence")
         source.setObjectName("muted")
         self.ffraud_email_result_layout.addWidget(source)
