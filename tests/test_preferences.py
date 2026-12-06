@@ -6,7 +6,7 @@ def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
     assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": ""}
     saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": ""}, path)
-    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light"}
+    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": ""}
     assert load_preferences(path) == saved
 
 
@@ -26,7 +26,7 @@ def test_proxy_concurrency_can_use_full_checker_limit():
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light"}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": ""}
 
 
 def test_clear_history_preserves_empty_dashboard(tmp_path):
