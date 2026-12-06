@@ -3111,8 +3111,12 @@ class MainWindow(QMainWindow):
             ffraud_api_key = get_ffraud_key()
         except CredentialStoreError:
             ffraud_api_key = None
+        try:
+            proxycheck_api_key = get_proxycheck_key()
+        except CredentialStoreError:
+            proxycheck_api_key = None
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key),
             self.show_proxy_detector_result,
             self.show_proxy_detector_error,
         )
