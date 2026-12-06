@@ -895,12 +895,14 @@ class ProxyBatchWorker(QObject):
         ipqs_api_key: str | None = None,
         ffraud_api_key: str | None = None,
         proxycheck_api_key: str | None = None,
+        private_device_token: str | None = None,
         default_scheme: str = "socks5",
     ) -> None:
         super().__init__()
         self.ipqs_api_key = ipqs_api_key
         self.ffraud_api_key = ffraud_api_key
         self.proxycheck_api_key = proxycheck_api_key
+        self.private_device_token = private_device_token
         self.default_scheme = default_scheme
         self.raw_text = raw_text
         self.concurrency = concurrency
@@ -1036,6 +1038,7 @@ class ProxyBatchWorker(QObject):
                     cancel_event=self.cancel_event,
                     ipqs_api_key=self.ipqs_api_key,
                     ffraud_api_key=self.ffraud_api_key,
+                    private_device_token=self.private_device_token,
                     proxycheck_api_key=self.proxycheck_api_key,
                 )
             else:
@@ -5052,6 +5055,10 @@ class MainWindow(QMainWindow):
             proxycheck_api_key = get_proxycheck_key() if self.proxy_enrich_exit_ips.isChecked() else None
         except CredentialStoreError:
             proxycheck_api_key = None
+        try:
+            private_device_token = get_private_device_token() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            private_device_token = None
         worker = ProxyBatchWorker(
             raw, concurrency,
             endpoints_override=resume_endpoints,
@@ -5062,6 +5069,7 @@ class MainWindow(QMainWindow):
             ipqs_api_key=ipqs_api_key,
             ffraud_api_key=ffraud_api_key,
             proxycheck_api_key=proxycheck_api_key,
+            private_device_token=private_device_token,
             default_scheme="http",
         )
         worker.progress.connect(self.update_proxy_progress)
