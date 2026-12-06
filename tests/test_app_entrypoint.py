@@ -1023,3 +1023,27 @@ def test_bulk_proxy_checker_keeps_duplicate_input_rows_for_individual_results():
     assert "preserve_duplicates=True" in worker
     assert "Duplicate entries included: {duplicates}" in source
     assert "Duplicates skipped:" not in source
+
+
+def test_coordinate_map_url_accepts_valid_ip_geolocation_and_rejects_invalid_values():
+    import math
+    from ipverity.app import coordinate_map_url
+
+    assert coordinate_map_url(31.418, 73.079) == (
+        "https://www.google.com/maps?q=31.418000,73.079000"
+    )
+    assert coordinate_map_url(-90, -180) == (
+        "https://www.google.com/maps?q=-90.000000,-180.000000"
+    )
+    assert coordinate_map_url(True, 10) is None
+    assert coordinate_map_url(91, 10) is None
+    assert coordinate_map_url(10, 181) is None
+    assert coordinate_map_url(float("nan"), 10) is None
+    assert coordinate_map_url(10, float("inf")) is None
+
+
+def test_lookup_report_explains_ip_location_is_not_live_gps():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "APPROXIMATE IP LOCATION" in source
+    assert "not the device's live GPS location" in source
+    assert "Open approximate coordinates in Google Maps" in source
