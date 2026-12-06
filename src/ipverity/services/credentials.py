@@ -126,3 +126,38 @@ def delete_ffraud_key() -> None:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The FFraud API key could not be removed from the OS credential store.") from exc
+
+
+PROXYCHECK_ACCOUNT = "proxycheck-api-key"
+
+
+def save_proxycheck_key(value: str) -> None:
+    """Save the ProxyCheck.io API key in the OS credential manager."""
+    secret = value.strip()
+    if not secret:
+        raise ValueError("Enter a ProxyCheck API key before saving.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, PROXYCHECK_ACCOUNT, secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The ProxyCheck API key could not be saved to the OS credential store.") from exc
+
+
+def get_proxycheck_key() -> str | None:
+    """Return the saved ProxyCheck key, or None when not configured."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, PROXYCHECK_ACCOUNT)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The ProxyCheck API key could not be read from the OS credential store.") from exc
+
+
+def delete_proxycheck_key() -> None:
+    """Remove the ProxyCheck key from the OS credential manager."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, PROXYCHECK_ACCOUNT)
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The ProxyCheck API key could not be removed from the OS credential store.") from exc
