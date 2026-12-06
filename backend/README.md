@@ -59,3 +59,13 @@ Enrollment returns a device token once. The desktop client must store it in the
 operating-system credential manager. Revoke a device by setting its `revoked`
 column to 1 in the service database. Do not email support conversations without
 clear user notice and affirmative consent.
+
+
+## Shared cybersecurity news
+
+- Enrolled desktop clients call `GET /v1/news` with their per-device bearer token.
+- The service aggregates public RSS/Atom headlines centrally from The Hacker News, BleepingComputer, CISA Advisories, CISA News, CISA ICS Advisories, and Krebs on Security.
+- The shared cache refreshes at most once every 15 minutes when clients request news; the desktop app polls in the background every 15 minutes. All enrolled PCs receive the same cached headline set.
+- A feed outage does not erase the last successful cached articles. Feed status is returned separately.
+- News is informational only. Article text or an IP address mentioned in an article is never converted into malicious-IP evidence or a risk-score signal.
+- The desktop keeps its existing direct public-feed reader as a fallback when this service is not configured or temporarily unavailable.
