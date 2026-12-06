@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ipverity.services.support_assistant import answer_support_question
+from ipverity.services.support_assistant import answer_support_question, requires_human_support
 
 
 def test_answers_supported_ip_lookup_question():
@@ -40,3 +40,27 @@ def test_empty_question_is_refused():
 def test_non_string_question_is_safe():
     result = answer_support_question(None)  # type: ignore[arg-type]
     assert result["answered"] is False
+
+
+
+def test_explicit_english_human_request_triggers_escalation():
+    result = answer_support_question("I want to talk to a human agent")
+    assert requires_human_support("I want to talk to a human agent", result) is True
+
+
+def test_explicit_roman_urdu_human_request_triggers_escalation():
+    result = answer_support_question("Mujhe insan se baat karni hai")
+    assert requires_human_support("Mujhe insan se baat karni hai", result) is True
+
+
+def test_unsupported_question_triggers_human_escalation():
+    result = answer_support_question("Can you recover my hacked social media account?")
+    assert result["answered"] is False
+    assert requires_human_support("Can you recover my hacked social media account?", result) is True
+
+
+def test_supported_question_does_not_escalate_without_human_request():
+    question = "How do I lookup an IPv6 address?"
+    result = answer_support_question(question)
+    assert result["answered"] is True
+    assert requires_human_support(question, result) is False
