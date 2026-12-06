@@ -334,3 +334,23 @@ def test_existing_open_ticket_is_attached_when_customer_profile_is_added(tmp_pat
         "I already started a support chat"
     )
 
+def test_support_email_outbox_keeps_large_multilingual_transcript(tmp_path: Path):
+    from ipverity.services.support_history import (
+        queue_support_email_delivery, pending_support_email_deliveries,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    ticket_id = "IPV-SUP-20261206-URDU1234"
+    urdu_text = "مسئلہ حل کرنے کی کوشش جاری ہے۔" * 100
+    payload = {
+        "ticket_id": ticket_id,
+        "consent_to_email": True,
+        "messages": [
+            {"role": role, "content": urdu_text, "created_at": str(index)}
+            for index, role in enumerate(["user", "assistant", "user", "assistant"])
+        ],
+    }
+    assert queue_support_email_delivery(ticket_id, payload, path=database) is True
+    pending = pending_support_email_deliveries(path=database)
+    assert pending[0]["payload"] == payload
+
