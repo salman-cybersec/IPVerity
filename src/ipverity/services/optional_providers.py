@@ -39,6 +39,55 @@ PROVIDERS = {
         "headers": lambda key: {"X-OTX-API-KEY": key, "Accept": "application/json"},
         "params": {},
     },
+    "ipinfo": {
+        "name": "IPinfo",
+        "docs": "https://ipinfo.io/developers",
+        "url": "https://api.ipinfo.io/lite/8.8.8.8",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"token": "{KEY}"},
+    },
+    "ipdata": {
+        "name": "ipdata",
+        "docs": "https://docs.ipdata.co/docs/getting-started",
+        "url": f"https://api.ipdata.co/{TEST_IP}",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"api-key": "{KEY}"},
+    },
+    "ipregistry": {
+        "name": "IPregistry",
+        "docs": "https://ipregistry.co/docs/authentication",
+        "url": f"https://api.ipregistry.co/{TEST_IP}",
+        "headers": lambda key: {"Authorization": "ApiKey " + key, "Accept": "application/json"},
+        "params": {},
+    },
+    "ipgeolocation": {
+        "name": "IPGeolocation.io",
+        "docs": "https://ipgeolocation.io/documentation/ip-geolocation-api.html",
+        "url": "https://api.ipgeolocation.io/ipgeo",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"apiKey": "{KEY}", "ip": TEST_IP},
+    },
+    "ip2location": {
+        "name": "IP2Location.io",
+        "docs": "https://www.ip2location.io/ip2location-documentation",
+        "url": "https://api.ip2location.io/",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"key": "{KEY}", "ip": TEST_IP},
+    },
+    "ip2proxy": {
+        "name": "IP2Proxy",
+        "docs": "https://www.ip2proxy.com/development",
+        "url": "https://api.ip2proxy.com/",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"key": "{KEY}", "ip": TEST_IP, "format": "json"},
+    },
+    "ipstack": {
+        "name": "ipstack",
+        "docs": "https://ipstack.com/documentation",
+        "url": f"https://api.ipstack.com/{TEST_IP}",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"access_key": "{KEY}"},
+    },
     "ipdb": {
         "name": "IP-DB.com",
         "docs": "https://ip-db.com/en/api-docs",
@@ -64,7 +113,7 @@ def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -
     try:
         response = httpx.get(
             provider["url"],
-            params=provider["params"],
+            params={name: (key if value == "{KEY}" else value) for name, value in provider["params"].items()},
             headers=provider["headers"](key),
             timeout=timeout,
             follow_redirects=False,
@@ -95,6 +144,20 @@ def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -
         raise ProviderConnectionError("OTX returned an unexpected response.")
     if provider_id == "ipdb" and not any(k in payload for k in ("ip", "data", "abuseScore", "networkType")):
         raise ProviderConnectionError("IP-DB.com response did not contain expected IP intelligence fields.")
+    if provider_id == "ipinfo" and not (payload.get("ip") or payload.get("country")):
+        raise ProviderConnectionError("IPinfo returned no IP metadata.")
+    if provider_id == "ipdata" and not (payload.get("ip") or payload.get("country_code")):
+        raise ProviderConnectionError("ipdata returned no IP metadata.")
+    if provider_id == "ipregistry" and not (payload.get("ip") or payload.get("location") or payload.get("connection")):
+        raise ProviderConnectionError("IPregistry returned no IP metadata.")
+    if provider_id == "ipgeolocation" and not (payload.get("ip") or payload.get("country_code")):
+        raise ProviderConnectionError("IPGeolocation.io returned no IP metadata.")
+    if provider_id == "ip2location" and not (payload.get("ip") or payload.get("country_code")):
+        raise ProviderConnectionError("IP2Location.io returned no IP metadata.")
+    if provider_id == "ip2proxy" and not (payload.get("ip") or payload.get("isProxy") is not None or payload.get("proxyType")):
+        raise ProviderConnectionError("IP2Proxy returned no proxy intelligence fields.")
+    if provider_id == "ipstack" and not (payload.get("ip") or payload.get("country_code")):
+        raise ProviderConnectionError("ipstack returned no IP metadata.")
     return {
         "provider": provider["name"],
         "status": "connected",
