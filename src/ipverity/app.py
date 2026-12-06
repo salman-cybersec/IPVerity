@@ -1395,7 +1395,7 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         description.setObjectName("muted")
         layout.addWidget(description)
-        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. If you enable email sharing, the support conversation is also sent to IPVerity support for assistance. Never enter passwords or API keys.")
+        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. If you consent, your contact details and complete transcript may be emailed to IPVerity Support only when the ticket is closed. No email is sent per message. Never enter passwords or API keys.")
         privacy.setWordWrap(True)
         privacy.setObjectName("muted")
         layout.addWidget(privacy)
@@ -1448,6 +1448,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.support_chat_view, 1)
         self.support_email_consent = QCheckBox("I consent to send my saved contact details and the complete support transcript to IPVerity Support when this ticket is closed.")
         self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
+        self.support_email_consent.toggled.connect(self.save_support_email_consent)
         layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
@@ -1475,6 +1476,19 @@ class MainWindow(QMainWindow):
             self.support_phone_input.setText(profile["phone"])
         self._load_support_history()
         return page
+
+    def save_support_email_consent(self, checked: bool) -> None:
+        """Persist the user's explicit preference for a single email on ticket close."""
+        self.preferences["support_email_consent"] = bool(checked)
+        try:
+            self.preferences = save_preferences(self.preferences)
+            self.statusBar().showMessage(
+                "Support transcript email consent saved." if checked
+                else "Support transcript email sharing disabled.",
+                5000,
+            )
+        except OSError as exc:
+            QMessageBox.warning(self, "Support privacy setting", f"Could not save this preference: {exc}")
 
     def save_support_profile(self) -> None:
         try:
