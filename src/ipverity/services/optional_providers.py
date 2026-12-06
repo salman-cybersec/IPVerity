@@ -88,6 +88,14 @@ PROVIDERS = {
         "headers": lambda key: {"Accept": "application/json"},
         "params": {"access_key": "{KEY}"},
     },
+    "scamalytics": {
+        "name": "Scamalytics",
+        "docs": "https://docs.scamalytics.com/ip-fraud-risk-api/v3/",
+        "url": "https://api12.scamalytics.com/v3/",
+        "headers": lambda key: {"Accept": "application/json"},
+        "params": {"ip": TEST_IP, "test": "1"},
+        "requires_username": True,
+    },
     "ipdb": {
         "name": "IP-DB.com",
         "docs": "https://ip-db.com/en/api-docs",
@@ -104,16 +112,28 @@ class ProviderConnectionError(RuntimeError):
 
 def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -> dict[str, Any]:
     """Perform a low-volume authentication check against a fixed public test IP."""
-    provider = PROVIDERS.get(str(provider_id or "").strip().casefold())
+    provider_id = str(provider_id or "").strip().casefold()
+    provider = PROVIDERS.get(provider_id)
     key = str(api_key or "").strip()
     if provider is None:
         raise ValueError("This provider does not have a verified API integration.")
+    username = ""
+    if provider.get("requires_username"):
+        if "|" not in key:
+            raise ValueError("Enter Scamalytics credentials as username|API-key.")
+        username, key = (part.strip() for part in key.split("|", 1))
+        if not username or not key:
+            raise ValueError("Both Scamalytics username and API key are required.")
     if not key:
         raise ValueError("Enter the provider API key first.")
+    url = provider["url"] + username if provider.get("requires_username") else provider["url"]
+    params = {name: (key if value == "{KEY}" else value) for name, value in provider["params"].items()}
+    if provider.get("requires_username"):
+        params["key"] = key
     try:
         response = httpx.get(
-            provider["url"],
-            params={name: (key if value == "{KEY}" else value) for name, value in provider["params"].items()},
+            url,
+            params=params,
             headers=provider["headers"](key),
             timeout=timeout,
             follow_redirects=False,
@@ -142,6 +162,10 @@ def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -
         raise ProviderConnectionError("VirusTotal returned no IP report object.")
     if provider_id == "otx" and not isinstance(payload, dict):
         raise ProviderConnectionError("OTX returned an unexpected response.")
+    if provider_id == "scamalytics":
+        scamalytics = payload.get("scamalytics")
+        if not isinstance(scamalytics, dict) or scamalytics.get("status") != "ok":
+            raise ProviderConnectionError("Scamalytics rejected the username/key pair or the account has no available test credits.")
     if provider_id == "ipdb" and not any(k in payload for k in ("ip", "data", "abuseScore", "networkType")):
         raise ProviderConnectionError("IP-DB.com response did not contain expected IP intelligence fields.")
     if provider_id == "ipinfo" and not (payload.get("ip") or payload.get("country")):
