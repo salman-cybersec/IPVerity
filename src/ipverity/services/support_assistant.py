@@ -11,6 +11,7 @@ import unicodedata
 from typing import Any
 
 SUPPORT_EMAIL = "cypherXsamii@gmail.com"
+SUPPORT_WHATSAPP = "+923393817860"
 
 _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (
@@ -119,7 +120,7 @@ _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
 _FALLBACK = (
     "I can only help with documented IPVerity features, settings, scans, reports, "
     "installation and troubleshooting. I don't have a verified answer for that question. "
-    f"Please use Contact Support or email {SUPPORT_EMAIL}; do not include passwords, "
+    f"Please contact IPVerity Support on WhatsApp {SUPPORT_WHATSAPP} or email {SUPPORT_EMAIL}; do not include passwords, "
     "API keys or proxy credentials."
 )
 
