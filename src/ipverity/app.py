@@ -51,7 +51,8 @@ from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
-    create_local_support_ticket, close_local_support_ticket,
+    create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
+    queue_support_email_delivery, pending_support_email_deliveries, mark_support_email_delivery,
 )
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
@@ -1488,6 +1489,7 @@ class MainWindow(QMainWindow):
             self.support_phone_input.setText(profile["phone"])
             self._reset_support_idle_timers()
         self._load_support_history()
+        self._deliver_pending_support_emails()
         return page
 
     def _reset_support_idle_timers(self, *_args) -> None:
@@ -1510,6 +1512,65 @@ class MainWindow(QMainWindow):
         self.support_idle_notice.show()
         self.support_auto_close_timer.start(5 * 60 * 1000)
 
+    def _queue_closed_support_transcript(self, ticket_id: str, close_reason: str) -> None:
+        """Queue a complete transcript only when the user explicitly consented."""
+        if not self.support_email_consent.isChecked():
+            return
+        try:
+            profile = get_support_customer()
+            ticket = get_local_support_ticket(ticket_id)
+            messages = recent_support_messages(limit=500, ticket_id=ticket_id)
+            if not profile or not ticket:
+                raise ValueError("Support profile or ticket details are missing.")
+            payload = {
+                "ticket_id": ticket_id,
+                "full_name": profile["full_name"],
+                "email": profile["email"],
+                "phone": profile["phone"],
+                "opened_at": ticket["opened_at"],
+                "closed_at": ticket["closed_at"] or datetime.now(timezone.utc).isoformat(),
+                "close_reason": close_reason,
+                "messages": [
+                    {"role": row["role"], "content": row["content"], "created_at": row["created_at"]}
+                    for row in messages
+                ],
+                "consent_to_email": True,
+            }
+            queue_support_email_delivery(ticket_id, payload)
+            self._deliver_pending_support_emails()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Support transcript is saved locally; email queue failed: {exc}", 9000)
+
+    def _deliver_pending_support_emails(self) -> None:
+        """Retry queued consented transcripts when a private service is available."""
+        try:
+            pending = pending_support_email_deliveries(limit=10)
+            if not pending:
+                return
+            token = get_private_device_token()
+            if not token:
+                self.statusBar().showMessage(
+                    f"{len(pending)} consented support transcript(s) queued until this PC connects to Support.",
+                    9000,
+                )
+                return
+            for item in pending:
+                try:
+                    result = deliver_support_email(item["payload"], device_token=token)
+                    mark_support_email_delivery(item["ticket_id"], sent=True)
+                    self.statusBar().showMessage(
+                        f"Support ticket {item['ticket_id']} transcript email: {result.get('status', 'sent')}.",
+                        9000,
+                    )
+                except Exception as exc:
+                    mark_support_email_delivery(item["ticket_id"], sent=False, error=str(exc))
+                    self.statusBar().showMessage(
+                        f"Support transcript remains queued for retry: {exc}",
+                        9000,
+                    )
+        except (OSError, sqlite3.Error, CredentialStoreError) as exc:
+            self.statusBar().showMessage(f"Support email outbox is unavailable: {exc}", 9000)
+
     def _auto_close_inactive_support_ticket(self) -> None:
         """Close an inactive local ticket once; transcript email is not yet wired."""
         ticket_id = getattr(self, "current_support_ticket_id", None)
@@ -1530,8 +1591,9 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
+            self._queue_closed_support_transcript(ticket_id, "customer_inactive")
             self.statusBar().showMessage(
-                "Support ticket closed locally. Transcript email delivery is not yet connected.",
+                "Support ticket closed locally. A consented transcript is queued or delivered when the private service is available.",
                 9000,
             )
 
