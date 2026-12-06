@@ -39,7 +39,7 @@ def test_provider_key_connection_uses_provider_authentication(provider_id, monke
         return Response()
 
     monkeypatch.setattr(optional_providers.httpx, "get", fake_get)
-    result = optional_providers.test_provider_key(provider_id, "local-secret")
+    result = optional_providers.test_provider_key(provider_id, "test-user|local-secret" if provider_id == "scamalytics" else "local-secret")
     assert result["status"] == "connected"
     assert result["test_ip"] == "8.8.8.8"
     assert "local-secret" not in str(result)
