@@ -37,8 +37,10 @@ def _child_text(element: ET.Element, *names: str) -> str:
     for child in element.iter():
         if child is element:
             continue
-        if _local_name(child.tag) in wanted and child.text:
-            return child.text.strip()
+        if _local_name(child.tag) in wanted:
+            value = "".join(child.itertext()).strip()
+            if value:
+                return value
     return ""
 
 
