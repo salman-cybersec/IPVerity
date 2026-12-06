@@ -6,6 +6,11 @@ FREE_PLAN_MAX_PROXY_BATCH_ENTRIES = 100
 KEY_CONFIGURED_MAX_PROXY_BATCH_ENTRIES = 5000
 
 
+def has_supported_api_key(*keys: str | None) -> bool:
+    """Return whether at least one supported provider credential is configured."""
+    return any(isinstance(key, str) and bool(key.strip()) for key in keys)
+
+
 def count_proxy_batch_entries(raw: str) -> int:
     """Count non-empty, non-comment proxy input lines."""
     if not isinstance(raw, str):
