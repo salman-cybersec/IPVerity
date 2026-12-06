@@ -1457,6 +1457,8 @@ class MainWindow(QMainWindow):
         if not question:
             return
         self.support_input.clear()
+        email_consent = self.support_email_consent.isChecked()
+        self.support_email_consent.setChecked(False)
         try:
             save_support_message("user", question)
             self._append_support_message("user", question)
@@ -1464,7 +1466,7 @@ class MainWindow(QMainWindow):
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
             save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"))
             self._append_support_message("assistant", answer)
-            if self.support_email_consent.isChecked():
+            if email_consent:
                 token = get_private_device_token()
                 if not token:
                     self.statusBar().showMessage("Chat saved locally, but this PC must be enrolled before email delivery.", 7000)
