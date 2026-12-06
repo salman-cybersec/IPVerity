@@ -110,6 +110,32 @@ def create_local_support_ticket(*, path=None) -> str:
     return ticket_id
 
 
+def close_local_support_ticket(ticket_id: str, reason: str, *, path=None) -> bool:
+    """Close an open local support ticket once and record its close reason."""
+    allowed_reasons = {"ai_resolved", "human_required", "customer_inactive", "customer_closed"}
+    if reason not in allowed_reasons:
+        raise ValueError("Unsupported support ticket close reason.")
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    closed_at = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(target) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS local_support_tickets (
+                ticket_id TEXT PRIMARY KEY,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                close_reason TEXT
+            )"""
+        )
+        cursor = connection.execute(
+            """UPDATE local_support_tickets
+               SET closed_at = ?, close_reason = ?
+               WHERE ticket_id = ? AND closed_at IS NULL""",
+            (closed_at, reason, ticket_id),
+        )
+        return cursor.rowcount == 1
+
+
 def get_support_customer(*, path=None) -> dict[str, str] | None:
     """Return the saved contact profile and stable random installation ID."""
     target = path or database_path()
