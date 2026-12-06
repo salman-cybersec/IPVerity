@@ -29,7 +29,6 @@ def _ensure_table(connection: sqlite3.Connection) -> None:
     columns = {row[1] for row in connection.execute("PRAGMA table_info(support_messages)")}
     if "ticket_id" not in columns:
         connection.execute("ALTER TABLE support_messages ADD COLUMN ticket_id TEXT")
-    )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_support_messages_created_at "
         "ON support_messages(created_at DESC, id DESC)"
