@@ -8,8 +8,10 @@ the desktop build and contains no production credentials.
 - Temporary device enrollment using `IPVERITY_ENROLLMENT_CODE`, limited to five attempts per source IP per minute; each installation
   receives a unique random bearer token. Keep the code private and rotate it after
   enrolling the approved PCs. Only a SHA-256 token hash is stored.
-- Authenticated support email delivery to the configured support recipient. The
-  client must explicitly send `consent_to_email: true`.
+- Authenticated support ticket transcript delivery to the configured support recipient. The
+  desktop queues the full transcript locally and submits it once when a ticket closes;
+  explicit `consent_to_email: true` is required. Ticket IDs are idempotent after successful
+  delivery so reopening/retrying a sent ticket does not send a second email.
 - Centralized authenticated FFraud IP lookup. The FFraud key remains server-side.
 - Request-size limits, per-device in-memory rate limiting, HTTPS expected at the
   reverse proxy/hosting platform, and no-store response headers.
@@ -51,8 +53,10 @@ shared rate-limit store before horizontal scaling.
 
 - `GET /health`
 - `POST /v1/devices/enroll` with `{"enrollment_code":"...","device_label":"PC 1"}`
-- `POST /v1/support/messages` with bearer device token and
-  `{"subject":"Support","message":"...","consent_to_email":true}`
+- `POST /v1/support/tickets/close` with bearer device token, ticket ID, customer contact,
+  close metadata, complete transcript, and `consent_to_email: true`.
+- `POST /v1/support/messages` remains as a legacy single-message endpoint; the desktop
+  transcript workflow does not use it.
 - `POST /v1/ffraud/ip` with bearer device token and `{"ip":"8.8.8.8"}`\n- `POST /v1/ffraud/batch` with bearer device token and `{"ips":["8.8.8.8","1.1.1.1"]}` (maximum 100 public IPs per request).
 
 Enrollment returns a device token once. The desktop client must store it in the
