@@ -127,17 +127,31 @@ def lookup_optional_provider(provider_id: str, address: str, credential: str,
 
 def lookup_optional_provider_batch(addresses: list[str], credentials: dict[str, str],
                                    *, timeout: float = 6.0) -> dict[str, dict[str, Any]]:
-    """Query configured adapters independently; provider outages never abort scans."""
-    results: dict[str, dict[str, Any]] = {}
-    for address in dict.fromkeys(addresses):
-        evidence: dict[str, Any] = {}
+    """Query configured adapters concurrently; outages never abort proxy checks."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    tasks = []
+    unique_addresses = list(dict.fromkeys(addresses))
+    for address in unique_addresses:
         for provider_id in SUPPORTED_SCAN_PROVIDERS:
             key = credentials.get(provider_id)
-            if not key:
-                continue
-            item = lookup_optional_provider(provider_id, address, key, timeout=timeout)
+            if key:
+                tasks.append((address, provider_id, key))
+    results: dict[str, dict[str, Any]] = {}
+    if not tasks:
+        return results
+    with ThreadPoolExecutor(max_workers=min(12, len(tasks))) as pool:
+        futures = {
+            pool.submit(lookup_optional_provider, provider_id, address, key, timeout=timeout):
+                (address, provider_id)
+            for address, provider_id, key in tasks
+        }
+        for future in as_completed(futures):
+            address, provider_id = futures[future]
+            try:
+                item = future.result()
+            except Exception:
+                item = None
             if item is not None:
-                evidence[provider_id] = item
-        if evidence:
-            results[address] = evidence
+                results.setdefault(address, {})[provider_id] = item
     return results
