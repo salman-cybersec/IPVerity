@@ -196,3 +196,47 @@ def delete_private_device_token() -> None:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The device token could not be removed from the OS credential store.") from exc
+
+
+
+def _provider_account(provider_id: str) -> str:
+    """Return a stable per-provider account name for local OS credential storage."""
+    import re
+    value = str(provider_id or "").strip().casefold()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,48}", value):
+        raise ValueError("Invalid provider identifier.")
+    return "provider-api-key:" + value
+
+
+def save_provider_key(provider_id: str, value: str) -> None:
+    """Save an optional provider key on this PC only."""
+    secret = str(value or "").strip()
+    if not secret:
+        raise ValueError("Enter an API key before saving.")
+    if len(secret) > 4096:
+        raise ValueError("API key is too long.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, _provider_account(provider_id), secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The provider API key could not be saved to this PC's OS credential store.") from exc
+
+
+def get_provider_key(provider_id: str) -> str | None:
+    """Read an optional provider key from this PC's OS credential store."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, _provider_account(provider_id))
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The provider API key could not be read from this PC's OS credential store.") from exc
+
+
+def delete_provider_key(provider_id: str) -> None:
+    """Remove an optional provider key from this PC's OS credential store."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, _provider_account(provider_id))
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The provider API key could not be removed from this PC's OS credential store.") from exc
