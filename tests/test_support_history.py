@@ -50,14 +50,14 @@ def test_support_customer_profile_persists_once_per_installation(tmp_path: Path)
     from ipverity.services.support_history import get_support_customer, save_support_customer
 
     database = tmp_path / "ipverity.sqlite3"
-    first = save_support_customer("Test Customer", "test@gmail.com", "+923001234567", path=database)
+    first = save_support_customer("Test Customer", "customer.one@gmail.com", "+923001234567", path=database)
     loaded = get_support_customer(path=database)
-    updated = save_support_customer("Test Customer Updated", "new@gmail.com", "+923009876543", path=database)
+    updated = save_support_customer("Test Customer Updated", "customer.two@gmail.com", "+923009876543", path=database)
 
     assert loaded == first
     assert updated["installation_id"] == first["installation_id"]
     assert updated["email_status"] == "unverified"
-    assert updated["email"] == "new@gmail.com"
+    assert updated["email"] == "customer.two@gmail.com"
 
 
 @pytest.mark.parametrize("email", ["invalid", "user@", "@gmail.com", "a b@gmail.com"])
@@ -72,4 +72,12 @@ def test_support_customer_rejects_invalid_phone(tmp_path: Path):
     from ipverity.services.support_history import save_support_customer
 
     with pytest.raises(ValueError, match="phone"):
-        save_support_customer("Test Customer", "test@gmail.com", "123", path=tmp_path / "ipverity.sqlite3")
+        save_support_customer("Test Customer", "customer.one@gmail.com", "123", path=tmp_path / "ipverity.sqlite3")
+
+
+@pytest.mark.parametrize("email", ["demo@gmail.com", "test@gmail.com", "example@gmail.com", "sample@gmail.com", "yourname@gmail.com"])
+def test_support_customer_rejects_demo_email_addresses(tmp_path: Path, email):
+    from ipverity.services.support_history import save_support_customer
+
+    with pytest.raises(ValueError, match="demo or sample"):
+        save_support_customer("Test Customer", email, "+923001234567", path=tmp_path / "ipverity.sqlite3")
