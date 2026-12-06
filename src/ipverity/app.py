@@ -1741,6 +1741,8 @@ class MainWindow(QMainWindow):
             else:
                 self.support_ticket_label.setText(f"Current ticket: {ticket_id}")
                 self.support_idle_notice.hide()
+                # Resume the active ticket's inactivity window after viewing old history.
+                self._reset_support_idle_timers()
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
