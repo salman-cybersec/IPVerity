@@ -95,7 +95,7 @@ def test_support_email_sends_using_server_secrets(tmp_path, monkeypatch):
         json={"message": "Please help with scan export", "consent_to_email": True},
     )
     assert response.status_code == 200
-    assert sent["login"] == ("ipverityofficial@gmail.com", "apppassword")
+    assert sent["login"] == ("ipverityofficial@gmail.com", "app-password")
     assert sent["message"]["To"] == "cypherXsamii@gmail.com"
 
 
