@@ -6,6 +6,7 @@ Use a persistent private volume for IPVERITY_DB_PATH and HTTPS at the hosting la
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 import hmac
 import ipaddress
 import os
@@ -33,10 +34,12 @@ _rate_events: dict[str, deque[float]] = defaultdict(deque)
 app = FastAPI(title="IPVerity Private Service", version=APP_VERSION, docs_url=None, redoc_url=None)
 
 
-def _db() -> sqlite3.Connection:
+@contextmanager
+def _db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH, timeout=10)
-    connection.execute(
+    try:
+        connection.execute(
         """CREATE TABLE IF NOT EXISTS devices (
             token_hash TEXT PRIMARY KEY,
             device_label TEXT NOT NULL,
