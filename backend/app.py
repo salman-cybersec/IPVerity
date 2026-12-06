@@ -23,6 +23,8 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from backend.news_service import get_news
+
 APP_VERSION = "0.1.0"
 DB_PATH = Path(os.getenv("IPVERITY_DB_PATH", "./data/ipverity-service.sqlite3"))
 MAX_BODY_BYTES = 16_384
@@ -147,6 +149,12 @@ async def _too_large():
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "ipverity-private-service", "version": APP_VERSION}
+
+
+@app.get("/v1/news")
+def shared_news(device_hash: str = Depends(_device)):
+    """Return centrally aggregated public headlines to enrolled desktop clients."""
+    return get_news()
 
 
 @app.post("/v1/devices/enroll")
