@@ -60,3 +60,45 @@ def test_closed_ticket_rejects_new_messages_and_email_is_idempotent(tmp_path):
         append_ticket_message(db, ticket_id=ticket, role="user", content="Late reply")
     assert mark_ticket_email_sent(db, ticket_id=ticket) is True
     assert mark_ticket_email_sent(db, ticket_id=ticket) is False
+
+
+def test_email_is_syntax_checked_without_claiming_ownership(tmp_path):
+    db = tmp_path / "support.sqlite3"
+    initialize_support_schema(db)
+    with pytest.raises(ValueError, match="ownership is not verified"):
+        save_support_customer(
+            db, installation_id="install-" + "y" * 40,
+            full_name="Test Customer", email="not-an-email",
+            phone="+923001234567",
+        )
+
+
+def test_existing_verified_column_is_migrated_without_data_loss(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            """CREATE TABLE support_customers (
+                customer_id TEXT PRIMARY KEY,
+                installation_hash TEXT NOT NULL UNIQUE,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                email_normalized TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                email_verified_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        connection.execute(
+            "INSERT INTO support_customers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ("cust", "hash", "Old User", "old@gmail.com", "old@gmail.com", "+923001234567", 123, 100, 100),
+        )
+    initialize_support_schema(db)
+    with sqlite3.connect(db) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(support_customers)")}
+        row = connection.execute("SELECT email_validated_at FROM support_customers WHERE customer_id='cust'").fetchone()
+    assert "email_validated_at" in columns
+    assert "email_verified_at" not in columns
+    assert row == (123,)
