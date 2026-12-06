@@ -3810,7 +3810,7 @@ class MainWindow(QMainWindow):
             ("IP Lookup Availability",
              "IP Lookup starts immediately when you submit an address. It is not subject to the device-enrollment "
              "rate limit and does not require a five-minute waiting period. Provider-specific outages or rate limits "
-             "may affect that provider only; available results should still be shown without waiting for every source."),
+             "may affect that provider only. Provider requests use bounded timeouts; they must not create a five-minute lookup lockout."),
             ("Device Enrollment Rate Limit",
              "The limit of five attempts per minute per source IP applies only to connecting or enrolling a PC "
              "with the private service. It does not apply to IP Lookup or ordinary bulk proxy connectivity checks."),
