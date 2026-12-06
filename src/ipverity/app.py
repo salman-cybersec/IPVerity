@@ -41,9 +41,11 @@ from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
     delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
     delete_ffraud_key, get_ffraud_key, save_ffraud_key,
+    delete_proxycheck_key, get_proxycheck_key, save_proxycheck_key,
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
+from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
@@ -588,13 +590,14 @@ class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None, ffraud_api_key: str | None = None) -> None:
+    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None, ffraud_api_key: str | None = None, proxycheck_api_key: str | None = None) -> None:
         super().__init__()
         self.address = address
         self.timeout = timeout
         self.api_key = api_key
         self.ipqs_api_key = ipqs_api_key
         self.ffraud_api_key = ffraud_api_key
+        self.proxycheck_api_key = proxycheck_api_key
 
     def run(self) -> None:
         try:
@@ -615,6 +618,9 @@ class LookupWorker(QObject):
                 )
                 ffraud_future = pool.submit(
                     lookup_ffraud_ip, self.address, api_key=self.ffraud_api_key, timeout=min(self.timeout, 8),
+                )
+                proxycheck_future = pool.submit(
+                    lookup_proxycheck_ip, self.address, api_key=self.proxycheck_api_key, timeout=min(self.timeout, 8),
                 )
                 try:
                     ipqs = ipqs_future.result()
@@ -641,6 +647,33 @@ class LookupWorker(QObject):
                 except Exception as ffraud_error:
                     ffraud = {"provider": "FFraud", "status": "unavailable", "error": str(ffraud_error)[:180]}
                 result["ffraud"] = ffraud
+                try:
+                    proxycheck = proxycheck_future.result()
+                except Exception as proxycheck_error:
+                    proxycheck = {"provider": "ProxyCheck.io", "status": "unavailable", "error": str(proxycheck_error)[:160]}
+                result["proxycheck"] = proxycheck
+                if proxycheck.get("status") == "available":
+                    for target in (
+                        "is_proxy", "is_vpn", "is_tor", "is_hosting",
+                        "isp", "organization", "asn", "country", "region",
+                        "city", "latitude", "longitude",
+                    ):
+                        if proxycheck.get(target) is True or (
+                            target not in ("is_proxy", "is_vpn", "is_tor", "is_hosting")
+                            and proxycheck.get(target) not in (None, "")
+                        ):
+                            if result.get(target) in (None, "") or proxycheck.get(target) is True:
+                                result[target] = proxycheck[target]
+                    provider_results = result.setdefault("provider_results", {})
+                    if isinstance(provider_results, dict):
+                        provider_results["ProxyCheck.io"] = {
+                            field: proxycheck.get(field) for field in (
+                                "is_proxy", "is_vpn", "is_tor", "is_hosting",
+                                "risk_score", "confidence", "asn", "isp",
+                                "organization", "country", "region", "city",
+                                "latitude", "longitude",
+                            )
+                        }
                 if ffraud.get("status") == "available":
                     for target in ("is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy", "isp", "organization", "asn", "country", "region", "city", "latitude", "longitude"):
                         if ffraud.get(target) is True or (target not in ("is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy") and ffraud.get(target) not in (None, "")):
@@ -756,6 +789,21 @@ class IPQualityScoreTestWorker(QObject):
                 self.failed.emit("IPQualityScore test failed: " + str(result.get("error_code") or result.get("message") or result.get("status")))
         except Exception as exc:
             self.failed.emit("IPQualityScore test failed: " + str(exc)[:180])
+
+
+class ProxyCheckTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, api_key: str) -> None:
+        super().__init__()
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(verify_proxycheck_api_key(self.api_key, timeout=8.0))
+        except Exception as exc:
+            self.failed.emit("ProxyCheck.io key verification failed: " + str(exc)[:180])
 
 
 class FFraudTestWorker(QObject):
@@ -2712,6 +2760,37 @@ class MainWindow(QMainWindow):
         ipqs_docs.setObjectName("muted")
         layout.addWidget(ipqs_docs)
 
+        proxycheck_title = QLabel("ProxyCheck.io — Proxy, VPN & Network Intelligence")
+        proxycheck_title.setObjectName("sectionTitle")
+        layout.addWidget(proxycheck_title)
+        proxycheck_note = QLabel(
+            "ProxyCheck.io provides an additional independent proxy/VPN signal and network details. "
+            "It works without a key for up to 100 queries per day; a free registered key increases "
+            "the allowance to 1,000 daily queries. The key is stored in the OS credential manager."
+        )
+        proxycheck_note.setWordWrap(True)
+        proxycheck_note.setObjectName("muted")
+        layout.addWidget(proxycheck_note)
+        proxycheck_row = QHBoxLayout()
+        self.proxycheck_key_input = QLineEdit()
+        self.proxycheck_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.proxycheck_key_input.setPlaceholderText("Paste ProxyCheck.io API key (optional)")
+        proxycheck_row.addWidget(self.proxycheck_key_input, 1)
+        proxycheck_save = QPushButton("Save key securely")
+        proxycheck_save.clicked.connect(self.save_proxycheck_provider_key)
+        proxycheck_row.addWidget(proxycheck_save)
+        self.proxycheck_test_button = QPushButton("Test key")
+        self.proxycheck_test_button.clicked.connect(self.test_proxycheck_provider_key)
+        proxycheck_row.addWidget(self.proxycheck_test_button)
+        proxycheck_remove = QPushButton("Remove key")
+        proxycheck_remove.clicked.connect(self.remove_proxycheck_provider_key)
+        proxycheck_row.addWidget(proxycheck_remove)
+        layout.addLayout(proxycheck_row)
+        proxycheck_docs = QLabel('<a href="https://proxycheck.io/api/">ProxyCheck.io API documentation</a>')
+        proxycheck_docs.setOpenExternalLinks(True)
+        proxycheck_docs.setObjectName("muted")
+        layout.addWidget(proxycheck_docs)
+
         ffraud_title = QLabel("FFraud — IP & Email Intelligence")
         ffraud_title.setObjectName("sectionTitle")
         layout.addWidget(ffraud_title)
@@ -2831,6 +2910,48 @@ class MainWindow(QMainWindow):
             return
         self.ipqs_key_input.clear()
         self.settings_status.setText("Saved IPQualityScore API key removed from the OS credential manager.")
+
+    def save_proxycheck_provider_key(self) -> None:
+        try:
+            save_proxycheck_key(self.proxycheck_key_input.text())
+        except (CredentialStoreError, ValueError) as exc:
+            QMessageBox.warning(self, "ProxyCheck key not saved", str(exc))
+            return
+        self.proxycheck_key_input.clear()
+        self.settings_status.setText("ProxyCheck.io API key saved in the OS credential manager.")
+
+    def test_proxycheck_provider_key(self) -> None:
+        key = self.proxycheck_key_input.text().strip()
+        if not key:
+            self.settings_status.setText("Paste a ProxyCheck.io key to test it.")
+            return
+        self.proxycheck_test_button.setEnabled(False)
+        self.settings_status.setText("Verifying ProxyCheck.io key with a live IP check…")
+        self._start_thread(
+            ProxyCheckTestWorker(key),
+            self.show_proxycheck_test_success,
+            self.show_proxycheck_test_error,
+        )
+
+    def show_proxycheck_test_success(self, result: dict[str, Any]) -> None:
+        self.proxycheck_test_button.setEnabled(True)
+        self.settings_status.setText(
+            "ProxyCheck.io key verified. Test IP proxy indicator: "
+            + str(result.get("is_proxy", "not returned"))
+        )
+
+    def show_proxycheck_test_error(self, message: str) -> None:
+        self.proxycheck_test_button.setEnabled(True)
+        self.settings_status.setText(message)
+
+    def remove_proxycheck_provider_key(self) -> None:
+        try:
+            delete_proxycheck_key()
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "ProxyCheck key not removed", str(exc))
+            return
+        self.proxycheck_key_input.clear()
+        self.settings_status.setText("Saved ProxyCheck.io API key removed from the OS credential manager.")
 
     def save_ffraud_provider_key(self) -> None:
         try:
@@ -3821,8 +3942,13 @@ class MainWindow(QMainWindow):
         except CredentialStoreError as exc:
             ffraud_api_key = None
             self.settings_status.setText(str(exc))
+        try:
+            proxycheck_api_key = get_proxycheck_key()
+        except CredentialStoreError as exc:
+            proxycheck_api_key = None
+            self.settings_status.setText(str(exc))
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key),
             self.show_result,
             self.show_error,
         )
