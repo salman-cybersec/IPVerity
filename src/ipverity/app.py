@@ -1721,6 +1721,34 @@ class MainWindow(QMainWindow):
         except CredentialStoreError as exc:
             QMessageBox.warning(self, "Disconnect failed", str(exc))
 
+    def _close_support_ticket_as_resolved(self, ticket_id: str) -> None:
+        """Close an AI-resolved ticket and queue its transcript through the common close path."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            closed = close_local_support_ticket(ticket_id, "ai_resolved")
+            if not closed:
+                return
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_auto_close_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_new_ticket_button.show()
+            self.support_ticket_label.setText(f"Resolved and closed: {ticket_id}")
+            self.support_idle_notice.setText(
+                f"Ticket {ticket_id} was closed after the issue was marked resolved. "
+                "Start a new support ticket if you need more help."
+            )
+            self.support_idle_notice.show()
+            self._queue_closed_support_transcript(ticket_id, "ai_resolved")
+            self.statusBar().showMessage(
+                "Resolved support ticket closed. Its transcript is queued or delivered if email consent is enabled.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not close resolved support ticket: {exc}", 9000)
+
     def _escalate_support_ticket_to_human(self, ticket_id: str) -> None:
         """Close an unsupported/requested-human ticket and queue its consented transcript."""
         if getattr(self, "_support_ticket_closed", False):
@@ -1804,11 +1832,13 @@ class MainWindow(QMainWindow):
             escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved and not diagnostic_resolved)
             save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("assistant", answer)
-            if escalation_required:
+            if issue_resolved:
+                self._close_support_ticket_as_resolved(self.current_support_ticket_id)
+            elif escalation_required:
                 self._escalate_support_ticket_to_human(self.current_support_ticket_id)
             else:
                 self.statusBar().showMessage(
-                    "Support conversation saved locally. Email is sent only after a ticket is closed with your consent.",
+                    "Support conversation saved locally. The transcript is emailed when the ticket closes and email consent is enabled.",
                     7000,
                 )
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
