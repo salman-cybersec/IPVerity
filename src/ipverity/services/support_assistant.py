@@ -25,7 +25,7 @@ _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ),
     (
         "proxy_results",
-        ("result", "results", "risk", "score", "fraud", "unknown", "unavailable", "confidence"),
+        ("result", "results", "risk", "risk score", "fraud", "fraud score", "unknown", "unavailable", "confidence"),
         "IPVerity combines available provider responses and public reputation evidence "
         "into an explainable estimate. A missing provider response is **unavailable**, "
         "not a zero-risk result. A score is an indicator, not proof of malicious activity; "
@@ -192,7 +192,9 @@ def _normalize(value: Any) -> str:
 
 def detect_support_language(question: str) -> str:
     """Detect English, Roman Urdu, or Urdu script without network services."""
-    if any("\\u0600" <= char <= "\\u06ff" for char in question):
+    if not isinstance(question, str):
+        return "english"
+    if any("\u0600" <= char <= "\u06ff" for char in question):
         return "urdu"
     words = set(_normalize(question).split())
     roman_urdu = {
