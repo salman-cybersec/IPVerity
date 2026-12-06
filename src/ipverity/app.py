@@ -1488,6 +1488,7 @@ class MainWindow(QMainWindow):
         if profile:
             self.current_support_ticket_id = get_or_create_local_support_ticket()
             self._support_ticket_closed = False
+            self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
@@ -1522,6 +1523,7 @@ class MainWindow(QMainWindow):
         try:
             self.current_support_ticket_id = create_local_support_ticket()
             self._support_ticket_closed = False
+            self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self.support_chat_view.clear()
             self.support_input.setEnabled(True)
@@ -1642,6 +1644,7 @@ class MainWindow(QMainWindow):
             self.support_profile_group.setVisible(False)
             self.current_support_ticket_id = create_local_support_ticket()
             self._support_ticket_closed = False
+            self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
             self._reset_support_idle_timers()
             self.support_chat_view.setVisible(True)
