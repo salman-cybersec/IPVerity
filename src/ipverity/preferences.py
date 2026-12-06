@@ -34,6 +34,7 @@ def validate_preferences(value: dict[str, Any] | None) -> dict[str, Any]:
         "proxy_concurrency": max(1, min(concurrency, 250)),
         "theme": theme,
         "private_service_url": str(source.get("private_service_url", "")).strip().rstrip("/")[:240],
+        "support_email_consent": bool(source.get("support_email_consent", False)),
     }
 
 
