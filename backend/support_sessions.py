@@ -1,7 +1,7 @@
 """Persistent support customer, ticket and transcript storage.
 
-The API layer is responsible for verifying a customer's email before calling
-save_verified_customer(). This module never sends email itself.
+The API layer validates email syntax (without OTP or ownership verification) before calling
+save_support_customer(). This module never sends email itself.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def initialize_support_schema(db_path: str | Path) -> None:
                 email TEXT NOT NULL,
                 email_normalized TEXT NOT NULL,
                 phone TEXT NOT NULL,
-                email_verified_at INTEGER NOT NULL,
+                email_validated_at INTEGER NOT NULL,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             );
@@ -60,6 +60,9 @@ def initialize_support_schema(db_path: str | Path) -> None:
                 ON support_ticket_messages(ticket_id, message_id);
             """
         )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(support_customers)")}
+        if "email_verified_at" in columns and "email_validated_at" not in columns:
+            db.execute("ALTER TABLE support_customers RENAME COLUMN email_verified_at TO email_validated_at")
 
 
 def installation_digest(installation_id: str) -> str:
@@ -69,24 +72,25 @@ def installation_digest(installation_id: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def save_verified_customer(
+def save_support_customer(
     db_path: str | Path, *, installation_id: str, full_name: str,
-    email: str, phone: str, verified_at: int | None = None,
+    email: str, phone: str, validated_at: int | None = None,
 ) -> dict[str, Any]:
-    """Create/update a customer only after the caller has verified the email."""
+    """Create/update a customer after syntax validation; ownership remains unverified."""
     name = " ".join(full_name.split())
     address = email.strip()
     normalized = address.casefold()
     contact = phone.strip()
     if not name or len(name) > 120:
         raise ValueError("Full name is required (maximum 120 characters).")
-    if "@" not in normalized or len(normalized) > 254:
-        raise ValueError("A valid email address is required.")
+    parts = normalized.split("@")
+    if len(normalized) > 254 or len(parts) != 2 or not parts[0] or "." not in parts[1] or parts[1].startswith(".") or parts[1].endswith(".") or ".." in normalized or any(ch.isspace() for ch in normalized):
+        raise ValueError("Enter a valid email address. Email ownership is not verified.")
     if not contact or len(contact) > 32:
         raise ValueError("A phone or WhatsApp number is required.")
     digest = installation_digest(installation_id)
     now = int(time.time())
-    verified = int(verified_at or now)
+    validated = int(validated_at or now)
     customer_id = secrets.token_urlsafe(18)
     with _connect(db_path) as db:
         existing = db.execute(
@@ -97,16 +101,16 @@ def save_verified_customer(
             customer_id = str(existing["customer_id"])
             db.execute(
                 """UPDATE support_customers SET full_name=?, email=?, email_normalized=?,
-                   phone=?, email_verified_at=?, updated_at=? WHERE customer_id=?""",
-                (name, address, normalized, contact, verified, now, customer_id),
+                   phone=?, email_validated_at=?, updated_at=? WHERE customer_id=?""",
+                (name, address, normalized, contact, validated, now, customer_id),
             )
         else:
             db.execute(
                 """INSERT INTO support_customers
                    (customer_id, installation_hash, full_name, email, email_normalized,
-                    phone, email_verified_at, created_at, updated_at)
+                    phone, email_validated_at, created_at, updated_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (customer_id, digest, name, address, normalized, contact, verified, now, now),
+                (customer_id, digest, name, address, normalized, contact, validated, now, now),
             )
     return {"customer_id": customer_id, "full_name": name, "email": address, "phone": contact}
 
@@ -119,7 +123,7 @@ def create_ticket(db_path: str | Path, *, customer_id: str) -> str:
             "SELECT 1 FROM support_customers WHERE customer_id=?", (customer_id,)
         ).fetchone()
         if not exists:
-            raise ValueError("Verified support customer was not found.")
+            raise ValueError("Support customer was not found.")
         db.execute(
             """INSERT INTO support_tickets(ticket_id, customer_id, status, opened_at, created_at)
                VALUES (?, ?, 'open', ?, ?)""",
