@@ -113,3 +113,20 @@ def test_customer_can_confirm_issue_is_resolved():
 
 def test_urdu_script_technical_problem_is_detected():
     assert is_technical_problem_report("ایپ کھل نہیں رہی، ایرر آ رہا ہے")
+
+
+
+def test_known_provider_timeout_gets_verified_first_line_guidance():
+    answer = get_verified_troubleshooting("The provider request timed out", "english")
+    assert answer is not None
+    assert "does not prove the proxy itself failed" in answer
+
+
+def test_known_quota_error_gets_guidance_in_roman_urdu():
+    answer = get_verified_troubleshooting("API quota limit aa gai", "roman_urdu")
+    assert answer is not None
+    assert "remaining allowance" in answer
+
+
+def test_unknown_technical_details_are_not_guessed():
+    assert get_verified_troubleshooting("The application shows an unknown Qt exception", "english") is None
