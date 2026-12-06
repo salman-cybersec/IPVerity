@@ -171,6 +171,28 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
                 })
                 reasons.append("The available fraud-risk assessment returned an elevated fraud signal.")
             notes.append("The provider fraud score is an external signal and is not proof of wrongdoing.")
+    # FFraud's validated fraud score is an independent provider signal.
+    # Keep it distinct from IPQualityScore and apply a conservative weight.
+    ffraud = result.get("ffraud")
+    if isinstance(ffraud, dict) and ffraud.get("status") == "available":
+        fraud_score = ffraud.get("fraud_score")
+        if (
+            isinstance(fraud_score, (int, float))
+            and not isinstance(fraud_score, bool)
+            and math.isfinite(fraud_score)
+            and 0 <= fraud_score <= 100
+        ):
+            points = round(fraud_score * 0.45)
+            if points:
+                components["Independent fraud-risk signal"] = points
+                contributions.append({
+                    "factor": "Independent fraud-risk signal",
+                    "points": points,
+                    "evidence": f"Provider-reported fraud score {fraud_score}/100; weighted contribution {points}/45",
+                })
+                reasons.append("An independent fraud-intelligence provider returned a risk signal.")
+            notes.append("The provider fraud score is an external signal, not proof of wrongdoing.")
+
     # ISP/organization text is descriptive metadata, not proof of proxy use or fraud.
     # Do not assign risk points from keyword matches in provider names.
 
@@ -262,6 +284,14 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         and math.isfinite(ipqs.get("fraud_score"))
         and 0 <= ipqs.get("fraud_score") <= 100
     )
+    valid_ffraud_observation = (
+        isinstance(result.get("ffraud"), dict)
+        and result["ffraud"].get("status") == "available"
+        and isinstance(result["ffraud"].get("fraud_score"), (int, float))
+        and not isinstance(result["ffraud"].get("fraud_score"), bool)
+        and math.isfinite(result["ffraud"].get("fraud_score"))
+        and 0 <= result["ffraud"].get("fraud_score") <= 100
+    )
     valid_public_feed_observation = (
         isinstance(public_hits, list)
         and any(
@@ -276,6 +306,7 @@ def calculate_risk(result: dict[str, Any], reputation: dict[str, Any] | None = N
         any(observations.values())
         or valid_reputation_observation
         or valid_ipqs_observation
+        or valid_ffraud_observation
         or valid_public_feed_observation
     )
     level = "Critical" if score >= 80 else "High" if score >= 60 else "Elevated" if score >= 40 else "Guarded" if score >= 20 else "Low" if has_observed_evidence else "Unknown"
