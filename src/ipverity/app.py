@@ -48,7 +48,11 @@ from ipverity.services.credentials import (
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
-from ipverity.services.support_assistant import (\n    answer_support_question, requires_human_support, detect_support_language,\n    is_technical_problem_report, customer_says_issue_resolved,\n    technical_diagnostic_prompt, technical_escalation_message,\n)
+from ipverity.services.support_assistant import (
+    answer_support_question, requires_human_support, detect_support_language,
+    is_technical_problem_report, customer_says_issue_resolved,
+    technical_diagnostic_prompt, technical_escalation_message,
+)
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
     create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
