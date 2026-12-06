@@ -848,9 +848,28 @@ class NewsFeedWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
+    def __init__(self, device_token: str | None = None) -> None:
+        super().__init__()
+        self.device_token = device_token
+
     def run(self) -> None:
         try:
-            self.finished.emit(fetch_security_news(timeout=7.0, max_items=30))
+            if self.device_token:
+                service_url = str(load_preferences().get("private_service_url", "")).strip()
+                if service_url:
+                    os.environ["IPVERITY_SERVICE_URL"] = service_url
+                try:
+                    payload = fetch_central_security_news(device_token=self.device_token)
+                    payload["delivery"] = "shared"
+                    self.finished.emit(payload)
+                    return
+                except Exception:
+                    # Keep the existing public-feed reader as a fallback when the
+                    # central service is temporarily unavailable.
+                    pass
+            payload = fetch_security_news(timeout=7.0, max_items=30)
+            payload["delivery"] = "local-fallback"
+            self.finished.emit(payload)
         except Exception as exc:
             self.failed.emit("Cybersecurity news refresh failed: " + str(exc)[:180])
 
@@ -1491,7 +1510,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Cybersecurity News & Threat Updates")
         title.setObjectName("pageTitle")
         subtitle = QLabel(
-            "Recent headlines from established cybersecurity news and official advisory feeds. "
+            "Shared live headlines across enrolled IPVerity PCs, with public-feed fallback. "
             "Articles open at their original publishers."
         )
         subtitle.setObjectName("muted")
@@ -1520,7 +1539,7 @@ class MainWindow(QMainWindow):
         self.news_refresh_button.setEnabled(False)
         self.news_status.setText("Checking cybersecurity news feeds…")
         thread = QThread(self)
-        worker = NewsFeedWorker()
+        worker = NewsFeedWorker(device_token=get_private_device_token())
         self._news_thread = thread
         self._news_worker = worker
         worker.moveToThread(thread)
