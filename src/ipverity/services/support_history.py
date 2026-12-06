@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+import re
+import secrets
 from datetime import datetime, timezone
 from typing import Any
 
@@ -72,3 +74,60 @@ def recent_support_messages(*, limit: int = 100, path=None) -> list[dict[str, An
         {"id": row[0], "created_at": row[1], "role": row[2], "topic": row[3], "content": row[4]}
         for row in reversed(rows)
     ]
+
+
+def get_support_customer(*, path=None) -> dict[str, str] | None:
+    """Return the saved contact profile and stable random installation ID."""
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target) as connection:
+        connection.row_factory = sqlite3.Row
+        _ensure_customer_tables(connection)
+        row = connection.execute(
+            "SELECT installation_id, full_name, email, phone FROM support_customer WHERE id=1"
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def save_support_customer(full_name: str, email: str, phone: str, *, path=None) -> dict[str, str]:
+    """Validate and persist the user's contact profile; email ownership is NOT verified."""
+    name = str(full_name or "").strip()
+    address = str(email or "").strip()
+    contact = str(phone or "").strip()
+    if not 2 <= len(name) <= 100 or any(ord(ch) < 32 for ch in name):
+        raise ValueError("Enter your full name (2–100 characters).")
+    pattern = r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+"
+    if len(address) > 254 or not re.fullmatch(pattern, address, re.IGNORECASE):
+        raise ValueError("Enter a valid email address. Email ownership is not verified.")
+    digits = re.sub(r"\\D", "", contact)
+    if not 7 <= len(digits) <= 15 or len(contact) > 24:
+        raise ValueError("Enter a valid phone or WhatsApp number with country code.")
+    target = path or database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target) as connection:
+        _ensure_customer_tables(connection)
+        row = connection.execute("SELECT installation_id FROM support_customer WHERE id=1").fetchone()
+        installation_id = row[0] if row else secrets.token_urlsafe(32)
+        connection.execute(
+            """INSERT INTO support_customer(id, installation_id, full_name, email, phone, email_status)
+               VALUES(1, ?, ?, ?, ?, 'unverified')
+               ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name,
+                 email=excluded.email, phone=excluded.phone, email_status='unverified'""",
+            (installation_id, name, address, contact),
+        )
+    return {"installation_id": installation_id, "full_name": name, "email": address,
+            "phone": contact, "email_status": "unverified"}
+
+
+def _ensure_customer_tables(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS support_customer (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            installation_id TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            email_status TEXT NOT NULL DEFAULT 'unverified'
+                CHECK(email_status IN ('unverified'))
+        )"""
+    )
