@@ -38,7 +38,9 @@ from ipverity.preferences import load_preferences, save_preferences
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
     delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
+    delete_ffraud_key, get_ffraud_key, save_ffraud_key,
 )
+from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
@@ -571,12 +573,13 @@ class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None) -> None:
+    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None, ffraud_api_key: str | None = None) -> None:
         super().__init__()
         self.address = address
         self.timeout = timeout
         self.api_key = api_key
         self.ipqs_api_key = ipqs_api_key
+        self.ffraud_api_key = ffraud_api_key
 
     def run(self) -> None:
         try:
@@ -594,6 +597,9 @@ class LookupWorker(QObject):
                 )
                 abuse_future = pool.submit(
                     lookup_abuseipdb, self.address, api_key=self.api_key, timeout=min(self.timeout, 5),
+                )
+                ffraud_future = pool.submit(
+                    lookup_ffraud_ip, self.address, api_key=self.ffraud_api_key, timeout=min(self.timeout, 8),
                 )
                 try:
                     ipqs = ipqs_future.result()
@@ -615,6 +621,27 @@ class LookupWorker(QObject):
                         "provider_results": {},
                         "verification_coverage": "IPVerity returned a verified intelligence result.",
                     }
+                try:
+                    ffraud = ffraud_future.result()
+                except Exception as ffraud_error:
+                    ffraud = {"provider": "FFraud", "status": "unavailable", "error": str(ffraud_error)[:180]}
+                result["ffraud"] = ffraud
+                if ffraud.get("status") == "available":
+                    for target in ("is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy", "isp", "organization", "asn", "country", "region", "city", "latitude", "longitude"):
+                        if ffraud.get(target) is True or (target not in ("is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy") and ffraud.get(target) not in (None, "")):
+                            if result.get(target) in (None, "") or ffraud.get(target) is True:
+                                result[target] = ffraud[target]
+                    if isinstance(ffraud.get("fraud_score"), (int, float)) and not isinstance(ffraud.get("fraud_score"), bool):
+                        result["ffraud_fraud_score"] = ffraud["fraud_score"]
+                    provider_results = result.setdefault("provider_results", {})
+                    if isinstance(provider_results, dict):
+                        provider_results["FFraud"] = {
+                            field: ffraud.get(field) for field in (
+                                "fraud_score", "risk", "is_proxy", "is_vpn", "is_tor",
+                                "is_hosting", "is_relay", "is_residential_proxy",
+                                "is_abuser", "confidence", "asn", "isp", "organization",
+                            )
+                        }
                 result["ipqualityscore"] = ipqs
                 if ipqs.get("status") == "available":
                     for target in ("is_proxy", "is_vpn", "is_tor", "isp", "organization", "asn", "country", "region", "city", "postal", "latitude", "longitude"):
@@ -714,6 +741,21 @@ class IPQualityScoreTestWorker(QObject):
                 self.failed.emit("IPQualityScore test failed: " + str(result.get("error_code") or result.get("message") or result.get("status")))
         except Exception as exc:
             self.failed.emit("IPQualityScore test failed: " + str(exc)[:180])
+
+
+class FFraudTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, api_key: str) -> None:
+        super().__init__()
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(verify_ffraud_api_key(self.api_key, timeout=8.0))
+        except Exception as exc:
+            self.failed.emit("FFraud key verification failed: " + str(exc)[:180])
 
 
 class ProxyBatchWorker(QObject):
@@ -2319,6 +2361,33 @@ class MainWindow(QMainWindow):
         ipqs_docs.setObjectName("muted")
         layout.addWidget(ipqs_docs)
 
+        ffraud_title = QLabel("FFraud — IP & Email Intelligence")
+        ffraud_title.setObjectName("sectionTitle")
+        layout.addWidget(ffraud_title)
+        ffraud_note = QLabel("FFraud adds an independent fraud score, risk level, proxy/VPN/Tor/hosting signals and network details. Public single-IP checks can run without a key; an account key enables authenticated checks and batch/email features. The secret key is stored in the OS credential manager.")
+        ffraud_note.setWordWrap(True)
+        ffraud_note.setObjectName("muted")
+        layout.addWidget(ffraud_note)
+        ffraud_row = QHBoxLayout()
+        self.ffraud_key_input = QLineEdit()
+        self.ffraud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ffraud_key_input.setPlaceholderText("Paste FFraud secret API key (optional)")
+        ffraud_row.addWidget(self.ffraud_key_input, 1)
+        ffraud_save = QPushButton("Save FFraud key securely")
+        ffraud_save.clicked.connect(self.save_ffraud_provider_key)
+        ffraud_row.addWidget(ffraud_save)
+        self.ffraud_test_button = QPushButton("Test key")
+        self.ffraud_test_button.clicked.connect(self.test_ffraud_provider_key)
+        ffraud_row.addWidget(self.ffraud_test_button)
+        ffraud_remove = QPushButton("Remove key")
+        ffraud_remove.clicked.connect(self.remove_ffraud_provider_key)
+        ffraud_row.addWidget(ffraud_remove)
+        layout.addLayout(ffraud_row)
+        ffraud_docs = QLabel('<a href="https://ffraud.com/docs/ip-intelligence">FFraud IP intelligence documentation</a> · <a href="https://ffraud.com/docs/email">Email checks documentation</a>')
+        ffraud_docs.setOpenExternalLinks(True)
+        ffraud_docs.setObjectName("muted")
+        layout.addWidget(ffraud_docs)
+
         help_title = QLabel("Help & Support")
         help_title.setObjectName("sectionTitle")
         layout.addWidget(help_title)
@@ -2411,6 +2480,48 @@ class MainWindow(QMainWindow):
             return
         self.ipqs_key_input.clear()
         self.settings_status.setText("Saved IPQualityScore API key removed from the OS credential manager.")
+
+    def save_ffraud_provider_key(self) -> None:
+        try:
+            save_ffraud_key(self.ffraud_key_input.text())
+        except (CredentialStoreError, ValueError) as exc:
+            QMessageBox.warning(self, "FFraud key not saved", str(exc))
+            return
+        self.ffraud_key_input.clear()
+        self.settings_status.setText("FFraud API key saved in the OS credential manager.")
+
+    def test_ffraud_provider_key(self) -> None:
+        key = self.ffraud_key_input.text().strip()
+        if not key:
+            self.settings_status.setText("Paste an FFraud key to test it.")
+            return
+        self.ffraud_test_button.setEnabled(False)
+        self.settings_status.setText("Verifying FFraud key against a live authenticated IP check…")
+        self._start_thread(
+            FFraudTestWorker(key),
+            self.show_ffraud_test_success,
+            self.show_ffraud_test_error,
+        )
+
+    def show_ffraud_test_success(self, result: dict[str, Any]) -> None:
+        self.ffraud_test_button.setEnabled(True)
+        self.settings_status.setText(
+            "FFraud key verified successfully. Test IP fraud score: "
+            + str(result.get("fraud_score", "not returned"))
+        )
+
+    def show_ffraud_test_error(self, message: str) -> None:
+        self.ffraud_test_button.setEnabled(True)
+        self.settings_status.setText(message)
+
+    def remove_ffraud_provider_key(self) -> None:
+        try:
+            delete_ffraud_key()
+        except CredentialStoreError as exc:
+            QMessageBox.warning(self, "FFraud key not removed", str(exc))
+            return
+        self.ffraud_key_input.clear()
+        self.settings_status.setText("Saved FFraud API key removed from the OS credential manager.")
 
     def confirm_clear_history(self) -> None:
         answer = QMessageBox.question(
@@ -2524,8 +2635,12 @@ class MainWindow(QMainWindow):
             ipqs_api_key = get_ipqualityscore_key()
         except CredentialStoreError:
             ipqs_api_key = None
+        try:
+            ffraud_api_key = get_ffraud_key()
+        except CredentialStoreError:
+            ffraud_api_key = None
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key),
             self.show_proxy_detector_result,
             self.show_proxy_detector_error,
         )
@@ -3343,8 +3458,13 @@ class MainWindow(QMainWindow):
         except CredentialStoreError as exc:
             ipqs_api_key = None
             self.settings_status.setText(str(exc))
+        try:
+            ffraud_api_key = get_ffraud_key()
+        except CredentialStoreError as exc:
+            ffraud_api_key = None
+            self.settings_status.setText(str(exc))
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key),
             self.show_result,
             self.show_error,
         )
