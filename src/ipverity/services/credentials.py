@@ -91,3 +91,38 @@ def delete_ipqualityscore_key() -> None:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The IPQualityScore API key could not be removed from the OS credential store.") from exc
+
+
+FFRAUD_ACCOUNT = "ffraud-api-key"
+
+
+def save_ffraud_key(value: str) -> None:
+    """Save the FFraud secret API key in the OS credential store."""
+    secret = value.strip()
+    if not secret:
+        raise ValueError("Enter an FFraud API key before saving.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, FFRAUD_ACCOUNT, secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The FFraud API key could not be saved to the OS credential store.") from exc
+
+
+def get_ffraud_key() -> str | None:
+    """Return the saved FFraud key, or None when no key is configured."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, FFRAUD_ACCOUNT)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The FFraud API key could not be read from the OS credential store.") from exc
+
+
+def delete_ffraud_key() -> None:
+    """Remove the FFraud key from the OS credential store."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, FFRAUD_ACCOUNT)
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The FFraud API key could not be removed from the OS credential store.") from exc
