@@ -16,6 +16,7 @@ from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.ffraud import lookup_ip_batch as lookup_ffraud_ip_batch
 from ipverity.services.proxycheck import lookup_ip_batch as lookup_proxycheck_ip_batch
 from ipverity.storage import reserve_provider_daily_queries
+from ipverity.services.private_service import lookup_central_ffraud_batch
 
 MAX_ENRICHED_EXIT_IPS = 5000
 INTELLIGENCE_CACHE_TTL_SECONDS = 900
@@ -67,6 +68,7 @@ def enrich_proxy_results(
     cancel_event: threading.Event | None = None,
     ipqs_api_key: str | None = None,
     ffraud_api_key: str | None = None,
+    private_device_token: str | None = None,
     proxycheck_api_key: str | None = None,
 ) -> list[dict[str, Any]]:
     """Enrich a bounded number of distinct successful exit IPs.
@@ -156,22 +158,33 @@ def enrich_proxy_results(
     # FFraud supports authenticated batches of up to 100 IPs. Chunk the
     # unique exit IPs so a 5,000-IP proxy run needs at most 50 provider calls.
     ffraud_by_ip: dict[str, dict[str, Any]] = {}
-    if ffraud_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+    if (private_device_token or ffraud_api_key) and unique_ips and (cancel_event is None or not cancel_event.is_set()):
         for offset in range(0, len(unique_ips), 100):
             if cancel_event is not None and cancel_event.is_set():
                 break
             chunk = unique_ips[offset:offset + 100]
             try:
-                rows = lookup_ffraud_ip_batch(
-                    chunk, api_key=ffraud_api_key, timeout=12.0
-                )
+                if private_device_token:
+                    rows = lookup_central_ffraud_batch(chunk, device_token=private_device_token)
+                elif ffraud_api_key:
+                    rows = lookup_ffraud_ip_batch(chunk, api_key=ffraud_api_key, timeout=12.0)
+                else:
+                    rows = []
                 for row in rows:
                     if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
                         ffraud_by_ip[str(row["ip"])] = row
             except Exception:
-                # One failed provider batch must not invalidate working proxies
-                # or discard successful results from earlier chunks.
-                continue
+                # Keep proxy connectivity and other intelligence sources usable.
+                # A locally configured FFraud key remains a fallback if central
+                # service delivery is unavailable.
+                if private_device_token and ffraud_api_key:
+                    try:
+                        rows = lookup_ffraud_ip_batch(chunk, api_key=ffraud_api_key, timeout=12.0)
+                        for row in rows:
+                            if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
+                                ffraud_by_ip[str(row["ip"])] = row
+                    except Exception:
+                        pass
 
     # ProxyCheck v3 batch checks are authenticated only. Keep a conservative
     # 1,000-query UTC-day ceiling in the local database so repeated scans cannot
