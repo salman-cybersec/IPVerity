@@ -5,8 +5,9 @@ the desktop build and contains no production credentials.
 
 ## What it provides
 
-- One-time device enrollment using `IPVERITY_ENROLLMENT_CODE`; each installation
-  receives a unique random bearer token. Only a SHA-256 token hash is stored.
+- Temporary device enrollment using `IPVERITY_ENROLLMENT_CODE`; each installation
+  receives a unique random bearer token. Keep the code private and rotate it after
+  enrolling the approved PCs. Only a SHA-256 token hash is stored.
 - Authenticated support email delivery to the configured support recipient. The
   client must explicitly send `consent_to_email: true`.
 - Centralized authenticated FFraud IP lookup. The FFraud key remains server-side.
@@ -18,7 +19,7 @@ the desktop build and contains no production credentials.
 Set these in the hosting provider's secret manager, never in Git, the desktop app,
 a public ZIP, screenshots, or support chat:
 
-- `IPVERITY_ENROLLMENT_CODE`: long random enrollment code; rotate after enrolling devices.
+- `IPVERITY_ENROLLMENT_CODE`: long random temporary enrollment code; rotate it after enrolling all approved PCs.
 - `IPVERITY_SMTP_USERNAME`: `ipverityofficial@gmail.com`.
 - `IPVERITY_SMTP_APP_PASSWORD`: Google App Password (not the Gmail account login password).
 - `IPVERITY_SUPPORT_RECIPIENT`: `cypherXsamii@gmail.com`.
