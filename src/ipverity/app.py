@@ -48,7 +48,7 @@ from ipverity.services.credentials import (
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
-from ipverity.services.support_assistant import answer_support_question
+from ipverity.services.support_assistant import answer_support_question, requires_human_support
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
     create_local_support_ticket, get_or_create_local_support_ticket, close_local_support_ticket, get_local_support_ticket,
@@ -1714,6 +1714,35 @@ class MainWindow(QMainWindow):
         except CredentialStoreError as exc:
             QMessageBox.warning(self, "Disconnect failed", str(exc))
 
+    def _escalate_support_ticket_to_human(self, ticket_id: str) -> None:
+        """Close an unsupported/requested-human ticket and queue its consented transcript."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            closed = close_local_support_ticket(ticket_id, "human_required")
+            if not closed:
+                return
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_auto_close_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_new_ticket_button.show()
+            self.support_ticket_label.setText(f"Human support required: {ticket_id}")
+            self.support_idle_notice.setText(
+                "This issue needs a human support specialist. The ticket is closed for follow-up. "
+                "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com. "
+                "Start a new ticket if you need to add a separate issue."
+            )
+            self.support_idle_notice.show()
+            self._queue_closed_support_transcript(ticket_id, "human_required")
+            self.statusBar().showMessage(
+                "Human support escalation recorded locally. A transcript is emailed only if you opted in.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Could not record human support escalation: {exc}", 9000)
+
     def send_support_message(self) -> None:
         question = self.support_input.text().strip()
         if not question:
@@ -1730,12 +1759,21 @@ class MainWindow(QMainWindow):
             self._append_support_message("user", question)
             result = answer_support_question(question)
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
+            escalation_required = requires_human_support(question, result)
+            if escalation_required:
+                answer += (
+                    "\\n\\nHuman support escalation: this issue needs a support specialist. "
+                    "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com."
+                )
             save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"), ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("assistant", answer)
-            self.statusBar().showMessage(
-                "Support conversation saved locally. Email is sent only after a ticket is closed with your consent.",
-                7000,
-            )
+            if escalation_required:
+                self._escalate_support_ticket_to_human(self.current_support_ticket_id)
+            else:
+                self.statusBar().showMessage(
+                    "Support conversation saved locally. Email is sent only after a ticket is closed with your consent.",
+                    7000,
+                )
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
             QMessageBox.critical(self, "Support error", f"The support message could not be completed: {exc}")
         except Exception as exc:
