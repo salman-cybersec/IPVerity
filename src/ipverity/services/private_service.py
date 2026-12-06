@@ -74,15 +74,18 @@ def enroll_device(enrollment_code: str, device_label: str) -> str:
     return token
 
 
-def send_support_email(message: str, *, device_token: str, subject: str = "IPVerity Support Request") -> dict:
-    text = message.strip()
-    if not text or len(text) > 8000:
-        raise ValueError("Support message must contain 1–8,000 characters.")
+def send_support_email(ticket: dict, *, device_token: str) -> dict:
+    """Deliver one explicitly consented complete support transcript for a closed ticket."""
+    if not isinstance(ticket, dict):
+        raise ValueError("A complete support ticket transcript is required.")
+    if ticket.get("consent_to_email") is not True:
+        raise ValueError("Explicit support transcript email consent is required.")
     if not device_token:
-        raise PrivateServiceError("Enroll this PC before sending an email support request.")
+        raise PrivateServiceError("Enroll this PC before sending a support transcript.")
     return _request(
-        "POST", "/v1/support/messages", token=device_token,
-        payload={"subject": subject, "message": text, "consent_to_email": True},
+        "POST", "/v1/support/tickets/close", token=device_token,
+        payload=ticket,
+        timeout=20.0,
     )
 
 
