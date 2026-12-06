@@ -136,7 +136,7 @@ class SupportTicketClose(BaseModel):
     opened_at: str = Field(min_length=1, max_length=64)
     closed_at: str = Field(min_length=1, max_length=64)
     close_reason: str = Field(pattern=r"^(ai_resolved|human_required|customer_inactive|customer_closed)$")
-    messages: list[SupportTranscriptMessage] = Field(max_length=100)
+    messages: list[SupportTranscriptMessage] = Field(max_length=500)
     consent_to_email: bool
 
     @field_validator("email")
