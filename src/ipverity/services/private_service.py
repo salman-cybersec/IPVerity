@@ -119,3 +119,35 @@ def lookup_central_ffraud_batch(ips: list[str], *, device_token: str) -> list[di
             raise PrivateServiceError("Central FFraud batch response did not match the requested IPs.")
         output.append(row)
     return output
+
+
+
+def fetch_central_security_news(*, device_token: str) -> dict:
+    """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the shared news service.")
+    result = _request("GET", "/v1/news", token=device_token, timeout=15.0)
+    items = result.get("items")
+    sources = result.get("sources")
+    if not isinstance(items, list) or not isinstance(sources, list):
+        raise PrivateServiceError("The shared news service returned an invalid response.")
+    safe_items = []
+    for item in items[:100]:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            continue
+        safe_items.append({
+            "title": str(item.get("title", "Untitled story"))[:180],
+            "url": url,
+            "summary": str(item.get("summary", ""))[:360],
+            "published": str(item.get("published", ""))[:80],
+            "source": str(item.get("source", "News feed"))[:100],
+        })
+    return {
+        "items": safe_items,
+        "sources": [dict(row) for row in sources[:30] if isinstance(row, dict)],
+        "checked_at": result.get("checked_at"),
+        "notice": str(result.get("notice", ""))[:240],
+    }
