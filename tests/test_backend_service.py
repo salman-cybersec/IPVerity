@@ -267,3 +267,102 @@ def test_support_email_has_per_device_hourly_limit(tmp_path, monkeypatch):
         for _ in range(11)
     ]
     assert statuses == [200] * 10 + [429]
+
+
+
+def test_closed_support_ticket_sends_one_complete_transcript_email(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    monkeypatch.setenv("IPVERITY_SMTP_USERNAME", "ipverityofficial@gmail.com")
+    monkeypatch.setenv("IPVERITY_SMTP_APP_PASSWORD", "test-app-password")
+    monkeypatch.setenv("IPVERITY_SUPPORT_RECIPIENT", "cypherXSamii@gmail.com")
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def ehlo(self):
+            pass
+        def starttls(self):
+            pass
+        def login(self, *args):
+            pass
+        def send_message(self, message):
+            sent.append(message)
+
+    monkeypatch.setattr(service.smtplib, "SMTP", FakeSMTP)
+    payload = {
+        "ticket_id": "IPV-SUP-20261206-ABCDEF12",
+        "full_name": "Test Customer",
+        "email": "customer@gmail.com",
+        "phone": "+923001234567",
+        "opened_at": "2026-12-06T10:00:00+00:00",
+        "closed_at": "2026-12-06T10:15:00+00:00",
+        "close_reason": "customer_inactive",
+        "consent_to_email": True,
+        "messages": [
+            {"role": "user", "content": "My report is not exporting.", "created_at": "10:01"},
+            {"role": "assistant", "content": "Please retry the PDF export.", "created_at": "10:02"},
+        ],
+    }
+    headers = {"Authorization": f"Bearer {token}"}
+    first = client.post("/v1/support/tickets/close", headers=headers, json=payload)
+    second = client.post("/v1/support/tickets/close", headers=headers, json=payload)
+
+    assert first.status_code == 200
+    assert first.json()["status"] == "sent"
+    assert second.status_code == 200
+    assert second.json()["status"] == "already_sent"
+    assert len(sent) == 1
+    body = sent[0].get_content()
+    assert "IPV-SUP-20261206-ABCDEF12" in body
+    assert "customer@gmail.com" in body
+    assert "My report is not exporting." in body
+    assert "Please retry the PDF export." in body
+    assert sent[0]["To"] == "cypherXSamii@gmail.com"
+
+
+def test_closed_support_ticket_requires_explicit_email_consent(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    response = client.post(
+        "/v1/support/tickets/close",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "ticket_id": "IPV-SUP-20261206-ABCDEF12",
+            "full_name": "Test Customer",
+            "email": "customer@gmail.com",
+            "phone": "+923001234567",
+            "opened_at": "open",
+            "closed_at": "close",
+            "close_reason": "customer_closed",
+            "messages": [],
+            "consent_to_email": False,
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_closed_support_ticket_rejects_non_gmail_contact(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    response = client.post(
+        "/v1/support/tickets/close",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "ticket_id": "IPV-SUP-20261206-ABCDEF12",
+            "full_name": "Test Customer",
+            "email": "customer@yahoo.com",
+            "phone": "+923001234567",
+            "opened_at": "open",
+            "closed_at": "close",
+            "close_reason": "customer_closed",
+            "messages": [],
+            "consent_to_email": True,
+        },
+    )
+    assert response.status_code == 422
