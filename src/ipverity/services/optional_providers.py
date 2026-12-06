@@ -1,0 +1,104 @@
+"""Connection checks for optional, per-PC IP intelligence provider keys.
+
+These checks verify authentication only. They do not change scan scores until a
+provider has a dedicated, reviewed enrichment adapter.
+"""
+from __future__ import annotations
+
+from typing import Any
+import httpx
+
+TEST_IP = "8.8.8.8"
+
+PROVIDERS = {
+    "bigdatacloud": {
+        "name": "BigDataCloud",
+        "docs": "https://www.bigdatacloud.com/docs/authentication",
+        "url": "https://api-bdc.net/data/ip-geolocation",
+        "headers": lambda key: {"x-bdc-key": key},
+        "params": {"ip": TEST_IP, "localityLanguage": "en"},
+    },
+    "greynoise": {
+        "name": "GreyNoise",
+        "docs": "https://docs.greynoise.io/reference/v3ip",
+        "url": f"https://api.greynoise.io/v3/ip/{TEST_IP}",
+        "headers": lambda key: {"key": key, "Accept": "application/json"},
+        "params": {"quick": "true"},
+    },
+    "virustotal": {
+        "name": "VirusTotal",
+        "docs": "https://docs.virustotal.com/reference/ip-info",
+        "url": f"https://www.virustotal.com/api/v3/ip_addresses/{TEST_IP}",
+        "headers": lambda key: {"x-apikey": key, "Accept": "application/json"},
+        "params": {},
+    },
+    "otx": {
+        "name": "LevelBlue OTX",
+        "docs": "https://otx.alienvault.com/api",
+        "url": f"https://otx.alienvault.com/api/v1/indicators/IPv4/{TEST_IP}/general",
+        "headers": lambda key: {"X-OTX-API-KEY": key, "Accept": "application/json"},
+        "params": {},
+    },
+    "ipdb": {
+        "name": "IP-DB.com",
+        "docs": "https://ip-db.com/en/api-docs",
+        "url": f"https://api.ip-db.com/v1/check/{TEST_IP}",
+        "headers": lambda key: {"Key": key, "Accept": "application/json"},
+        "params": {},
+    },
+}
+
+
+class ProviderConnectionError(RuntimeError):
+    """Provider key could not be verified."""
+
+
+def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -> dict[str, Any]:
+    """Perform a low-volume authentication check against a fixed public test IP."""
+    provider = PROVIDERS.get(str(provider_id or "").strip().casefold())
+    key = str(api_key or "").strip()
+    if provider is None:
+        raise ValueError("This provider does not have a verified API integration.")
+    if not key:
+        raise ValueError("Enter the provider API key first.")
+    try:
+        response = httpx.get(
+            provider["url"],
+            params=provider["params"],
+            headers=provider["headers"](key),
+            timeout=timeout,
+            follow_redirects=False,
+        )
+    except httpx.TimeoutException as exc:
+        raise ProviderConnectionError(f"{provider['name']} connection timed out.") from exc
+    except httpx.HTTPError as exc:
+        raise ProviderConnectionError(f"{provider['name']} could not be reached.") from exc
+    if response.status_code in (401, 403):
+        raise ProviderConnectionError(f"{provider['name']} rejected this key or its plan does not allow this endpoint (HTTP {response.status_code}).")
+    if response.status_code == 429:
+        raise ProviderConnectionError(f"{provider['name']} rate limit reached. The key was not verified.")
+    if response.status_code < 200 or response.status_code >= 300:
+        raise ProviderConnectionError(f"{provider['name']} returned HTTP {response.status_code}.")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ProviderConnectionError(f"{provider['name']} returned an invalid response.") from exc
+    if not isinstance(payload, dict):
+        raise ProviderConnectionError(f"{provider['name']} returned an unexpected response.")
+    if provider_id == "bigdatacloud" and not (payload.get("ip") or payload.get("asn") or payload.get("location")):
+        raise ProviderConnectionError("BigDataCloud returned no IP geolocation data for the test IP.")
+    if provider_id == "greynoise" and payload.get("ip") != TEST_IP:
+        raise ProviderConnectionError("GreyNoise response did not match the test IP.")
+    if provider_id == "virustotal" and not isinstance(payload.get("data"), dict):
+        raise ProviderConnectionError("VirusTotal returned no IP report object.")
+    if provider_id == "otx" and not isinstance(payload, dict):
+        raise ProviderConnectionError("OTX returned an unexpected response.")
+    if provider_id == "ipdb" and not any(k in payload for k in ("ip", "data", "abuseScore", "networkType")):
+        raise ProviderConnectionError("IP-DB.com response did not contain expected IP intelligence fields.")
+    return {
+        "provider": provider["name"],
+        "status": "connected",
+        "test_ip": TEST_IP,
+        "message": "API key authenticated successfully. This test did not add a risk-score signal.",
+        "docs": provider["docs"],
+    }
