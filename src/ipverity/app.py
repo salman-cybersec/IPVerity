@@ -1712,6 +1712,7 @@ class MainWindow(QMainWindow):
             self._support_ticket_closed = False
             self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+            self.support_close_ticket_button.setVisible(True)
             self._reset_support_idle_timers()
             self.support_chat_view.setVisible(True)
             self.support_email_consent.setVisible(True)
