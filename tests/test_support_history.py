@@ -93,3 +93,11 @@ def test_local_support_tickets_are_unique(tmp_path: Path):
     assert first.startswith("IPV-SUP-")
     assert second.startswith("IPV-SUP-")
     assert first != second
+
+
+@pytest.mark.parametrize("email", ["customer@outlook.com", "customer@yahoo.com"])
+def test_support_customer_requires_gmail_address(tmp_path: Path, email):
+    from ipverity.services.support_history import save_support_customer
+
+    with pytest.raises(ValueError, match="Gmail"):
+        save_support_customer("Test Customer", email, "+923001234567", path=tmp_path / "ipverity.sqlite3")
