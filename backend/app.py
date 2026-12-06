@@ -68,7 +68,7 @@ def _rate_limit(identity: str, maximum: int = RATE_MAX_REQUESTS) -> None:
     events = _rate_events[identity]
     while events and now - events[0] > RATE_WINDOW_SECONDS:
         events.popleft()
-    if len(events) >= RATE_MAX_REQUESTS:
+    if len(events) >= maximum:
         raise HTTPException(status_code=429, detail="Rate limit reached; retry shortly.")
     events.append(now)
 
