@@ -284,3 +284,60 @@ def test_ffraud_bulk_enrichment_failure_keeps_proxy_connectivity(monkeypatch):
     )[0]
     assert result["status"] == "working"
     assert result.get("ffraud_status") is None
+
+
+
+def test_proxycheck_batch_enrichment_reserves_quota_and_merges_evidence(monkeypatch):
+    reserved = []
+    batches = []
+
+    def reserve(provider, requested, daily_limit):
+        reserved.append((provider, requested, daily_limit))
+        return min(requested, 1)
+
+    def batch_lookup(addresses, *, api_key, timeout):
+        batches.append((list(addresses), api_key, timeout))
+        return [{
+            "ip": addresses[0], "status": "available", "risk_score": 72,
+            "confidence": 91, "is_proxy": True, "is_vpn": False,
+            "is_tor": False, "is_hosting": False, "is_scraper": False,
+            "is_compromised": False, "is_anonymous": True,
+            "isp": "Example Network", "asn": "AS64500",
+        }]
+
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.reserve_provider_daily_queries",
+        reserve,
+    )
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_proxycheck_ip_batch",
+        batch_lookup,
+    )
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_ip_multi_source",
+        lambda address, *, timeout: {
+            "ip": address, "source": "basic", "provider_count": 1,
+            "provider_results": {}, "country": "United States",
+        },
+    )
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_public_reputation_batch",
+        lambda addresses, timeout, cancel_event=None: {},
+    )
+    monkeypatch.setattr(
+        "ipverity.services.proxy_intelligence.lookup_vpn_proxy_evidence_batch",
+        lambda addresses, timeout: {},
+    )
+
+    results = [
+        {"status": "working", "exit_ip": "8.8.8.8"},
+        {"status": "working", "exit_ip": "1.1.1.1"},
+    ]
+    enriched = enrich_proxy_results(results, proxycheck_api_key="test-key")
+
+    assert reserved == [("proxycheck", 2, 1000)]
+    assert batches == [(["8.8.8.8"], "test-key", 30.0)]
+    assert enriched[0]["proxycheck_status"] == "available"
+    assert enriched[0]["is_proxy"] is True
+    assert enriched[0]["isp"] == "Example Network"
+    assert enriched[1]["status"] == "working"
