@@ -1762,7 +1762,8 @@ class MainWindow(QMainWindow):
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
             explicit_human_request = requires_human_support(question, result)
             diagnostic_pending = bool(getattr(self, "_support_diagnostic_pending", False))
-            if customer_says_issue_resolved(question):
+            issue_resolved = customer_says_issue_resolved(question)
+            if issue_resolved:
                 self._support_diagnostic_pending = False
                 answer = {
                     "roman_urdu": "Shukriya. Achha hai ke issue solve ho gaya. Agar dobara masla aaye to exact error ke sath message karein.",
@@ -1787,7 +1788,7 @@ class MainWindow(QMainWindow):
             elif is_technical_problem_report(question):
                 self._support_diagnostic_pending = True
                 answer = technical_diagnostic_prompt(language)
-            escalation_required = explicit_human_request or diagnostic_pending
+            escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved)
             save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("assistant", answer)
             if escalation_required:
