@@ -1296,6 +1296,31 @@ class MainWindow(QMainWindow):
         self._news_timer.start()
         self.start_news_refresh()
 
+    def closeEvent(self, event) -> None:
+        """Avoid destroying the window while a support transcript worker is active."""
+        retry_timer = getattr(self, "_support_email_retry_timer", None)
+        if retry_timer is not None:
+            retry_timer.stop()
+        thread = self._support_email_thread
+        if thread is not None and thread.isRunning():
+            self.statusBar().showMessage(
+                "Finishing the support transcript delivery before closing IPVerity…"
+            )
+            # The HTTP request has a 20-second timeout; allow a small shutdown margin.
+            thread.quit()
+            if not thread.wait(25_000):
+                if retry_timer is not None:
+                    retry_timer.start()
+                QMessageBox.warning(
+                    self,
+                    "Support email still processing",
+                    "IPVerity could not safely finish the support email request. "
+                    "Keep the app open and try closing it again after delivery finishes.",
+                )
+                event.ignore()
+                return
+        event.accept()
+
     def _scroll_page(self, page: QWidget) -> QScrollArea:
         area = QScrollArea()
         area.setWidgetResizable(True)
