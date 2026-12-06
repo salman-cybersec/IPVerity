@@ -797,10 +797,12 @@ class ProxyBatchWorker(QObject):
         enrich_exit_ips: bool = True,
         retry_attempts: int = 1,
         ipqs_api_key: str | None = None,
+        ffraud_api_key: str | None = None,
         default_scheme: str = "socks5",
     ) -> None:
         super().__init__()
         self.ipqs_api_key = ipqs_api_key
+        self.ffraud_api_key = ffraud_api_key
         self.default_scheme = default_scheme
         self.raw_text = raw_text
         self.concurrency = concurrency
@@ -931,7 +933,12 @@ class ProxyBatchWorker(QObject):
                 return
             if self.enrich_exit_ips:
                 self.stage.emit("Enriching exit IP intelligence…")
-                final_results = enrich_proxy_results(results, cancel_event=self.cancel_event, ipqs_api_key=self.ipqs_api_key)
+                final_results = enrich_proxy_results(
+                    results,
+                    cancel_event=self.cancel_event,
+                    ipqs_api_key=self.ipqs_api_key,
+                    ffraud_api_key=self.ffraud_api_key,
+                )
             else:
                 self.stage.emit("Connectivity checks complete — exit IP enrichment skipped.")
                 final_results = results
@@ -3379,7 +3386,14 @@ class MainWindow(QMainWindow):
         self.auth_proxy_progress.setValue(0)
         self.auth_proxy_progress.setFormat("Starting…")
         self.auth_proxy_status.setText("Testing authenticated proxies…")
-        worker = ProxyBatchWorker(raw, self.auth_proxy_concurrency.value())
+        try:
+            ffraud_api_key = get_ffraud_key()
+        except CredentialStoreError:
+            ffraud_api_key = None
+        worker = ProxyBatchWorker(
+            raw, self.auth_proxy_concurrency.value(),
+            ffraud_api_key=ffraud_api_key,
+        )
         worker.progress.connect(self.update_auth_proxy_progress)
         worker.connectivity_ready.connect(self.show_auth_proxy_connectivity)
         worker.cancelled.connect(self.show_auth_proxy_cancelled)
@@ -4472,6 +4486,10 @@ class MainWindow(QMainWindow):
             ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() and self.proxy_use_ipqs.isChecked() else None
         except CredentialStoreError:
             ipqs_api_key = None
+        try:
+            ffraud_api_key = get_ffraud_key() if self.proxy_enrich_exit_ips.isChecked() else None
+        except CredentialStoreError:
+            ffraud_api_key = None
         worker = ProxyBatchWorker(
             raw, concurrency,
             endpoints_override=resume_endpoints,
@@ -4480,6 +4498,7 @@ class MainWindow(QMainWindow):
             enrich_exit_ips=self.proxy_enrich_exit_ips.isChecked(),
             retry_attempts=self.proxy_retry_attempts.value(),
             ipqs_api_key=ipqs_api_key,
+            ffraud_api_key=ffraud_api_key,
             default_scheme="http",
         )
         worker.progress.connect(self.update_proxy_progress)
