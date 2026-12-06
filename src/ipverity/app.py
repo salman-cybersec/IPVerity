@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import html
+import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -14,8 +15,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
@@ -1034,6 +1035,56 @@ def restore_proxy_resume_snapshot(
     return [dict(item) for item in base_results], list(inflight_endpoints)
 
 
+class AnimatedGlobeWidget(QWidget):
+    """Small animated vector globe; no remote image or WebGL dependency."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._angle = 0.0
+        self.setMinimumSize(220, 220)
+        self.setMaximumHeight(250)
+        self._timer = QTimer(self)
+        self._timer.setInterval(65)
+        self._timer.timeout.connect(self._advance)
+        self._timer.start()
+
+    def _advance(self) -> None:
+        self._angle = (self._angle + 0.035) % (math.pi * 2)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        diameter = min(self.width(), self.height()) - 28
+        if diameter <= 0:
+            return
+        x = (self.width() - diameter) / 2
+        y = (self.height() - diameter) / 2
+        bounds = QRectF(x, y, diameter, diameter)
+        center_x, center_y = bounds.center().x(), bounds.center().y()
+        radius = diameter / 2
+        sphere = QPainterPath()
+        sphere.addEllipse(bounds)
+        painter.setClipPath(sphere)
+        gradient = QRadialGradient(center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45)
+        gradient.setColorAt(0.0, QColor("#2879bd"))
+        gradient.setColorAt(0.72, QColor("#12375e"))
+        gradient.setColorAt(1.0, QColor("#081a30"))
+        painter.fillPath(sphere, gradient)
+        painter.setPen(QPen(QColor(107, 190, 235, 150), 1.1))
+        for latitude in (-0.72, -0.38, 0.0, 0.38, 0.72):
+            height = max(5.0, diameter * 0.20 * math.cos(latitude))
+            painter.drawEllipse(QRectF(x + 2, center_y - height / 2, diameter - 4, height))
+        for meridian in range(6):
+            width = max(4.0, diameter * abs(math.cos(self._angle + meridian * math.pi / 6)))
+            painter.drawEllipse(QRectF(center_x - width / 2, y + 2, width, diameter - 4))
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor("#64c8f2"), 1.6))
+        painter.drawEllipse(bounds)
+        painter.setPen(QPen(QColor(118, 212, 255, 125), 1))
+        painter.drawArc(bounds.adjusted(-8, -8, 8, 8), 25 * 16, 125 * 16)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -1325,6 +1376,24 @@ class MainWindow(QMainWindow):
         caption.setObjectName("muted")
         layout.addWidget(heading)
         layout.addWidget(caption)
+        globe_panel = QFrame()
+        globe_panel.setObjectName("panel")
+        globe_layout = QHBoxLayout(globe_panel)
+        globe_layout.addWidget(AnimatedGlobeWidget(), 0)
+        globe_text = QVBoxLayout()
+        globe_title = QLabel("Global IP intelligence")
+        globe_title.setObjectName("sectionTitle")
+        globe_caption = QLabel(
+            "Network indicators and risk signals from your saved investigations. "
+            "The globe is a visual dashboard element, not a live geolocation map."
+        )
+        globe_caption.setObjectName("muted")
+        globe_caption.setWordWrap(True)
+        globe_text.addWidget(globe_title)
+        globe_text.addWidget(globe_caption)
+        globe_text.addStretch()
+        globe_layout.addLayout(globe_text, 1)
+        layout.addWidget(globe_panel)
         period_row = QHBoxLayout()
         period_label = QLabel("Activity range")
         period_label.setObjectName("muted")
