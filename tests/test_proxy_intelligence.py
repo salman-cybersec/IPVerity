@@ -222,3 +222,65 @@ def test_key_backed_intelligence_is_kept_when_free_exit_ip_lookups_fail(monkeypa
     assert result["is_vpn"] is True
     assert result["risk_score"] == 60
     assert result["risk_assessment_status"] == "rated"
+
+
+def test_ffraud_bulk_enrichment_uses_chunks_of_at_most_100_and_merges_risk(monkeypatch):
+    import ipverity.services.proxy_intelligence as intelligence
+
+    requested_chunks = []
+
+    def fake_lookup(address, *, timeout):
+        return {
+            "ip": address, "country": "United States", "source": "test-provider",
+            "provider_count": 1, "provider_results": {},
+            "is_proxy": False, "is_vpn": False, "is_tor": False,
+        }
+
+    def fake_ffraud_batch(addresses, *, api_key, timeout):
+        requested_chunks.append(list(addresses))
+        return [
+            {
+                "ip": address, "provider": "FFraud", "status": "available",
+                "fraud_score": 80, "risk": "high", "is_proxy": True,
+                "is_vpn": False, "is_tor": False,
+            }
+            for address in addresses
+        ]
+
+    monkeypatch.setattr(intelligence, "lookup_ip_multi_source", fake_lookup)
+    monkeypatch.setattr(intelligence, "lookup_ffraud_ip_batch", fake_ffraud_batch)
+    monkeypatch.setattr(intelligence, "lookup_public_reputation_batch", lambda *a, **k: {})
+    monkeypatch.setattr(intelligence, "lookup_vpn_proxy_evidence_batch", lambda *a, **k: {})
+
+    addresses = [f"8.8.{index // 254}.{index % 254 + 1}" for index in range(201)]
+    results = [{"status": "working", "exit_ip": address} for address in addresses]
+    enriched = intelligence.enrich_proxy_results(results, ffraud_api_key="test-key")
+
+    assert [len(chunk) for chunk in requested_chunks] == [100, 100, 1]
+    assert sum(map(len, requested_chunks)) == 201
+    assert all(item["ffraud_status"] == "available" for item in enriched)
+    assert all(item["ffraud_fraud_score"] == 80 for item in enriched)
+    assert all(item["risk_score"] >= 36 for item in enriched)
+    assert all(item["is_proxy"] is True for item in enriched)
+
+
+def test_ffraud_bulk_enrichment_failure_keeps_proxy_connectivity(monkeypatch):
+    import ipverity.services.proxy_intelligence as intelligence
+
+    monkeypatch.setattr(
+        intelligence, "lookup_ip_multi_source",
+        lambda address, *, timeout: {"ip": address, "source": "test", "provider_count": 1},
+    )
+    monkeypatch.setattr(
+        intelligence, "lookup_ffraud_ip_batch",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("provider unavailable")),
+    )
+    monkeypatch.setattr(intelligence, "lookup_public_reputation_batch", lambda *a, **k: {})
+    monkeypatch.setattr(intelligence, "lookup_vpn_proxy_evidence_batch", lambda *a, **k: {})
+
+    result = intelligence.enrich_proxy_results(
+        [{"status": "working", "exit_ip": "8.8.8.8"}],
+        ffraud_api_key="test-key",
+    )[0]
+    assert result["status"] == "working"
+    assert result.get("ffraud_status") is None
