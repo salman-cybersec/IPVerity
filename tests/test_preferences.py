@@ -4,8 +4,8 @@ from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, 
 
 def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light"}
-    saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light"}, path)
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": ""}
+    saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": ""}, path)
     assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light"}
     assert load_preferences(path) == saved
 
@@ -15,7 +15,7 @@ def test_preferences_are_bounded_and_ignore_unknown_fields():
         "lookup_timeout": 999,
         "proxy_concurrency": 0,
         "api_key": "must-not-persist",
-    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light"}
+    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": ""}
 
 
 def test_proxy_concurrency_can_use_full_checker_limit():
@@ -37,3 +37,15 @@ def test_clear_history_preserves_empty_dashboard(tmp_path):
     assert recent_lookups(path=db) == []
     assert recent_proxy_checks(path=db) == []
     assert dashboard_snapshot(db)["proxy_checks"] == 0
+
+
+
+def test_private_service_url_is_persisted_but_not_secret_data(tmp_path):
+    path = tmp_path / "preferences.json"
+    saved = save_preferences({
+        "private_service_url": "https://service.example.com/",
+        "api_key": "must-not-persist",
+    }, path)
+    assert saved["private_service_url"] == "https://service.example.com"
+    assert "api_key" not in path.read_text(encoding="utf-8")
+    assert load_preferences(path)["private_service_url"] == "https://service.example.com"
