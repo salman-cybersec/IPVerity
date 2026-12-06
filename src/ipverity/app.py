@@ -6,6 +6,7 @@ import asyncio
 import csv
 import html
 import math
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -1357,7 +1358,6 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
         self.support_email_consent = QCheckBox("I agree to email this question and the IPVerity Support reply to the support team. It will include the text shown in this chat.")
-        self.support_email_consent.setWordWrap(True)
         layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
@@ -1386,6 +1386,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Local support history unavailable: {exc}", 8000)
 
     def _refresh_support_connection_status(self) -> None:
+        service_url = str(self.preferences.get("private_service_url", "")).strip()
+        if service_url:
+            os.environ["IPVERITY_SERVICE_URL"] = service_url
+        else:
+            os.environ.pop("IPVERITY_SERVICE_URL", None)
         try:
             token = get_private_device_token()
             configured = bool(self.preferences.get("private_service_url"))
@@ -1410,7 +1415,6 @@ class MainWindow(QMainWindow):
         try:
             self.preferences["private_service_url"] = service_url
             self.preferences = save_preferences(self.preferences)
-            import os
             os.environ["IPVERITY_SERVICE_URL"] = service_url
             token = enroll_private_device(code, "IPVerity Desktop")
             save_private_device_token(token)
