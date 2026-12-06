@@ -51,7 +51,7 @@ from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import (
     answer_support_question, requires_human_support, detect_support_language,
     is_technical_problem_report, customer_says_issue_resolved,
-    technical_diagnostic_prompt, technical_escalation_message,
+    technical_diagnostic_prompt, technical_escalation_message, get_verified_troubleshooting,
 )
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
@@ -1770,6 +1770,7 @@ class MainWindow(QMainWindow):
             explicit_human_request = requires_human_support(question, result)
             diagnostic_pending = bool(getattr(self, "_support_diagnostic_pending", False))
             issue_resolved = customer_says_issue_resolved(question)
+            diagnostic_resolved = False
             if issue_resolved:
                 self._support_diagnostic_pending = False
                 answer = {
@@ -1790,12 +1791,17 @@ class MainWindow(QMainWindow):
                     "english": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
                 }.get(language, "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.")
             elif diagnostic_pending:
+                verified_fix = get_verified_troubleshooting(question, language)
                 self._support_diagnostic_pending = False
-                answer = technical_escalation_message(language)
+                if verified_fix:
+                    diagnostic_resolved = True
+                    answer = verified_fix
+                else:
+                    answer = technical_escalation_message(language)
             elif is_technical_problem_report(question):
                 self._support_diagnostic_pending = True
                 answer = technical_diagnostic_prompt(language)
-            escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved)
+            escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved and not diagnostic_resolved)
             save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("assistant", answer)
             if escalation_required:
