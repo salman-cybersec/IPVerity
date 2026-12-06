@@ -1474,6 +1474,10 @@ class MainWindow(QMainWindow):
         self.support_send_button = send_button
         composer.addWidget(send_button)
         layout.addLayout(composer)
+        self.support_new_ticket_button = QPushButton("Start new support ticket")
+        self.support_new_ticket_button.clicked.connect(self.start_new_support_ticket)
+        self.support_new_ticket_button.hide()
+        layout.addWidget(self.support_new_ticket_button)
         self._refresh_support_connection_status()
         profile = get_support_customer()
         self.support_profile_group.setVisible(profile is None)
@@ -1511,6 +1515,22 @@ class MainWindow(QMainWindow):
         )
         self.support_idle_notice.show()
         self.support_auto_close_timer.start(5 * 60 * 1000)
+
+    def start_new_support_ticket(self) -> None:
+        """Open a fresh ticket without mixing the previous transcript into it."""
+        try:
+            self.current_support_ticket_id = create_local_support_ticket()
+            self._support_ticket_closed = False
+            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+            self.support_chat_view.clear()
+            self.support_input.setEnabled(True)
+            self.support_send_button.setEnabled(True)
+            self.support_new_ticket_button.hide()
+            self.support_idle_notice.hide()
+            self._reset_support_idle_timers()
+            self.statusBar().showMessage("New support ticket started. Previous ticket history remains saved locally.", 7000)
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Support ticket", f"Could not start a new ticket: {exc}")
 
     def _queue_closed_support_transcript(self, ticket_id: str, close_reason: str) -> None:
         """Queue a complete transcript only when the user explicitly consented."""
@@ -1590,6 +1610,7 @@ class MainWindow(QMainWindow):
                 f"Ticket {ticket_id} was closed after inactivity. Start a new support session to continue."
             )
             self.support_idle_notice.show()
+            self.support_new_ticket_button.show()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
             self._queue_closed_support_transcript(ticket_id, "customer_inactive")
             self.statusBar().showMessage(
