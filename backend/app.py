@@ -27,7 +27,7 @@ from backend.news_service import get_news
 
 APP_VERSION = "0.1.0"
 DB_PATH = Path(os.getenv("IPVERITY_DB_PATH", "./data/ipverity-service.sqlite3"))
-MAX_BODY_BYTES = 16_384
+MAX_BODY_BYTES = 65_536
 MAX_SUPPORT_CHARS = 8_000
 RATE_WINDOW_SECONDS = 60
 RATE_MAX_REQUESTS = 20
