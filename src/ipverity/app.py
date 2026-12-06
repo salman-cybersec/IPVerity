@@ -49,7 +49,9 @@ from ipverity.services.credentials import (
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import answer_support_question
-from ipverity.services.support_history import recent_support_messages, save_support_message
+from ipverity.services.support_history import (
+    recent_support_messages, save_support_message, get_support_customer, save_support_customer,
+)
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news,
@@ -1393,6 +1395,28 @@ class MainWindow(QMainWindow):
         privacy.setWordWrap(True)
         privacy.setObjectName("muted")
         layout.addWidget(privacy)
+        self.support_profile_group = QGroupBox("First-time support setup")
+        profile_form = QFormLayout(self.support_profile_group)
+        self.support_name_input = QLineEdit()
+        self.support_name_input.setMaxLength(100)
+        self.support_name_input.setPlaceholderText("Your full name")
+        self.support_email_input = QLineEdit()
+        self.support_email_input.setMaxLength(254)
+        self.support_email_input.setPlaceholderText("name@gmail.com")
+        self.support_phone_input = QLineEdit()
+        self.support_phone_input.setMaxLength(24)
+        self.support_phone_input.setPlaceholderText("+92 3xx xxxxxxx")
+        profile_form.addRow("Full name", self.support_name_input)
+        profile_form.addRow("Gmail / email", self.support_email_input)
+        profile_form.addRow("Phone / WhatsApp", self.support_phone_input)
+        profile_note = QLabel("Your details are saved on this PC for future support sessions. Email format is checked only; ownership is not verified. Contact details and chat are not emailed until you explicitly consent.")
+        profile_note.setWordWrap(True)
+        profile_note.setObjectName("muted")
+        profile_form.addRow(profile_note)
+        save_profile_button = QPushButton("Save details and open support")
+        save_profile_button.clicked.connect(self.save_support_profile)
+        profile_form.addRow(save_profile_button)
+        layout.addWidget(self.support_profile_group)
         enrollment = QGroupBox("Private service connection")
         enrollment_layout = QVBoxLayout(enrollment)
         self.private_service_url_input = QLineEdit(str(self.preferences.get("private_service_url", "")))
@@ -1418,7 +1442,7 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
-        self.support_email_consent = QCheckBox("I agree that each support message and IPVerity Support reply, including the conversation transcript, may be emailed to IPVerity support. This preference is saved on this PC and can be turned off anytime.")
+        self.support_email_consent = QCheckBox("I consent to send my saved contact details and the complete support transcript to IPVerity Support when this ticket is closed.")
         self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
         layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
@@ -1432,8 +1456,29 @@ class MainWindow(QMainWindow):
         composer.addWidget(send_button)
         layout.addLayout(composer)
         self._refresh_support_connection_status()
+        profile = get_support_customer()
+        self.support_profile_group.setVisible(profile is None)
+        if profile:
+            self.support_name_input.setText(profile["full_name"])
+            self.support_email_input.setText(profile["email"])
+            self.support_phone_input.setText(profile["phone"])
         self._load_support_history()
         return page
+
+    def save_support_profile(self) -> None:
+        try:
+            save_support_customer(
+                self.support_name_input.text(),
+                self.support_email_input.text(),
+                self.support_phone_input.text(),
+            )
+            self.support_profile_group.setVisible(False)
+            self.statusBar().showMessage(
+                "Support details saved on this PC. Email address is format-checked, not ownership-verified.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Support details", str(exc))
 
     def _append_support_message(self, role: str, content: str) -> None:
         label = "You" if role == "user" else "IPVerity Support"
@@ -1499,9 +1544,8 @@ class MainWindow(QMainWindow):
         if not question:
             return
         self.support_input.clear()
-        email_consent = self.support_email_consent.isChecked()
-        self.preferences["support_email_consent"] = email_consent
-        self.preferences = save_preferences(self.preferences)
+        # Messages remain local until a complete ticket is explicitly closed.
+        # Never send one email per message.
         try:
             save_support_message("user", question)
             self._append_support_message("user", question)
@@ -1509,20 +1553,10 @@ class MainWindow(QMainWindow):
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
             save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"))
             self._append_support_message("assistant", answer)
-            if email_consent:
-                token = get_private_device_token()
-                if not token:
-                    self.statusBar().showMessage("Chat saved locally, but this PC must be enrolled before email delivery.", 7000)
-                    return
-                transcript = recent_support_messages(limit=200)
-                conversation = "\\n\\n".join(
-                    f"{'Client' if item['role'] == 'user' else 'IPVerity Support'} ({item['created_at']}):\\n{item['content']}"
-                    for item in transcript
-                )
-                deliver_support_email(conversation, device_token=token, subject="IPVerity Support Conversation Transcript")
-                self.statusBar().showMessage("Conversation saved locally and emailed with your consent.", 7000)
-            else:
-                self.statusBar().showMessage("Support conversation saved locally on this PC only.", 5000)
+            self.statusBar().showMessage(
+                "Support conversation saved locally. Email is sent only after a ticket is closed with your consent.",
+                7000,
+            )
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
             QMessageBox.critical(self, "Support error", f"The support message could not be completed: {exc}")
         except Exception as exc:
