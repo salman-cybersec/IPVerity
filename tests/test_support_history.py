@@ -217,3 +217,22 @@ def test_active_local_support_ticket_is_reused_until_closed(tmp_path: Path):
     assert close_local_support_ticket(first, "customer_closed", path=database) is True
     second = get_or_create_local_support_ticket(path=database)
     assert second != first
+
+@pytest.mark.parametrize(
+    "close_reason",
+    ["ai_resolved", "human_required", "customer_inactive", "customer_closed"],
+)
+def test_every_ticket_close_reason_is_recorded_once(tmp_path: Path, close_reason: str):
+    from ipverity.services.support_history import (
+        close_local_support_ticket, create_local_support_ticket, get_local_support_ticket,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    ticket_id = create_local_support_ticket(path=database)
+
+    assert close_local_support_ticket(ticket_id, close_reason, path=database) is True
+    assert close_local_support_ticket(ticket_id, close_reason, path=database) is False
+    ticket = get_local_support_ticket(ticket_id, path=database)
+    assert ticket is not None
+    assert ticket["closed_at"]
+    assert ticket["close_reason"] == close_reason
