@@ -312,3 +312,25 @@ def test_existing_ticket_table_gets_installation_id_migration(tmp_path: Path):
         cols = {row[1] for row in connection.execute("PRAGMA table_info(local_support_tickets)")}
     assert "installation_id" in cols
 
+def test_existing_open_ticket_is_attached_when_customer_profile_is_added(tmp_path: Path):
+    from ipverity.services.support_history import (
+        create_local_support_ticket, get_or_create_local_support_ticket,
+        get_local_support_ticket, save_support_customer, save_support_message,
+        recent_support_messages,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    old_ticket = create_local_support_ticket(path=database)
+    save_support_message("user", "I already started a support chat", ticket_id=old_ticket, path=database)
+    profile = save_support_customer(
+        "Existing Customer", "existing@gmail.com", "+923001112233", path=database
+    )
+
+    restored = get_or_create_local_support_ticket(path=database)
+    assert restored == old_ticket
+    ticket = get_local_support_ticket(restored, path=database)
+    assert ticket["installation_id"] == profile["installation_id"]
+    assert recent_support_messages(ticket_id=restored, path=database)[0]["content"] == (
+        "I already started a support chat"
+    )
+
