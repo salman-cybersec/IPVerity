@@ -269,3 +269,46 @@ def test_local_support_ticket_history_is_bounded(tmp_path: Path):
     tickets = [create_local_support_ticket(path=database) for _ in range(4)]
     assert len(list_local_support_tickets(limit=2, path=database)) == 2
 
+def test_support_tickets_are_bound_to_saved_installation_identity(tmp_path: Path):
+    import sqlite3
+    from ipverity.services.support_history import (
+        create_local_support_ticket, get_or_create_local_support_ticket,
+        get_local_support_ticket, save_support_customer,
+    )
+
+    database = tmp_path / "ipverity.sqlite3"
+    profile = save_support_customer(
+        "Test Customer", "customer@gmail.com", "+923001234567", path=database
+    )
+    active = get_or_create_local_support_ticket(path=database)
+    assert get_or_create_local_support_ticket(path=database) == active
+    record = get_local_support_ticket(active, path=database)
+    assert record is not None
+    assert record["installation_id"] == profile["installation_id"]
+
+    other = create_local_support_ticket(installation_id="another-installation", path=database)
+    assert other != active
+    assert get_local_support_ticket(other, path=database)["installation_id"] == "another-installation"
+    assert get_or_create_local_support_ticket(path=database) == active
+
+
+def test_existing_ticket_table_gets_installation_id_migration(tmp_path: Path):
+    import sqlite3
+    from ipverity.services.support_history import list_local_support_tickets, create_local_support_ticket
+
+    database = tmp_path / "ipverity.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "CREATE TABLE local_support_tickets (ticket_id TEXT PRIMARY KEY, opened_at TEXT NOT NULL, "
+            "closed_at TEXT, close_reason TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO local_support_tickets(ticket_id, opened_at) VALUES ('OLD-TICKET', '2026-01-01T00:00:00+00:00')"
+        )
+    assert list_local_support_tickets(path=database)[0]["ticket_id"] == "OLD-TICKET"
+    new_ticket = create_local_support_ticket(installation_id="install-123", path=database)
+    assert list_local_support_tickets(path=database)[0]["installation_id"] == "install-123"
+    with sqlite3.connect(database) as connection:
+        cols = {row[1] for row in connection.execute("PRAGMA table_info(local_support_tickets)")}
+    assert "installation_id" in cols
+
