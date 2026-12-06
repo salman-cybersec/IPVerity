@@ -42,8 +42,9 @@ Bulk proxy checking automatically selects bounded concurrency, connection timeou
 
 ### Free-plan bulk batch limit
 
-- Without an optional IP intelligence API key, Bulk Proxy Checker accepts up to **100 proxy entries per run**. Once that batch completes, the user can start another batch of up to 100; this is a per-run limit, not a daily or lifetime quota.
-- With an optional intelligence API key configured, the application permits up to **5,000 entries per run**. This does not increase any third-party provider's own quota or rate limit.
+- Without a supported provider API key, Bulk Proxy Checker accepts up to **100 proxy entries per run**. After each batch completes, users can start another batch of up to 100 as often as they want. There is no daily, monthly, or lifetime batch quota.
+- A configured supported provider key — including an FFraud free-tier key, IPQualityScore, ProxyCheck.io, or AbuseIPDB — raises the per-run application cap to **5,000 entries**. Provider-specific credits, quotas, rate limits, and charges still apply; IPVerity does not bypass them.
+- An arbitrary API key cannot be used automatically: each provider must have a real integration and its own authentication/response handling. Scamalytics is not yet integrated and must not be presented as a supported key until its adapter and credential settings are implemented.
 - The same limitation and explanation are displayed at the bottom of Bulk Proxy Checker and in the in-app **Terms & Policy** page.
 - IP Lookup is not subject to the private-service device-enrollment limit. The five-attempts-per-minute rule applies only to PC enrollment/connection.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
