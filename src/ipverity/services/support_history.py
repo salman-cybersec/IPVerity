@@ -143,6 +143,19 @@ def get_or_create_local_support_ticket(*, path=None) -> str:
                 "WHERE closed_at IS NULL AND installation_id = ? ORDER BY opened_at DESC LIMIT 1",
                 (installation_id,),
             ).fetchone()
+            if not row:
+                # Upgrade path: attach the most recent pre-profile open ticket
+                # instead of abandoning its existing conversation.
+                legacy = connection.execute(
+                    "SELECT ticket_id FROM local_support_tickets "
+                    "WHERE closed_at IS NULL AND installation_id IS NULL ORDER BY opened_at DESC LIMIT 1"
+                ).fetchone()
+                if legacy:
+                    connection.execute(
+                        "UPDATE local_support_tickets SET installation_id = ? WHERE ticket_id = ?",
+                        (installation_id, legacy[0]),
+                    )
+                    row = legacy
         else:
             row = connection.execute(
                 "SELECT ticket_id FROM local_support_tickets "
