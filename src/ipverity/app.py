@@ -1662,7 +1662,8 @@ class MainWindow(QMainWindow):
                 self.support_phone_input.text(),
             )
             self.support_profile_group.setVisible(False)
-            self.current_support_ticket_id = create_local_support_ticket()
+            # Reuse a pre-profile open ticket so its existing transcript is preserved.
+            self.current_support_ticket_id = get_or_create_local_support_ticket()
             self._support_ticket_closed = False
             self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
