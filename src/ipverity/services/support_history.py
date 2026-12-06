@@ -160,7 +160,7 @@ def save_support_customer(full_name: str, email: str, phone: str, *, path=None) 
     local_part, separator, domain = address.rpartition("@")
     local_part = local_part.casefold()
     if not separator or domain.casefold() != "gmail.com":
-        raise ValueError("Enter a valid email address using the @gmail.com domain.")
+        raise ValueError("Enter a valid Gmail address using the @gmail.com domain.")
     placeholder_names = {"test", "demo", "example", "sample", "user", "yourname", "name", "email"}
     if local_part in placeholder_names or local_part.startswith(("test.", "demo.", "sample.", "example.")):
         raise ValueError("Enter your real Gmail address, not a demo or sample address.")
