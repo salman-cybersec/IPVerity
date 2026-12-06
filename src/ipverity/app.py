@@ -1518,7 +1518,7 @@ class MainWindow(QMainWindow):
 
     def _load_support_history(self) -> None:
         try:
-            for message in recent_support_messages(limit=200):
+            for message in recent_support_messages(limit=200, ticket_id=getattr(self, "current_support_ticket_id", None)):
                 self._append_support_message(message["role"], message["content"])
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Local support history unavailable: {exc}", 8000)
@@ -1578,11 +1578,11 @@ class MainWindow(QMainWindow):
         # Messages remain local until a complete ticket is explicitly closed.
         # Never send one email per message.
         try:
-            save_support_message("user", question)
+            save_support_message("user", question, ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("user", question)
             result = answer_support_question(question)
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
-            save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"))
+            save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"), ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("assistant", answer)
             self.statusBar().showMessage(
                 "Support conversation saved locally. Email is sent only after a ticket is closed with your consent.",
