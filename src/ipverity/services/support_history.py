@@ -22,8 +22,13 @@ def _ensure_table(connection: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
             topic TEXT NOT NULL DEFAULT '',
-            content TEXT NOT NULL
+            content TEXT NOT NULL,
+            ticket_id TEXT
         )"""
+    )
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(support_messages)")}
+    if "ticket_id" not in columns:
+        connection.execute("ALTER TABLE support_messages ADD COLUMN ticket_id TEXT")
     )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_support_messages_created_at "
@@ -36,6 +41,7 @@ def save_support_message(
     content: str,
     *,
     topic: str = "",
+    ticket_id: str | None = None,
     path=None,
 ) -> int:
     """Save one bounded chat message in this device's local IPVerity database."""
@@ -52,26 +58,33 @@ def save_support_message(
     with sqlite3.connect(target) as connection:
         _ensure_table(connection)
         cursor = connection.execute(
-            "INSERT INTO support_messages(created_at, role, topic, content) VALUES (?, ?, ?, ?)",
-            (created_at, role, safe_topic, content.strip()),
+            "INSERT INTO support_messages(created_at, role, topic, content, ticket_id) VALUES (?, ?, ?, ?, ?)",
+            (created_at, role, safe_topic, content.strip(), str(ticket_id)[:64] if ticket_id else None),
         )
         return int(cursor.lastrowid)
 
 
-def recent_support_messages(*, limit: int = 100, path=None) -> list[dict[str, Any]]:
+def recent_support_messages(*, limit: int = 100, ticket_id: str | None = None, path=None) -> list[dict[str, Any]]:
     """Return the newest bounded page in chronological order for the chat UI."""
     bounded_limit = max(1, min(int(limit), 500))
     target = path or database_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(target) as connection:
         _ensure_table(connection)
-        rows = connection.execute(
-            "SELECT id, created_at, role, topic, content FROM support_messages "
-            "ORDER BY id DESC LIMIT ?",
-            (bounded_limit,),
-        ).fetchall()
+        if ticket_id:
+            rows = connection.execute(
+                "SELECT id, created_at, role, topic, content, ticket_id FROM support_messages "
+                "WHERE ticket_id = ? ORDER BY id DESC LIMIT ?",
+                (ticket_id, bounded_limit),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT id, created_at, role, topic, content, ticket_id FROM support_messages "
+                "ORDER BY id DESC LIMIT ?",
+                (bounded_limit,),
+            ).fetchall()
     return [
-        {"id": row[0], "created_at": row[1], "role": row[2], "topic": row[3], "content": row[4]}
+        {"id": row[0], "created_at": row[1], "role": row[2], "topic": row[3], "content": row[4], "ticket_id": row[5]}
         for row in reversed(rows)
     ]
 
