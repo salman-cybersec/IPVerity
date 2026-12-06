@@ -215,27 +215,30 @@ def save_provider_key(provider_id: str, value: str) -> None:
         raise ValueError("Enter an API key before saving.")
     if len(secret) > 4096:
         raise ValueError("API key is too long.")
+    account = _provider_account(provider_id)
     _ensure_backend()
     try:
-        keyring.set_password(SERVICE_NAME, _provider_account(provider_id), secret)
+        keyring.set_password(SERVICE_NAME, account, secret)
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The provider API key could not be saved to this PC's OS credential store.") from exc
 
 
 def get_provider_key(provider_id: str) -> str | None:
     """Read an optional provider key from this PC's OS credential store."""
+    account = _provider_account(provider_id)
     _ensure_backend()
     try:
-        return keyring.get_password(SERVICE_NAME, _provider_account(provider_id))
+        return keyring.get_password(SERVICE_NAME, account)
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The provider API key could not be read from this PC's OS credential store.") from exc
 
 
 def delete_provider_key(provider_id: str) -> None:
     """Remove an optional provider key from this PC's OS credential store."""
+    account = _provider_account(provider_id)
     _ensure_backend()
     try:
-        keyring.delete_password(SERVICE_NAME, _provider_account(provider_id))
+        keyring.delete_password(SERVICE_NAME, account)
     except keyring.errors.PasswordDeleteError:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
