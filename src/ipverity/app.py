@@ -45,6 +45,8 @@ from ipverity.services.credentials import (
 )
 from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
 from ipverity.services.news_feed import fetch_security_news
+from ipverity.services.support_assistant import answer_support_question
+from ipverity.services.support_history import recent_support_messages, save_support_message
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
@@ -1225,6 +1227,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
+        tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
         self.main_tabs = tabs
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
@@ -1311,6 +1314,65 @@ class MainWindow(QMainWindow):
         except OSError:
             # Theme still applies for this session if local storage is unavailable.
             pass
+
+    def _build_support_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        heading = QLabel("IPVerity Support")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        description = QLabel("Ask about IPVerity scans, IP intelligence, reports, settings, installation, and troubleshooting. This built-in assistant does not use a paid AI service.")
+        description.setWordWrap(True)
+        description.setObjectName("muted")
+        layout.addWidget(description)
+        privacy = QLabel("LOCAL CHAT: Messages and replies are saved on this PC. Remote email delivery is not connected yet. Do not enter passwords or API keys.")
+        privacy.setWordWrap(True)
+        privacy.setObjectName("muted")
+        layout.addWidget(privacy)
+        self.support_chat_view = QTextEdit()
+        self.support_chat_view.setReadOnly(True)
+        self.support_chat_view.setMinimumHeight(360)
+        layout.addWidget(self.support_chat_view, 1)
+        composer = QHBoxLayout()
+        self.support_input = QLineEdit()
+        self.support_input.setPlaceholderText("Ask an IPVerity support question…")
+        self.support_input.setMaxLength(2000)
+        self.support_input.returnPressed.connect(self.send_support_message)
+        composer.addWidget(self.support_input, 1)
+        send_button = QPushButton("Send")
+        send_button.clicked.connect(self.send_support_message)
+        composer.addWidget(send_button)
+        layout.addLayout(composer)
+        self._load_support_history()
+        return page
+
+    def _append_support_message(self, role: str, content: str) -> None:
+        label = "You" if role == "user" else "IPVerity Support"
+        safe_content = html.escape(content).replace("\\n", "<br>")
+        self.support_chat_view.append(f"<p><b>{label}</b></p><p>{safe_content}</p><hr>")
+
+    def _load_support_history(self) -> None:
+        try:
+            for message in recent_support_messages(limit=200):
+                self._append_support_message(message["role"], message["content"])
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.statusBar().showMessage(f"Local support history unavailable: {exc}", 8000)
+
+    def send_support_message(self) -> None:
+        question = self.support_input.text().strip()
+        if not question:
+            return
+        self.support_input.clear()
+        try:
+            save_support_message("user", question)
+            self._append_support_message("user", question)
+            result = answer_support_question(question)
+            answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
+            save_support_message("assistant", answer, topic=str(result.get("topic") or "unsupported"))
+            self._append_support_message("assistant", answer)
+            self.statusBar().showMessage("Support conversation saved locally on this PC.", 5000)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.critical(self, "Support error", f"The support message could not be saved locally: {exc}")
 
     def _build_news_tab(self) -> QWidget:
         page = QWidget()
