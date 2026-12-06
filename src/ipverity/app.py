@@ -1297,29 +1297,28 @@ class MainWindow(QMainWindow):
         self.start_news_refresh()
 
     def closeEvent(self, event) -> None:
-        """Avoid destroying the window while a support transcript worker is active."""
+        """Finish an active transcript request before allowing the window to close."""
+        thread = self._support_email_thread
+        if thread is not None and thread.isRunning():
+            event.ignore()
+            if not getattr(self, "_close_after_support_email", False):
+                self._close_after_support_email = True
+                retry_timer = getattr(self, "_support_email_retry_timer", None)
+                if retry_timer is not None:
+                    retry_timer.stop()
+                self.statusBar().showMessage(
+                    "Closing IPVerity after the support transcript request finishes…"
+                )
+                thread.finished.connect(self._close_after_support_email_worker)
+            return
         retry_timer = getattr(self, "_support_email_retry_timer", None)
         if retry_timer is not None:
             retry_timer.stop()
-        thread = self._support_email_thread
-        if thread is not None and thread.isRunning():
-            self.statusBar().showMessage(
-                "Finishing the support transcript delivery before closing IPVerity…"
-            )
-            # The HTTP request has a 20-second timeout; allow a small shutdown margin.
-            thread.quit()
-            if not thread.wait(25_000):
-                if retry_timer is not None:
-                    retry_timer.start()
-                QMessageBox.warning(
-                    self,
-                    "Support email still processing",
-                    "IPVerity could not safely finish the support email request. "
-                    "Keep the app open and try closing it again after delivery finishes.",
-                )
-                event.ignore()
-                return
         event.accept()
+
+    def _close_after_support_email_worker(self) -> None:
+        self._close_after_support_email = False
+        self.close()
 
     def _scroll_page(self, page: QWidget) -> QScrollArea:
         area = QScrollArea()
