@@ -3978,6 +3978,18 @@ class MainWindow(QMainWindow):
             "Coverage summary": result.get("provider_field_coverage_summary"),
             "Verification": result.get("verification_coverage"),
         })
+        ffraud = result.get("ffraud") if isinstance(result.get("ffraud"), dict) else {}
+        if ffraud.get("status") == "available":
+            self._add_result_section("INDEPENDENT FRAUD INTELLIGENCE", {
+                "Provider-reported fraud score (0–100)": ffraud.get("fraud_score"),
+                "Provider risk level": ffraud.get("risk"),
+                "Abusive IP indicator": ffraud.get("is_abuser"),
+                "Provider confidence": ffraud.get("confidence"),
+                "Residential proxy indicator": ffraud.get("is_residential_proxy"),
+                "Hosting provider": ffraud.get("cloud_provider"),
+                "VPN provider": ffraud.get("vpn_provider"),
+                "Threat tags": ", ".join(ffraud.get("threat_tags", [])) if isinstance(ffraud.get("threat_tags"), list) else None,
+            })
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
