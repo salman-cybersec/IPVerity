@@ -150,7 +150,9 @@ def health():
 
 
 @app.post("/v1/devices/enroll")
-def enroll(payload: EnrollRequest):
+def enroll(payload: EnrollRequest, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    _rate_limit(f"enrollment:{client_ip}", maximum=5)
     expected = _secret("IPVERITY_ENROLLMENT_CODE")
     if not hmac.compare_digest(payload.enrollment_code, expected):
         raise HTTPException(status_code=403, detail="Enrollment code is invalid.")
