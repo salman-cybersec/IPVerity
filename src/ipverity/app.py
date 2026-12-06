@@ -1494,6 +1494,10 @@ class MainWindow(QMainWindow):
         self.support_new_ticket_button.clicked.connect(self.start_new_support_ticket)
         self.support_new_ticket_button.hide()
         layout.addWidget(self.support_new_ticket_button)
+        self.support_close_ticket_button = QPushButton("Close current ticket")
+        self.support_close_ticket_button.clicked.connect(self.close_support_ticket_by_customer)
+        self.support_close_ticket_button.setVisible(False)
+        layout.addWidget(self.support_close_ticket_button)
         self._refresh_support_connection_status()
         profile = get_support_customer()
         self.support_profile_group.setVisible(profile is None)
@@ -1507,6 +1511,7 @@ class MainWindow(QMainWindow):
             self._support_ticket_closed = False
             self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+            self.support_close_ticket_button.setVisible(True)
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
             self.support_phone_input.setText(profile["phone"])
@@ -1547,11 +1552,50 @@ class MainWindow(QMainWindow):
             self.support_input.setEnabled(True)
             self.support_send_button.setEnabled(True)
             self.support_new_ticket_button.hide()
+            self.support_close_ticket_button.show()
             self.support_idle_notice.hide()
             self._reset_support_idle_timers()
             self.statusBar().showMessage("New support ticket started. Previous ticket history remains saved locally.", 7000)
         except (OSError, sqlite3.Error) as exc:
             QMessageBox.warning(self, "Support ticket", f"Could not start a new ticket: {exc}")
+
+    def close_support_ticket_by_customer(self) -> None:
+        """Let the customer close an active ticket and queue its consented transcript."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        answer = QMessageBox.question(
+            self,
+            "Close support ticket",
+            "Close this support ticket now? You will not be able to reply in this ticket.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            if not close_local_support_ticket(ticket_id, "customer_closed"):
+                return
+            self._support_ticket_closed = True
+            self.support_idle_prompt_timer.stop()
+            self.support_auto_close_timer.stop()
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_close_ticket_button.hide()
+            self.support_new_ticket_button.show()
+            self.support_ticket_label.setText(f"Closed by customer: {ticket_id}")
+            self.support_idle_notice.setText(
+                "This support ticket is closed. Its transcript is saved locally; email delivery follows your consent setting."
+            )
+            self.support_idle_notice.show()
+            self._queue_closed_support_transcript(ticket_id, "customer_closed")
+            self._refresh_support_ticket_history(ticket_id)
+            self.statusBar().showMessage(
+                "Support ticket closed. A consented transcript is queued or delivered when the private service is available.",
+                9000,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Close support ticket", str(exc))
 
     def _queue_closed_support_transcript(self, ticket_id: str, close_reason: str) -> None:
         """Queue a complete transcript only when the user explicitly consented."""
@@ -1633,6 +1677,7 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self.support_new_ticket_button.show()
+            self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
             self._queue_closed_support_transcript(ticket_id, "customer_inactive")
             self._refresh_support_ticket_history(ticket_id)
@@ -1732,6 +1777,7 @@ class MainWindow(QMainWindow):
             self.support_input.setEnabled(is_active)
             self.support_send_button.setEnabled(is_active)
             self.support_new_ticket_button.setVisible(not is_active)
+            self.support_close_ticket_button.setVisible(is_active)
             if ticket and ticket["closed_at"]:
                 self.support_ticket_label.setText(
                     f"Past ticket: {ticket_id} | Closed: {ticket['closed_at']} | Reason: {ticket['close_reason']}"
@@ -1807,6 +1853,7 @@ class MainWindow(QMainWindow):
             self.support_input.setEnabled(False)
             self.support_send_button.setEnabled(False)
             self.support_new_ticket_button.show()
+            self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Resolved and closed: {ticket_id}")
             self.support_idle_notice.setText(
                 f"Ticket {ticket_id} was closed after the issue was marked resolved. "
@@ -1836,6 +1883,7 @@ class MainWindow(QMainWindow):
             self.support_input.setEnabled(False)
             self.support_send_button.setEnabled(False)
             self.support_new_ticket_button.show()
+            self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Human support required: {ticket_id}")
             self.support_idle_notice.setText(
                 "This issue needs a human support specialist. The ticket is closed for follow-up. "
