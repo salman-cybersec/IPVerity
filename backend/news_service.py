@@ -38,7 +38,7 @@ def _clean(value: str | None, limit: int) -> str:
     if not value:
         return ""
     value = re.sub(r"<[^>]*>", " ", value)
-    return re.sub(r"\\s+", " ", unescape(value)).strip()[:limit]
+    return re.sub(r"\s+", " ", unescape(value)).strip()[:limit]
 
 
 def _entry_link(entry: ET.Element) -> str:
