@@ -300,6 +300,7 @@ def test_closed_support_ticket_sends_one_complete_transcript_email(tmp_path, mon
     monkeypatch.setattr(service.smtplib, "SMTP", FakeSMTP)
     payload = {
         "ticket_id": "IPV-SUP-20261206-ABCDEF12",
+        "installation_id": "stable_installation_123",
         "full_name": "Test Customer",
         "email": "customer@gmail.com",
         "phone": "+923001234567",
@@ -324,6 +325,7 @@ def test_closed_support_ticket_sends_one_complete_transcript_email(tmp_path, mon
     body = sent[0].get_content()
     assert "IPV-SUP-20261206-ABCDEF12" in body
     assert "customer@gmail.com" in body
+    assert "stable_installation_123" in body
     assert "My report is not exporting." in body
     assert "Please retry the PDF export." in body
     assert sent[0]["To"] == "cypherXSamii@gmail.com"
