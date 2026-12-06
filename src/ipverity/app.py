@@ -1389,7 +1389,7 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         description.setObjectName("muted")
         layout.addWidget(description)
-        privacy = QLabel("LOCAL CHAT: Messages and replies stay on this PC by default. Email is sent only when you tick the consent box. Never enter passwords or API keys.")
+        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. If you enable email sharing, the support conversation is also sent to IPVerity support for assistance. Never enter passwords or API keys.")
         privacy.setWordWrap(True)
         privacy.setObjectName("muted")
         layout.addWidget(privacy)
@@ -1418,7 +1418,8 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
-        self.support_email_consent = QCheckBox("I agree to email this question and the IPVerity Support reply to the support team. It will include the text shown in this chat.")
+        self.support_email_consent = QCheckBox("I agree that each support message and IPVerity Support reply, including the conversation transcript, may be emailed to IPVerity support. This preference is saved on this PC and can be turned off anytime.")
+        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
         layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
@@ -1499,7 +1500,8 @@ class MainWindow(QMainWindow):
             return
         self.support_input.clear()
         email_consent = self.support_email_consent.isChecked()
-        self.support_email_consent.setChecked(False)
+        self.preferences["support_email_consent"] = email_consent
+        self.preferences = save_preferences(self.preferences)
         try:
             save_support_message("user", question)
             self._append_support_message("user", question)
@@ -1512,8 +1514,12 @@ class MainWindow(QMainWindow):
                 if not token:
                     self.statusBar().showMessage("Chat saved locally, but this PC must be enrolled before email delivery.", 7000)
                     return
-                conversation = f"User question:\\n{question}\\n\\nIPVerity Support reply:\\n{answer}"
-                deliver_support_email(conversation, device_token=token)
+                transcript = recent_support_messages(limit=200)
+                conversation = "\\n\\n".join(
+                    f"{'Client' if item['role'] == 'user' else 'IPVerity Support'} ({item['created_at']}):\\n{item['content']}"
+                    for item in transcript
+                )
+                deliver_support_email(conversation, device_token=token, subject="IPVerity Support Conversation Transcript")
                 self.statusBar().showMessage("Conversation saved locally and emailed with your consent.", 7000)
             else:
                 self.statusBar().showMessage("Support conversation saved locally on this PC only.", 5000)
