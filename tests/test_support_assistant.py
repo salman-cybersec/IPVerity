@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ipverity.services.support_assistant import answer_support_question, requires_human_support
+from ipverity.services.support_assistant import answer_support_question, detect_support_language, requires_human_support
 
 
 def test_answers_supported_ip_lookup_question():
@@ -53,14 +53,42 @@ def test_explicit_roman_urdu_human_request_triggers_escalation():
     assert requires_human_support("Mujhe insan se baat karni hai", result) is True
 
 
-def test_unsupported_question_triggers_human_escalation():
-    result = answer_support_question("Can you recover my hacked social media account?")
+def test_unrelated_question_does_not_force_human_escalation():
+    question = "Who will win the next cricket world cup?"
+    result = answer_support_question(question)
     assert result["answered"] is False
-    assert requires_human_support("Can you recover my hacked social media account?", result) is True
+    assert requires_human_support(question, result) is False
 
 
 def test_supported_question_does_not_escalate_without_human_request():
     question = "How do I lookup an IPv6 address?"
     result = answer_support_question(question)
     assert result["answered"] is True
+    assert requires_human_support(question, result) is False
+
+
+
+def test_roman_urdu_reply_matches_customer_language():
+    question = "Mujhe IPv6 address lookup karna hai, kaise karun?"
+    result = answer_support_question(question)
+    assert result["language"] == "roman_urdu"
+    assert "enter karein" in result["answer"]
+
+
+def test_urdu_script_reply_matches_customer_language():
+    question = "مجھے آئی پی ایڈریس کی معلومات کیسے دیکھنی ہیں؟"
+    result = answer_support_question(question)
+    assert result["language"] == "urdu"
+    assert "IP Lookup view" in result["answer"]
+
+
+def test_language_detector_defaults_to_english():
+    assert detect_support_language("How do I export a report?") == "english"
+
+
+def test_unsupported_roman_urdu_is_not_escalated_automatically():
+    question = "Mujhe cricket ka score batao"
+    result = answer_support_question(question)
+    assert result["answered"] is False
+    assert result["language"] == "roman_urdu"
     assert requires_human_support(question, result) is False
