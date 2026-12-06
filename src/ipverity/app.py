@@ -1453,11 +1453,16 @@ class MainWindow(QMainWindow):
         composer.addWidget(self.support_input, 1)
         send_button = QPushButton("Send")
         send_button.clicked.connect(self.send_support_message)
+        self.support_send_button = send_button
         composer.addWidget(send_button)
         layout.addLayout(composer)
         self._refresh_support_connection_status()
         profile = get_support_customer()
         self.support_profile_group.setVisible(profile is None)
+        self.support_chat_view.setVisible(profile is not None)
+        self.support_email_consent.setVisible(profile is not None)
+        self.support_input.setVisible(profile is not None)
+        self.support_send_button.setVisible(profile is not None)
         if profile:
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
@@ -1473,6 +1478,10 @@ class MainWindow(QMainWindow):
                 self.support_phone_input.text(),
             )
             self.support_profile_group.setVisible(False)
+            self.support_chat_view.setVisible(True)
+            self.support_email_consent.setVisible(True)
+            self.support_input.setVisible(True)
+            self.support_send_button.setVisible(True)
             self.statusBar().showMessage(
                 "Support details saved on this PC. Email address is format-checked, not ownership-verified.",
                 9000,
