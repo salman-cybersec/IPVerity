@@ -186,3 +186,18 @@ def test_ffraud_batch_normalizes_results_and_keeps_key_private(tmp_path, monkeyp
     rows = response.json()["results"]
     assert [row["ip"] for row in rows] == ["8.8.8.8", "1.1.1.1"]
     assert all("api_key" not in row for row in rows)
+
+
+
+def test_device_enrollment_is_rate_limited(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    service._rate_events.clear()
+    payload = {
+        "enrollment_code": "enroll-code-for-tests-long-enough",
+        "device_label": "Rate Limit Test",
+    }
+    statuses = [
+        client.post("/v1/devices/enroll", json=payload).status_code
+        for _ in range(6)
+    ]
+    assert statuses == [200, 200, 200, 200, 200, 429]
