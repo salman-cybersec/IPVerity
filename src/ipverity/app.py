@@ -1593,7 +1593,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Support email outbox is unavailable: {exc}", 9000)
 
     def _auto_close_inactive_support_ticket(self) -> None:
-        """Close an inactive local ticket once; transcript email is not yet wired."""
+        """Close an inactive local ticket once and queue its consented transcript."""
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
             return
