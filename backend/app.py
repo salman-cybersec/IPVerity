@@ -130,6 +130,7 @@ class SupportTranscriptMessage(BaseModel):
 
 class SupportTicketClose(BaseModel):
     ticket_id: str = Field(min_length=10, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
+    installation_id: str = Field(default="", max_length=128, pattern=r"^[A-Za-z0-9_-]*$")
     full_name: str = Field(min_length=2, max_length=100)
     email: str = Field(min_length=6, max_length=254)
     phone: str = Field(min_length=7, max_length=24)
@@ -281,6 +282,7 @@ def close_support_ticket(payload: SupportTicketClose, device_hash: str = Depends
             f"Customer Gmail: {payload.email} (syntax checked; ownership not verified)\n"
             f"Phone / WhatsApp: {payload.phone}\n"
             f"Device reference: {device_hash[:16]}\n"
+            f"Installation reference: {payload.installation_id or 'not supplied'}\n"
             f"Opened: {payload.opened_at}\n"
             f"Closed: {payload.closed_at}\n"
             f"Close reason: {payload.close_reason}\n\n"
