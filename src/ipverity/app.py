@@ -3002,6 +3002,53 @@ class MainWindow(QMainWindow):
         proxycheck_docs.setObjectName("muted")
         layout.addWidget(proxycheck_docs)
 
+        optional_title = QLabel("Additional API providers — local to this PC")
+        optional_title.setObjectName("sectionTitle")
+        layout.addWidget(optional_title)
+        optional_note = QLabel(
+            "Each optional key is saved only in this computer's OS credential manager. "
+            "Keys are never uploaded to IPVerity's backend or synchronized to other PCs. "
+            "Test Connection checks authentication only; these providers are not added to scan scoring until their enrichment adapters are implemented."
+        )
+        optional_note.setWordWrap(True)
+        optional_note.setObjectName("muted")
+        layout.addWidget(optional_note)
+        self.optional_provider_inputs = {}
+        self.optional_provider_status = {}
+        self.optional_provider_test_buttons = {}
+        self.optional_provider_active_id = None
+        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb"):
+            provider = OPTIONAL_PROVIDER_CATALOG[provider_id]
+            provider_row = QHBoxLayout()
+            provider_name = QLabel(provider["name"])
+            provider_name.setMinimumWidth(125)
+            provider_row.addWidget(provider_name)
+            provider_input = QLineEdit()
+            provider_input.setEchoMode(QLineEdit.EchoMode.Password)
+            provider_input.setPlaceholderText("Paste API key — stored on this PC only")
+            provider_row.addWidget(provider_input, 1)
+            save_button = QPushButton("Save")
+            save_button.clicked.connect(lambda checked=False, pid=provider_id: self.save_optional_provider_key(pid))
+            provider_row.addWidget(save_button)
+            test_button = QPushButton("Test")
+            test_button.clicked.connect(lambda checked=False, pid=provider_id: self.test_optional_provider_key(pid))
+            provider_row.addWidget(test_button)
+            remove_button = QPushButton("Remove")
+            remove_button.clicked.connect(lambda checked=False, pid=provider_id: self.remove_optional_provider_key(pid))
+            provider_row.addWidget(remove_button)
+            layout.addLayout(provider_row)
+            provider_status = QLabel("Checking local key status…")
+            provider_status.setObjectName("muted")
+            layout.addWidget(provider_status)
+            self.optional_provider_inputs[provider_id] = provider_input
+            self.optional_provider_status[provider_id] = provider_status
+            self.optional_provider_test_buttons[provider_id] = test_button
+            try:
+                saved_key = get_provider_key(provider_id)
+                provider_status.setText("Key saved on this PC." if saved_key else "Not configured on this PC.")
+            except CredentialStoreError:
+                provider_status.setText("OS credential manager unavailable on this PC.")
+
         ffraud_title = QLabel("FFraud — IP & Email Intelligence")
         ffraud_title.setObjectName("sectionTitle")
         layout.addWidget(ffraud_title)
