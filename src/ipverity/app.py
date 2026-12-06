@@ -758,6 +758,23 @@ class FFraudTestWorker(QObject):
             self.failed.emit("FFraud key verification failed: " + str(exc)[:180])
 
 
+class FFraudEmailWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, email: str, api_key: str | None = None) -> None:
+        super().__init__()
+        self.email = email
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            from ipverity.services.ffraud import lookup_email
+            self.finished.emit(lookup_email(self.email, api_key=self.api_key, timeout=10.0))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
     connectivity_ready = Signal(list, list)
@@ -1063,6 +1080,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")
         tabs.addTab(self._scroll_page(self._build_proxy_tab()), "Bulk Proxy Checker")
         tabs.addTab(self._scroll_page(self._build_auth_proxy_tab()), "Auth Proxy Extractor")
+        tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         self.main_tabs = tabs
@@ -2140,6 +2158,101 @@ class MainWindow(QMainWindow):
         self.network_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.network_table, 1)
         return tab
+
+    def _build_email_validator_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(14)
+
+        title = QLabel("Email Intelligence")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel(
+            "Check email address quality and risk signals using FFraud's documented email intelligence endpoint."
+        )
+        subtitle.setObjectName("muted")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.addWidget(QLabel("EMAIL ADDRESS"))
+        self.ffraud_email_input = QLineEdit()
+        self.ffraud_email_input.setPlaceholderText("name@example.com")
+        self.ffraud_email_input.setClearButtonEnabled(True)
+        panel_layout.addWidget(self.ffraud_email_input)
+
+        self.ffraud_email_check_button = QPushButton("Check email intelligence")
+        self.ffraud_email_check_button.clicked.connect(self.start_ffraud_email_lookup)
+        panel_layout.addWidget(self.ffraud_email_check_button)
+
+        self.ffraud_email_status = QLabel(
+            "Public checks can work without an API key. If an FFraud key is saved in Settings, "
+            "IPVerity will use the authenticated endpoint."
+        )
+        self.ffraud_email_status.setObjectName("muted")
+        self.ffraud_email_status.setWordWrap(True)
+        panel_layout.addWidget(self.ffraud_email_status)
+        layout.addWidget(panel)
+
+        privacy_note = QLabel(
+            "Privacy notice: the email address you submit is sent to FFraud for analysis. "
+            "Only check addresses you are authorized to assess. Results are provider signals, "
+            "not proof of identity, ownership, or wrongdoing."
+        )
+        privacy_note.setObjectName("muted")
+        privacy_note.setWordWrap(True)
+        layout.addWidget(privacy_note)
+
+        self.ffraud_email_result_layout = QVBoxLayout()
+        self.ffraud_email_result_layout.setSpacing(12)
+        layout.addLayout(self.ffraud_email_result_layout)
+        layout.addStretch()
+        return page
+
+    def start_ffraud_email_lookup(self) -> None:
+        email = self.ffraud_email_input.text().strip()
+        if not email or "@" not in email or email.count("@") != 1 or any(ch.isspace() for ch in email):
+            self.ffraud_email_status.setText("Enter a valid email address.")
+            return
+        try:
+            api_key = get_ffraud_key()
+        except CredentialStoreError:
+            api_key = None
+        self.ffraud_email_check_button.setEnabled(False)
+        self.ffraud_email_status.setText("Checking email intelligence securely…")
+        self._start_thread(
+            FFraudEmailWorker(email, api_key),
+            self.show_ffraud_email_result,
+            self.show_ffraud_email_error,
+        )
+
+    def show_ffraud_email_result(self, result: dict[str, Any]) -> None:
+        self.ffraud_email_check_button.setEnabled(True)
+        self.ffraud_email_status.setText("Email intelligence check completed.")
+        while self.ffraud_email_result_layout.count():
+            item = self.ffraud_email_result_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        values = {
+            key.replace("_", " ").title(): value
+            for key, value in result.items()
+            if key not in {"provider", "status", "source_url", "success", "email"}
+            and not isinstance(value, (dict, list, tuple))
+            and value not in (None, "")
+        }
+        if result.get("email"):
+            values["Email address"] = result["email"]
+        self._add_result_section("EMAIL INTELLIGENCE RESULT", values)
+        source = QLabel("Source: FFraud email intelligence")
+        source.setObjectName("muted")
+        self.ffraud_email_result_layout.addWidget(source)
+
+    def show_ffraud_email_error(self, message: str) -> None:
+        self.ffraud_email_check_button.setEnabled(True)
+        self.ffraud_email_status.setText("Email check could not be completed: " + message)
 
     def _build_reports_tab(self) -> QWidget:
         tab = QWidget()
