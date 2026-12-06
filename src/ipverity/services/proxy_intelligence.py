@@ -13,6 +13,7 @@ from ipverity.services.risk_score import calculate_risk
 from ipverity.services.public_reputation import lookup_public_reputation_batch
 from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
+from ipverity.services.ffraud import lookup_ip_batch as lookup_ffraud_ip_batch
 
 MAX_ENRICHED_EXIT_IPS = 5000
 INTELLIGENCE_CACHE_TTL_SECONDS = 900
@@ -63,6 +64,7 @@ def enrich_proxy_results(
     max_unique_ips: int = MAX_ENRICHED_EXIT_IPS,
     cancel_event: threading.Event | None = None,
     ipqs_api_key: str | None = None,
+    ffraud_api_key: str | None = None,
 ) -> list[dict[str, Any]]:
     """Enrich a bounded number of distinct successful exit IPs.
 
@@ -148,6 +150,26 @@ def enrich_proxy_results(
         finally:
             ipqs_pool.shutdown(wait=True, cancel_futures=True)
 
+    # FFraud supports authenticated batches of up to 100 IPs. Chunk the
+    # unique exit IPs so a 5,000-IP proxy run needs at most 50 provider calls.
+    ffraud_by_ip: dict[str, dict[str, Any]] = {}
+    if ffraud_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        for offset in range(0, len(unique_ips), 100):
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            chunk = unique_ips[offset:offset + 100]
+            try:
+                rows = lookup_ffraud_ip_batch(
+                    chunk, api_key=ffraud_api_key, timeout=12.0
+                )
+                for row in rows:
+                    if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
+                        ffraud_by_ip[str(row["ip"])] = row
+            except Exception:
+                # One failed provider batch must not invalidate working proxies
+                # or discard successful results from earlier chunks.
+                continue
+
     reputation_by_ip: dict[str, dict[str, Any]] = {}
     if unique_ips and (cancel_event is None or not cancel_event.is_set()):
         try:
@@ -169,9 +191,13 @@ def enrich_proxy_results(
         address = item.get("exit_ip")
         details = lookups.get(str(address)) if address else None
         ipqs = ipqs_by_ip.get(str(address)) if address else None
+        ffraud = ffraud_by_ip.get(str(address)) if address else None
         # A successful key-backed reputation response is still useful when
         # both free geolocation checks fail. Do not discard independent evidence.
-        if not details and isinstance(ipqs, dict) and ipqs.get("status") == "available":
+        if not details and (
+            (isinstance(ipqs, dict) and ipqs.get("status") == "available")
+            or (isinstance(ffraud, dict) and ffraud.get("status") == "available")
+        ):
             details = {
                 "ip": str(address),
                 "source": "IPVerity consolidated intelligence",
@@ -188,6 +214,24 @@ def enrich_proxy_results(
                         if ipqs.get(field) is not None:
                             details[field] = ipqs[field]
                     details["ipqualityscore_fraud_score"] = ipqs.get("fraud_score")
+            if isinstance(ffraud, dict) and ffraud.get("status") == "available":
+                details["ffraud"] = ffraud
+                details["provider_results"] = dict(details.get("provider_results") or {})
+                details["provider_results"]["FFraud"] = {
+                    key: ffraud.get(key) for key in (
+                        "fraud_score", "risk", "is_proxy", "is_vpn", "is_tor",
+                        "is_hosting", "is_relay", "is_residential_proxy",
+                        "is_abuser", "confidence", "asn", "isp", "organization",
+                    )
+                }
+                for field in (
+                    "is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay",
+                    "is_residential_proxy", "isp", "organization", "asn",
+                    "country", "region", "city", "latitude", "longitude",
+                ):
+                    value = ffraud.get(field)
+                    if value is not None and (details.get(field) is None or value is True):
+                        details[field] = value
             reputation = reputation_by_ip.get(str(address))
             if reputation is not None:
                 item["reputation"] = reputation
@@ -214,6 +258,9 @@ def enrich_proxy_results(
                 "ipqualityscore": details.get("ipqualityscore"),
                 "ipqualityscore_fraud_score": details.get("ipqualityscore_fraud_score"),
                 "ipqualityscore_status": (details.get("ipqualityscore") or {}).get("status"),
+                "ffraud": details.get("ffraud"),
+                "ffraud_fraud_score": (details.get("ffraud") or {}).get("fraud_score"),
+                "ffraud_status": (details.get("ffraud") or {}).get("status"),
                 "public_feed_matches": (
                     reputation.get("public_feed_matches_count", 0)
                     if reputation else None
