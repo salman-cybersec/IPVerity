@@ -114,6 +114,58 @@ class SupportMessage(BaseModel):
         return value
 
 
+class SupportTranscriptMessage(BaseModel):
+    role: str = Field(pattern=r"^(user|assistant|system)$")
+    content: str = Field(min_length=1, max_length=4000)
+    created_at: str = Field(default="", max_length=64)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Transcript messages cannot be empty.")
+        return value
+
+
+class SupportTicketClose(BaseModel):
+    ticket_id: str = Field(min_length=10, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
+    full_name: str = Field(min_length=2, max_length=100)
+    email: str = Field(min_length=6, max_length=254)
+    phone: str = Field(min_length=7, max_length=24)
+    opened_at: str = Field(min_length=1, max_length=64)
+    closed_at: str = Field(min_length=1, max_length=64)
+    close_reason: str = Field(pattern=r"^(ai_resolved|human_required|customer_inactive|customer_closed)$")
+    messages: list[SupportTranscriptMessage] = Field(max_length=100)
+    consent_to_email: bool
+
+    @field_validator("email")
+    @classmethod
+    def validate_gmail(cls, value: str) -> str:
+        value = value.strip()
+        if not value.casefold().endswith("@gmail.com") or value.count("@") != 1:
+            raise ValueError("A Gmail address is required; ownership is not verified.")
+        local = value.rsplit("@", 1)[0]
+        if not local or any(ch.isspace() for ch in value) or ".." in value:
+            raise ValueError("Enter a valid Gmail address.")
+        return value
+
+    @field_validator("full_name", "phone", "opened_at", "closed_at")
+    @classmethod
+    def strip_required_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Required support ticket details cannot be blank.")
+        return value
+
+    @field_validator("messages")
+    @classmethod
+    def bound_transcript(cls, value: list[SupportTranscriptMessage]) -> list[SupportTranscriptMessage]:
+        if sum(len(item.content) for item in value) > 12000:
+            raise ValueError("Support transcript is too large.")
+        return value
+
+
 class IPRequest(BaseModel):
     ip: str = Field(min_length=3, max_length=45)
 
@@ -175,6 +227,83 @@ def enroll(payload: EnrollRequest, request: Request):
             (digest, payload.device_label.strip(), int(time.time())),
         )
     return {"device_token": token, "message": "Save this token securely; it will not be shown again."}
+
+
+@app.post("/v1/support/tickets/close")
+def close_support_ticket(payload: SupportTicketClose, device_hash: str = Depends(_device)):
+    """Send one consented complete transcript email per ticket ID."""
+    if not payload.consent_to_email:
+        raise HTTPException(status_code=400, detail="Email sharing consent is required.")
+    _rate_limit(f"support-ticket-device:{device_hash}", maximum=10, window_seconds=3600)
+    with _db() as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS support_email_deliveries (
+                ticket_id TEXT PRIMARY KEY,
+                device_hash TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('sending', 'sent')),
+                created_at INTEGER NOT NULL,
+                sent_at INTEGER
+            )"""
+        )
+        try:
+            connection.execute(
+                "INSERT INTO support_email_deliveries(ticket_id, device_hash, status, created_at) VALUES (?, ?, 'sending', ?)",
+                (payload.ticket_id, device_hash, int(time.time())),
+            )
+        except sqlite3.IntegrityError:
+            existing = connection.execute(
+                "SELECT device_hash, status FROM support_email_deliveries WHERE ticket_id=?",
+                (payload.ticket_id,),
+            ).fetchone()
+            if not existing or not hmac.compare_digest(existing[0], device_hash):
+                raise HTTPException(status_code=409, detail="This support ticket ID is already registered.")
+            if existing[1] == "sent":
+                return {"status": "already_sent", "ticket_id": payload.ticket_id}
+            raise HTTPException(status_code=409, detail="This ticket email is already processing or needs administrator review.")
+
+    try:
+        sender = _secret("IPVERITY_SMTP_USERNAME")
+        app_password = _secret("IPVERITY_SMTP_APP_PASSWORD").replace(" ", "")
+        recipient = _secret("IPVERITY_SUPPORT_RECIPIENT")
+        message = EmailMessage()
+        message["Subject"] = f"[IPVerity Support] Ticket {payload.ticket_id}"
+        message["From"] = sender
+        message["To"] = recipient
+        message["Reply-To"] = payload.email
+        transcript = "\\n\\n".join(
+            f"[{item.created_at or 'time unavailable'}] {item.role.upper()}:\\n{item.content}"
+            for item in payload.messages
+        ) or "(No chat messages were recorded.)"
+        message.set_content(
+            "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\\n\\n"
+            f"Ticket ID: {payload.ticket_id}\\n"
+            f"Name: {payload.full_name}\\n"
+            f"Customer Gmail: {payload.email} (syntax checked; ownership not verified)\\n"
+            f"Phone / WhatsApp: {payload.phone}\\n"
+            f"Device reference: {device_hash[:16]}\\n"
+            f"Opened: {payload.opened_at}\\n"
+            f"Closed: {payload.closed_at}\\n"
+            f"Close reason: {payload.close_reason}\\n\\n"
+            "COMPLETE SUPPORT TRANSCRIPT\\n"
+            "==========================\\n"
+            + transcript
+        )
+        with smtplib.SMTP(os.getenv("IPVERITY_SMTP_HOST", "smtp.gmail.com"), 587, timeout=15) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            smtp.login(sender, app_password)
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException, HTTPException):
+        with _db() as connection:
+            connection.execute("DELETE FROM support_email_deliveries WHERE ticket_id=? AND status='sending'", (payload.ticket_id,))
+        raise HTTPException(status_code=502, detail="Support transcript delivery failed. It can be retried.")
+    with _db() as connection:
+        connection.execute(
+            "UPDATE support_email_deliveries SET status='sent', sent_at=? WHERE ticket_id=? AND device_hash=?",
+            (int(time.time()), payload.ticket_id, device_hash),
+        )
+    return {"status": "sent", "ticket_id": payload.ticket_id}
 
 
 @app.post("/v1/support/messages")
