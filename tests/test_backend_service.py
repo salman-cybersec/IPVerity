@@ -202,3 +202,35 @@ def test_device_enrollment_is_rate_limited(tmp_path, monkeypatch):
         for _ in range(6)
     ]
     assert statuses == [200, 200, 200, 200, 200, 429]
+
+
+
+def test_shared_news_requires_enrolled_device(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = client.get("/v1/news")
+    assert response.status_code == 401
+
+
+def test_shared_news_returns_central_cache_for_enrolled_device(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    token = _enroll(client)
+    expected = {
+        "items": [{
+            "title": "Security advisory",
+            "url": "https://example.com/advisory",
+            "summary": "Patch available",
+            "published": "2026-12-06T00:00:00+00:00",
+            "source": "Test Source",
+        }],
+        "sources": [{"name": "Test Source", "status": "available", "items": 1}],
+        "checked_at": "2026-12-06T00:00:00+00:00",
+        "refresh_interval_seconds": 900,
+        "notice": "News articles are informational and are not used as malicious-IP evidence.",
+    }
+    monkeypatch.setattr("backend.app.get_news", lambda: expected)
+    response = client.get(
+        "/v1/news",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json() == expected
