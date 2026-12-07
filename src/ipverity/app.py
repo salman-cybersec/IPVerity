@@ -80,6 +80,47 @@ from ipverity.storage import (
 from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
 
 
+class _DraggableAssistantButton(QPushButton):
+    """Small assistant bubble that users can move anywhere inside the app window."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__("🤖", parent)
+        self._drag_origin: QPoint | None = None
+        self._press_position: QPoint | None = None
+        self._dragged = False
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press_position = event.position().toPoint()
+            self._drag_origin = self.pos()
+            self._dragged = False
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_origin is not None and self._press_position is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            delta = event.position().toPoint() - self._press_position
+            if delta.manhattanLength() >= QApplication.startDragDistance():
+                self._dragged = True
+            if self._dragged and self.parentWidget() is not None:
+                bounds = self.parentWidget().rect()
+                target = self._drag_origin + delta
+                target.setX(max(0, min(target.x(), bounds.width() - self.width())))
+                target.setY(max(0, min(target.y(), bounds.height() - self.height())))
+                self.move(target)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        dragged = self._dragged
+        self._drag_origin = None
+        self._press_position = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        if dragged:
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
 def _create_fallback_window_icon() -> QIcon:
     """Create the IPVerity white tile with a clean red map-location pin."""
     pixmap = QPixmap(128, 128)
@@ -1418,9 +1459,9 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         support_page = self._scroll_page(self._build_support_tab())
         tabs.addTab(support_page, "Support")
-        support_quick_button = QPushButton("🤖")
+        support_quick_button = _DraggableAssistantButton(root)
         support_quick_button.setObjectName("supportQuickAccessButton")
-        support_quick_button.setToolTip("Drag this assistant button anywhere, or click to open IPVerity Support")
+        support_quick_button.setToolTip("Drag this assistant button anywhere on the window, or click to open IPVerity Support")
         support_quick_button.setFixedSize(58, 58)
         support_quick_button.setCursor(Qt.CursorShape.OpenHandCursor)
         support_quick_button.setStyleSheet(
@@ -1433,7 +1474,6 @@ class MainWindow(QMainWindow):
         self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-08")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
-        support_quick_button.setParent(root)
         support_quick_button.move(max(12, root.width() - 78), max(12, root.height() - 82))
         support_quick_button.raise_()
         self.support_quick_button = support_quick_button
@@ -1595,7 +1635,7 @@ class MainWindow(QMainWindow):
         profile_form.addRow("Full name", self.support_name_input)
         profile_form.addRow("Gmail / email", self.support_email_input)
         profile_form.addRow("Phone / WhatsApp", self.support_phone_input)
-        profile_note = QLabel("Your details are saved only on this PC. By accepting IPVerity Privacy & Terms, you are informed that every closed support ticket sends these contact details and its complete transcript to cypherXSamii@gmail.com. Email ownership is format-checked, not verified.")
+        profile_note = QLabel("Your name, Gmail and phone/WhatsApp are saved locally on this PC for future support tickets. Email ownership is format-checked, not verified.")
         profile_note.setWordWrap(True)
         profile_note.setObjectName("muted")
         profile_form.addRow(profile_note)
@@ -2089,7 +2129,8 @@ class MainWindow(QMainWindow):
             language = str(result.get("language") or detect_support_language(question))
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
             explicit_human_request = requires_human_support(question, result)
-            diagnostic_pending = bool(getattr(self, "_support_diagnostic_pending", False))
+            diagnostic_stage = int(getattr(self, "_support_diagnostic_pending", 0) or 0)
+            diagnostic_pending = diagnostic_stage > 0
             issue_resolved = customer_says_issue_resolved(question)
             diagnostic_resolved = False
             if issue_resolved:
@@ -2111,19 +2152,28 @@ class MainWindow(QMainWindow):
                     "urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com۔",
                     "english": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
                 }.get(language, "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.")
-            elif diagnostic_pending:
+            elif diagnostic_pending and diagnostic_stage == 1:
                 verified_fix = get_verified_troubleshooting(question, language)
-                self._support_diagnostic_pending = False
                 if verified_fix:
-                    diagnostic_resolved = True
+                    self._support_diagnostic_pending = 2
                     answer = verified_fix
                 else:
-                    answer = technical_escalation_message(language)
+                    self._support_diagnostic_pending = 2
+                    answer = technical_diagnostic_prompt(language)
+            elif diagnostic_pending and diagnostic_stage == 2:
+                self._support_diagnostic_pending = 3
+                answer = {
+                    "roman_urdu": "Theek hai, abhi ticket close ya human support ko forward nahi kar raha. Meherbani karke Bulk Proxy Checker mein sirf 1 proxy test karein aur result ka exact status/error, proxy format (credentials hide karke), aur scan mode batayein. Is se connection failure aur intelligence lookup failure ko alag diagnose kar sakenge.",
+                    "urdu": "ٹھیک ہے، ابھی ticket بند یا human support کو forward نہیں کر رہا۔ براہِ کرم Bulk Proxy Checker میں صرف 1 proxy test کریں اور exact status/error، proxy format (credentials چھپا کر)، اور scan mode بتائیں۔ اس سے connection failure اور intelligence lookup failure کو الگ diagnose کر سکیں گے۔",
+                    "english": "Understood. I won't close or escalate the ticket yet. Test just one proxy in Bulk Proxy Checker and send the exact status/error, proxy format (hide credentials), and selected scan mode. This will let us distinguish a proxy connection failure from an intelligence-enrichment failure.",
+                }.get(language, "Please test one proxy and send the exact error, format (without credentials), and scan mode so I can isolate the failing stage.")
+            elif diagnostic_pending and diagnostic_stage >= 3:
+                self._support_diagnostic_pending = 0
+                answer = technical_escalation_message(language)
             elif is_technical_problem_report(question):
-                self._support_diagnostic_pending = True
+                self._support_diagnostic_pending = 1
                 answer = technical_diagnostic_prompt(language)
-            escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved and not diagnostic_resolved)
-            save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
+            escalation_required = explicit_human_request or (diagnostic_pending and diagnostic_stage >= 3 and not issue_resolved)
             # Simulate a natural assistant response cadence without blocking the UI.
             self.support_input.setEnabled(False)
             self.support_send_button.setEnabled(False)
