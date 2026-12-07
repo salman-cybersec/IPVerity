@@ -269,7 +269,8 @@ async function answerSupportChat(payload, env, deviceHash) {
       return fail(502, "The online assistant returned an empty response. Please retry.");
     }
     return reply({ answer: safeMultiline(answer, 5000), topic: "online_ai" });
-  } catch {
+  } catch (error) {
+    if (error?.message === "RATE_LIMIT") return fail(429, "Online support request limit reached. Please wait a minute and retry.");
     return fail(503, "The online AI assistant is temporarily unavailable. Please retry in a moment.");
   }
 }
