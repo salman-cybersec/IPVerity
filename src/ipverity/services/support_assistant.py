@@ -107,6 +107,31 @@ _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         "API keys or proxy passwords.",
     ),
     (
+        "dashboard",
+        ("dashboard", "overview", "kpi", "globe", "map", "analytics"),
+        "The Dashboard summarizes saved lookup and proxy activity, recent risk findings, and available network intelligence. Select a card or recent record to open its related detail; an empty or unavailable metric means there is no supported observation to display yet.",
+    ),
+    (
+        "email_validator",
+        ("email validator", "validate email", "email validation", "check email address"),
+        "Open **Email Validator**, enter the address, and start validation. IPVerity can report the checks supported by the configured lookup sources; a syntactically valid address does not prove that the mailbox exists or belongs to the person using it.",
+    ),
+    (
+        "proxy_extractor",
+        ("proxy extractor", "auth proxy extractor", "extract proxies", "extract proxy"),
+        "Open **Auth Proxy Extractor** and provide text or a file containing proxy data that you are authorized to process. Review the detected host, port and authentication fields before exporting. Never paste live proxy passwords into Support.",
+    ),
+    (
+        "settings",
+        ("settings", "dark mode", "light mode", "theme", "api key", "provider key"),
+        "Open **Settings** to change the available application preferences and configure optional provider credentials. Provider keys are optional, may consume the provider's own allowance, and are stored in the operating-system credential manager. Never send a key in Support.",
+    ),
+    (
+        "security_tools",
+        ("security tools", "tools tab", "security tool"),
+        "Open **Security Tools** and select the tool you want to use. Check the tool's displayed scope and input requirements before running it; only use it on systems and data you are authorized to test.",
+    ),
+    (
         "privacy",
         ("privacy", "password", "credential", "api key", "secret", "security"),
         "IPVerity is designed to keep scan history and settings on the local PC. Provider "
@@ -170,6 +195,26 @@ _LANGUAGE_ANSWERS: dict[str, dict[str, str]] = {
     "troubleshooting": {
         "roman_urdu": "Pehle confirm karein ke extracted application folder ki tamam files mojood hain aur online lookup ke liye internet chal raha hai. Provider timeout ya quota error se enrichment unavailable ho sakti hai, lekin is ka matlab proxy connection fail hona nahi. Agar masla jari rahe to Contact Support mein exact error, IPVerity version aur woh step batayein jahan issue aya. API keys ya proxy passwords share na karein.",
         "urdu": "پہلے تصدیق کریں کہ extracted application folder کی تمام files موجود ہیں اور online lookup کے لیے internet چل رہا ہے۔ Provider timeout یا quota error سے enrichment unavailable ہو سکتی ہے، لیکن اس کا مطلب proxy connection fail ہونا نہیں۔ مسئلہ برقرار رہے تو Contact Support میں exact error، IPVerity version اور وہ step بتائیں جہاں مسئلہ آیا۔ API keys یا proxy passwords share نہ کریں۔",
+    },
+    "dashboard": {
+        "roman_urdu": "Dashboard saved lookup aur proxy activity, recent risk findings aur available network intelligence ka summary deta hai. Kisi card ya recent record ko select karke related detail kholen. Empty ya unavailable metric ka matlab hai ke abhi supported observation mojood nahi.",
+        "urdu": "Dashboard محفوظ lookup اور proxy activity، حالیہ risk findings اور دستیاب network intelligence کا خلاصہ دکھاتا ہے۔ متعلقہ تفصیل کھولنے کے لیے کسی card یا recent record کو منتخب کریں۔ Empty یا unavailable metric کا مطلب ہے کہ ابھی supported observation موجود نہیں۔",
+    },
+    "email_validator": {
+        "roman_urdu": "Email Validator kholen, address enter karein aur validation start karein. IPVerity configured sources ke supported checks report kar sakta hai; syntactically valid email se yeh prove nahi hota ke mailbox mojood hai ya user ki ownership mein hai.",
+        "urdu": "Email Validator کھولیں، address درج کریں اور validation شروع کریں۔ IPVerity configured sources کے supported checks دکھا سکتا ہے؛ درست syntax سے یہ ثابت نہیں ہوتا کہ mailbox موجود ہے یا اس کی ملکیت اسی شخص کے پاس ہے۔",
+    },
+    "proxy_extractor": {
+        "roman_urdu": "Auth Proxy Extractor kholen aur sirf woh text ya file dein jise process karne ki aapko ijazat ho. Export se pehle detected host, port aur authentication fields review karein. Live proxy passwords Support mein paste na karein.",
+        "urdu": "Auth Proxy Extractor کھولیں اور صرف وہ text یا file دیں جسے process کرنے کی آپ کو اجازت ہو۔ Export سے پہلے detected host، port اور authentication fields دیکھیں۔ Live proxy passwords Support میں paste نہ کریں۔",
+    },
+    "settings": {
+        "roman_urdu": "Settings mein application preferences aur optional provider credentials configure karein. Provider keys optional hoti hain, provider allowance use kar sakti hain aur operating-system credential manager mein save hoti hain. Key Support mein share na karein.",
+        "urdu": "Settings میں application preferences اور optional provider credentials configure کریں۔ Provider keys اختیاری ہیں، provider allowance استعمال کر سکتی ہیں اور operating-system credential manager میں محفوظ ہوتی ہیں۔ Key Support میں share نہ کریں۔",
+    },
+    "security_tools": {
+        "roman_urdu": "Security Tools kholen aur required tool select karein. Run karne se pehle us tool ka scope aur input requirements check karein; sirf authorized systems aur data par use karein.",
+        "urdu": "Security Tools کھولیں اور مطلوبہ tool منتخب کریں۔ چلانے سے پہلے اس کا scope اور input requirements چیک کریں؛ صرف مجاز systems اور data پر استعمال کریں۔",
     },
     "privacy": {
         "roman_urdu": "IPVerity scan history aur settings ko local PC par rakhne ke liye design kiya gaya hai. Provider keys operating system ke credential manager mein store hoti hain. API keys, Gmail App Passwords, proxy passwords ya private scan data support chat mein share na karein. Central email aur shared services ki credentials private backend par honi chahiye, public desktop ZIP mein nahi.",
