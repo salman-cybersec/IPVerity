@@ -2218,7 +2218,14 @@ class MainWindow(QMainWindow):
             if customer_says_issue_resolved(last_question):
                 self._close_support_ticket_as_resolved(ticket_id)
             else:
-                self.statusBar().showMessage("Online support reply received. Your ticket remains open.", 7000)
+                ticket_messages = recent_support_messages(limit=500, ticket_id=ticket_id)
+                assistant_reply_count = sum(1 for message in ticket_messages if message.get("role") == "assistant")
+                if assistant_reply_count >= 20:
+                    self._escalate_support_ticket_to_human(ticket_id)
+                else:
+                    self.statusBar().showMessage(
+                        f"Online support reply {assistant_reply_count}/20 received. Your ticket remains open.", 7000
+                    )
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
             self._handle_online_support_error(f"The reply arrived but could not be saved locally: {exc}")
 
