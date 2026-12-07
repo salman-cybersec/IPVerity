@@ -16,6 +16,10 @@ FEEDS = (
     ("BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
     ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
     ("CISA Advisories", "https://www.cisa.gov/cybersecurity-advisories/all.xml"),
+    ("Google News · Cybersecurity", "https://news.google.com/rss/search?q=cybersecurity+OR+hacking+OR+data+breach&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News · Technology", "https://news.google.com/rss/search?q=technology+OR+software+OR+Google+OR+Microsoft&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News · IP & Networking", "https://news.google.com/rss/search?q=IP+address+OR+network+security+OR+VPN+OR+cloud&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News · AI & Online Services", "https://news.google.com/rss/search?q=artificial+intelligence+OR+online+services+OR+internet&hl=en-US&gl=US&ceid=US:en"),
 )
 MAX_FEED_BYTES = 1_000_000
 
@@ -199,7 +203,4 @@ def fetch_security_news(*, timeout: float = 7.0, max_items: int = 30) -> dict:
         "items": items[:max_items],
         "sources": sources,
         "checked_at": datetime.now(timezone.utc).isoformat(),
-    }\n    ("Google News · Cybersecurity", "https://news.google.com/rss/search?q=cybersecurity+OR+hacking+OR+data+breach&hl=en-US&gl=US&ceid=US:en"),
-    ("Google News · Technology", "https://news.google.com/rss/search?q=technology+OR+software+OR+Google+OR+Microsoft&hl=en-US&gl=US&ceid=US:en"),
-    ("Google News · IP & Networking", "https://news.google.com/rss/search?q=IP+address+OR+network+security+OR+VPN+OR+cloud&hl=en-US&gl=US&ceid=US:en"),
-    ("Google News · AI & Online Services", "https://news.google.com/rss/search?q=artificial+intelligence+OR+online+services+OR+internet&hl=en-US&gl=US&ceid=US:en"),
+    }
