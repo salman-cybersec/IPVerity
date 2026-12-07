@@ -214,9 +214,9 @@ def get_local_support_ticket(ticket_id: str, *, path=None) -> dict[str, str] | N
 
 
 def queue_support_email_delivery(ticket_id: str, payload: dict[str, Any], *, path=None) -> bool:
-    """Persist a consented transcript for delivery/retry without losing it offline."""
+    """Persist a policy-disclosed transcript for delivery/retry without losing it offline."""
     if not isinstance(payload, dict) or payload.get("consent_to_email") is not True:
-        raise ValueError("Explicit support transcript email consent is required.")
+        raise ValueError("The accepted Privacy & Terms policy must authorize support transcript delivery.")
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode("utf-8")) > 60000:
         raise ValueError("Support transcript is too large to queue.")
