@@ -78,7 +78,7 @@ async function ffraudRequest(url, apiKey, payload) {
 async function sendGmailSmtp(rawMessage, env) {
   const host = env.IPVERITY_SMTP_HOST || "smtp.gmail.com";
   const username = env.IPVERITY_SMTP_USERNAME;
-  const password = String(env.IPVERITY_SMTP_APP_PASSWORD || "").replace(/\\s/g, "");
+  const password = String(env.IPVERITY_SMTP_APP_PASSWORD || "").replace(/\s/g, "");
   if (!username || !password) throw new Error("Gmail SMTP secrets are not configured.");
   const socket = connect({ hostname: host, port: 465 }, { secureTransport: "on" });
   const reader = socket.readable.getReader();
@@ -88,7 +88,7 @@ async function sendGmailSmtp(rawMessage, env) {
   let buffer = "";
   async function readReply() {
     while (true) {
-      const boundary = buffer.indexOf("\\r\\n");
+      const boundary = buffer.indexOf("\r\n");
       if (boundary >= 0) {
         const line = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
@@ -105,7 +105,7 @@ async function sendGmailSmtp(rawMessage, env) {
     if (!codes.includes(Number(line.slice(0, 3)))) throw new Error("Gmail SMTP rejected the support email.");
   }
   async function command(value, codes) {
-    await writer.write(encoder.encode(value + "\\r\\n"));
+    await writer.write(encoder.encode(value + "\r\n"));
     await expect(codes);
   }
   try {
@@ -117,8 +117,8 @@ async function sendGmailSmtp(rawMessage, env) {
     await command("MAIL FROM:<" + username + ">", [250]);
     await command("RCPT TO:<" + env.IPVERITY_SUPPORT_RECIPIENT + ">", [250, 251]);
     await command("DATA", [354]);
-    const dotStuffed = rawMessage.replace(/(^|\\r\\n)\\./g, "$1..");
-    await writer.write(encoder.encode(dotStuffed + "\\r\\n.\\r\\n"));
+    const dotStuffed = rawMessage.replace(/(^|\r\n)\\./g, "$1..");
+    await writer.write(encoder.encode(dotStuffed + "\r\n.\r\n"));
     await expect([250]);
     await command("QUIT", [221]);
   } finally {
