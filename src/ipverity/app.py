@@ -1426,7 +1426,7 @@ class MainWindow(QMainWindow):
         support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
         self.statusBar().addPermanentWidget(support_quick_button)
         self.main_tabs = tabs
-        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07")
+        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-08")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
 
@@ -1446,7 +1446,7 @@ class MainWindow(QMainWindow):
 
     def accept_first_run_policy(self) -> None:
         """Persist explicit first-install policy acceptance."""
-        self.preferences["policy_accepted_version"] = "2026-12-07"
+        self.preferences["policy_accepted_version"] = "2026-12-08"
         self.preferences = save_preferences(self.preferences)
         self.consent_banner.hide()
         self.main_tabs.setEnabled(True)
@@ -1572,7 +1572,7 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         description.setObjectName("muted")
         layout.addWidget(description)
-        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. If you consent, your contact details and complete transcript may be emailed to IPVerity Support only when the ticket is closed. No email is sent per message. Never enter passwords or API keys.")
+        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. When a ticket closes, your saved contact details and complete transcript are emailed to cypherXSamii@gmail.com. No email is sent per message. Never enter passwords or API keys.")
         privacy.setWordWrap(True)
         privacy.setObjectName("muted")
         layout.addWidget(privacy)
@@ -1778,7 +1778,7 @@ class MainWindow(QMainWindow):
             if not get_private_device_token():
                 pending_count = len(pending_support_email_deliveries(limit=10))
                 self.statusBar().showMessage(
-                    f"{pending_count} consented support transcript(s) queued until this PC connects to Support.",
+                    f"{pending_count} support transcript(s) queued until this PC connects to Support.",
                     9000,
                 )
                 return
@@ -2012,7 +2012,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not close resolved support ticket: {exc}", 9000)
 
     def _escalate_support_ticket_to_human(self, ticket_id: str) -> None:
-        """Close an unsupported/requested-human ticket and queue its consented transcript."""
+        """Close an unsupported/requested-human ticket and queue its complete transcript."""
         if getattr(self, "_support_ticket_closed", False):
             return
         try:
