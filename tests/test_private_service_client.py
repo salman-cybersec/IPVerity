@@ -99,3 +99,12 @@ def test_device_enrollment_does_not_require_admin_code(monkeypatch):
     monkeypatch.setattr(private_service, "_request", fake_request)
     token = private_service.enroll_device("IPVerity Desktop")
     assert token == "x" * 64
+
+
+
+def test_support_email_requires_current_privacy_policy_acceptance():
+    with pytest.raises(ValueError, match="Privacy & Terms"):
+        private_service.send_support_email(
+            {"consent_to_email": True, "policy_accepted": False, "policy_version": "2026-12-08"},
+            device_token="device-token",
+        )
