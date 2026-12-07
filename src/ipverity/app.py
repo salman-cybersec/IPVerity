@@ -1449,9 +1449,8 @@ class MainWindow(QMainWindow):
         self.consent_banner.setObjectName("panel")
         consent_layout = QHBoxLayout(self.consent_banner)
         consent_text = QLabel(
-            "PRIVACY NOTICE  ·  IPVerity stores lookup history and settings on this PC. "
-            "When a support ticket closes, your saved contact details and full ticket transcript are emailed to cypherXSamii@gmail.com. External IP/news services "
-            "receive requests needed to provide their features. Read the Privacy & Terms notice before continuing."
+            "PRIVACY NOTICE  ·  Lookup history and support history stay on this PC. Your latest support chat messages are sent to Cloudflare Workers AI to generate online replies. "
+            "When a support ticket closes, your saved contact details and full transcript are emailed to cypherXSamii@gmail.com. External IP/news services receive feature requests. Read Privacy & Terms before continuing."
         )
         consent_text.setWordWrap(True)
         consent_text.setObjectName("muted")
@@ -1459,7 +1458,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button = QPushButton("Agree & Continue")
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
-        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-08")
+        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07-online-ai")
         root_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
@@ -1489,7 +1488,7 @@ class MainWindow(QMainWindow):
         )
         support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
         self.main_tabs = tabs
-        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-08")
+        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         support_quick_button.move(max(12, root.width() - 78), max(12, root.height() - 82))
@@ -1512,7 +1511,7 @@ class MainWindow(QMainWindow):
 
     def accept_first_run_policy(self) -> None:
         """Persist explicit first-install policy acceptance."""
-        self.preferences["policy_accepted_version"] = "2026-12-08"
+        self.preferences["policy_accepted_version"] = "2026-12-07-online-ai"
         self.preferences = save_preferences(self.preferences)
         self.consent_banner.hide()
         self.main_tabs.setEnabled(True)
@@ -1526,6 +1525,7 @@ class MainWindow(QMainWindow):
             "Optional provider keys are stored in Windows Credential Manager.\n\n"
             "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
             "the minimum data needed to the relevant services.\n\n"
+            "ONLINE AI SUPPORT: When you send a support message, the latest 12 chat messages are sent over HTTPS to the IPVerity private service and Cloudflare Workers AI to generate a reply. The private service authenticates this PC and applies rate limits. Chat history is also stored locally. Do not enter passwords, API keys, proxy credentials, device tokens, or other secrets. Cloudflare processes the submitted text under its own service terms and privacy practices. If the online service is unavailable, IPVerity shows a connection error and does not use offline AI answers.\n\n"
             "SUPPORT EMAIL: When any support ticket closes (whether AI-resolved, customer-closed, "
             "inactive, or escalated), your saved name, Gmail, phone/WhatsApp, installation ID, "
             "ticket number, timestamps, close reason, and complete transcript are emailed to "
@@ -1839,7 +1839,7 @@ class MainWindow(QMainWindow):
                 ],
                 "consent_to_email": True,
                 "policy_accepted": True,
-                "policy_version": "2026-12-08",
+                "policy_version": "2026-12-07-online-ai",
             }
             queue_support_email_delivery(ticket_id, payload)
             self._deliver_pending_support_emails()
