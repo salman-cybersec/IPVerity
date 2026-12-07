@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import html
 import math
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.request import Request, urlopen
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
@@ -923,6 +925,22 @@ class NewsFeedWorker(QObject):
         super().__init__()
         self.device_token = device_token
 
+    def _attach_original_images(self, payload: dict[str, Any]) -> None:
+        """Fetch a small number of publisher-provided thumbnails off the UI thread."""
+        for entry in payload.get("items", [])[:12]:
+            image_url = str(entry.get("image", ""))
+            if not image_url.startswith("https://"):
+                continue
+            try:
+                request = Request(image_url, headers={"User-Agent": "IPVerity/0.3 news-thumbnail"})
+                with urlopen(request, timeout=3.0) as response:
+                    content_type = response.headers.get("Content-Type", "").casefold()
+                    data = response.read(180_001)
+                if content_type.startswith("image/") and len(data) <= 180_000:
+                    entry["image_data"] = base64.b64encode(data).decode("ascii")
+            except Exception:
+                continue
+
     def run(self) -> None:
         try:
             if self.device_token:
@@ -932,6 +950,7 @@ class NewsFeedWorker(QObject):
                 try:
                     payload = fetch_central_security_news(device_token=self.device_token)
                     payload["delivery"] = "shared"
+                    self._attach_original_images(payload)
                     self.finished.emit(payload)
                     return
                 except Exception:
@@ -940,6 +959,7 @@ class NewsFeedWorker(QObject):
                     pass
             payload = fetch_security_news(timeout=7.0, max_items=30)
             payload["delivery"] = "local-fallback"
+            self._attach_original_images(payload)
             self.finished.emit(payload)
         except Exception as exc:
             self.failed.emit("Cybersecurity news refresh failed: " + str(exc)[:180])
@@ -2198,6 +2218,23 @@ class MainWindow(QMainWindow):
             card = QFrame()
             card.setObjectName("panel")
             card_layout = QVBoxLayout(card)
+            image_data = str(entry.get("image_data", ""))
+            if image_data:
+                try:
+                    thumbnail = QPixmap()
+                    if thumbnail.loadFromData(base64.b64decode(image_data, validate=True)):
+                        image_label = QLabel()
+                        image_label.setPixmap(thumbnail.scaledToWidth(520, Qt.TransformationMode.SmoothTransformation))
+                        image_label.setMaximumHeight(230)
+                        image_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+                        card_layout.addWidget(image_label)
+                except Exception:
+                    pass
+            category = str(entry.get("category", "Technology"))
+            is_breaking = bool(entry.get("breaking"))
+            category_label = QLabel(("BREAKING  ·  " if is_breaking else "") + category.upper())
+            category_label.setObjectName("tagline")
+            card_layout.addWidget(category_label)
             link = QLabel(
                 '<a href="' + html.escape(url, quote=True) + '">'
                 + html.escape(str(entry.get("title", "Untitled story"))) + "</a>"
@@ -2215,6 +2252,7 @@ class MainWindow(QMainWindow):
             metadata = QLabel(
                 html.escape(str(entry.get("source", "News feed")))
                 + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
+                + (" · Original publisher image" if entry.get("image") else "")
             )
             metadata.setObjectName("muted")
             card_layout.addWidget(metadata)
