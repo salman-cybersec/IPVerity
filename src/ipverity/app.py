@@ -1701,7 +1701,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Support ticket", f"Could not start a new ticket: {exc}")
 
     def close_support_ticket_by_customer(self) -> None:
-        """Let the customer close an active ticket and queue its consented transcript."""
+        """Let the customer close an active ticket and queue its complete transcript."""
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
             return
@@ -2102,7 +2102,7 @@ class MainWindow(QMainWindow):
                 self._escalate_support_ticket_to_human(self.current_support_ticket_id)
             else:
                 self.statusBar().showMessage(
-                    "Support conversation saved locally. The transcript is emailed when the ticket closes and email consent is enabled.",
+                    "Support conversation saved locally. The complete transcript is queued for email delivery when the ticket closes.",
                     7000,
                 )
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
