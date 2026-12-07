@@ -1416,7 +1416,12 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
-        tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
+        support_page = self._scroll_page(self._build_support_tab())
+        tabs.addTab(support_page, "Support")
+        support_quick_button = QPushButton("Support")
+        support_quick_button.setToolTip("Open IPVerity Support")
+        support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
+        tabs.setCornerWidget(support_quick_button, Qt.Corner.TopRightCorner)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07")
         root_layout.addWidget(tabs)
