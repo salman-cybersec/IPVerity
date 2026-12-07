@@ -164,7 +164,7 @@ def test_local_support_ticket_closes_once_with_reason(tmp_path: Path):
 
 
 
-def test_support_email_outbox_persists_consent_and_marks_delivery_once(tmp_path: Path):
+def test_support_email_outbox_persists_policy_accepted_transcript_and_marks_delivery_once(tmp_path: Path):
     from ipverity.services.support_history import (
         mark_support_email_delivery,
         pending_support_email_deliveries,
@@ -178,6 +178,8 @@ def test_support_email_outbox_persists_consent_and_marks_delivery_once(tmp_path:
         "full_name": "Test Customer",
         "email": "customer@gmail.com",
         "consent_to_email": True,
+        "policy_accepted": True,
+        "policy_version": "2026-12-08",
         "messages": [{"role": "user", "content": "Need help"}],
     }
 
@@ -193,13 +195,13 @@ def test_support_email_outbox_persists_consent_and_marks_delivery_once(tmp_path:
     assert pending_support_email_deliveries(path=database) == []
 
 
-def test_support_email_outbox_rejects_missing_consent(tmp_path: Path):
+def test_support_email_outbox_rejects_missing_policy_acceptance(tmp_path: Path):
     from ipverity.services.support_history import queue_support_email_delivery
 
-    with pytest.raises(ValueError, match="consent"):
+    with pytest.raises(ValueError, match="Privacy & Terms"):
         queue_support_email_delivery(
             "IPV-SUP-20261206-1234ABCD",
-            {"consent_to_email": False},
+            {"consent_to_email": True, "policy_accepted": False, "policy_version": "2026-12-08"},
             path=tmp_path / "ipverity.sqlite3",
         )
 
