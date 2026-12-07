@@ -40,6 +40,28 @@ async function bodyJson(request) {
   try { return raw ? JSON.parse(raw) : {}; }
   catch { throw new Error("Request body must be valid JSON."); }
 }
+async function ensureSchema(db) {
+  // Self-heal a newly-created or empty D1 database before authenticated routes run.
+  await db.prepare(`CREATE TABLE IF NOT EXISTS devices (
+    token_hash TEXT PRIMARY KEY,
+    device_label TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_devices_revoked ON devices(revoked)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS support_email_deliveries (
+    ticket_id TEXT PRIMARY KEY,
+    device_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('sending', 'sent')),
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_delivery_device ON support_email_deliveries(device_hash)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS rate_limits (
+    id TEXT PRIMARY KEY,
+    hits INTEGER NOT NULL
+  )`).run();
+}
 async function rateLimit(db, key, maximum, windowSeconds) {
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
   const id = `${key}:${bucket}`;
@@ -209,6 +231,7 @@ export default {
       if (request.method === "GET" && path === "/health") {
         return reply({ status: "ok", service: "ipverity-private-service", version: "0.2.0" });
       }
+      await ensureSchema(env.DB);
       if (request.method === "POST" && path === "/v1/devices/enroll") {
         const payload = await bodyJson(request);
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
