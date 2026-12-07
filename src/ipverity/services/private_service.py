@@ -8,13 +8,15 @@ from urllib.parse import urlparse
 
 import httpx
 
+from ipverity.build_config import DEFAULT_PRIVATE_SERVICE_URL
+
 
 class PrivateServiceError(RuntimeError):
     """Raised when the private service cannot complete a request."""
 
 
 def service_base_url() -> str | None:
-    value = os.getenv("IPVERITY_SERVICE_URL", "").strip().rstrip("/")
+    value = (os.getenv("IPVERITY_SERVICE_URL", "").strip() or DEFAULT_PRIVATE_SERVICE_URL).strip().rstrip("/")
     if not value:
         return None
     parsed = urlparse(value)
