@@ -1586,6 +1586,13 @@ class MainWindow(QMainWindow):
         self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
         self.support_email_consent.toggled.connect(self.save_support_email_consent)
         profile_form.addRow(self.support_email_consent)
+        self.support_email_gate_label = QLabel(
+            "Enable email consent to start support. Each closed ticket will send its complete transcript to IPVerity Support."
+        )
+        self.support_email_gate_label.setWordWrap(True)
+        self.support_email_gate_label.setObjectName("muted")
+        layout.addWidget(self.support_email_gate_label)
+        self.support_email_gate_label.hide()
         profile_note = QLabel("Your details are saved on this PC for future support sessions. Email format is checked only; ownership is not verified. Contact details and chat are not emailed until you explicitly consent.")
         profile_note.setWordWrap(True)
         profile_note.setObjectName("muted")
@@ -1639,18 +1646,20 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.support_close_ticket_button)
         self._refresh_support_connection_status()
         profile = get_support_customer()
+        email_consent = bool(self.preferences.get("support_email_consent", False))
         self.support_profile_group.setVisible(profile is None)
-        self.support_chat_view.setVisible(profile is not None)
+        self.support_chat_view.setVisible(profile is not None and email_consent)
         self.support_email_consent.setVisible(profile is not None)
-        self.support_input.setVisible(profile is not None)
-        self.support_send_button.setVisible(profile is not None)
+        self.support_input.setVisible(profile is not None and email_consent)
+        self.support_send_button.setVisible(profile is not None and email_consent)
+        self.support_email_gate_label.setVisible(profile is not None and not email_consent)
         if profile:
             self.current_support_ticket_id = get_or_create_local_support_ticket()
             self._refresh_support_ticket_history(self.current_support_ticket_id)
             self._support_ticket_closed = False
             self._support_diagnostic_pending = False
             self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
-            self.support_close_ticket_button.setVisible(True)
+            self.support_close_ticket_button.setVisible(email_consent)
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
             self.support_phone_input.setText(profile["phone"])
@@ -1854,9 +1863,29 @@ class MainWindow(QMainWindow):
         self.preferences["support_email_consent"] = bool(checked)
         try:
             self.preferences = save_preferences(self.preferences)
+            profile = get_support_customer()
+            if profile is not None:
+                if checked:
+                    self.support_email_gate_label.hide()
+                    self.support_chat_view.show()
+                    self.support_input.show()
+                    self.support_send_button.show()
+                    if not getattr(self, "current_support_ticket_id", None) or getattr(self, "_support_ticket_closed", False):
+                        self.current_support_ticket_id = get_or_create_local_support_ticket()
+                        self._support_ticket_closed = False
+                        self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+                        self.support_close_ticket_button.show()
+                        self._reset_support_idle_timers()
+                    self._load_support_history()
+                else:
+                    self.support_chat_view.hide()
+                    self.support_input.hide()
+                    self.support_send_button.hide()
+                    self.support_close_ticket_button.hide()
+                    self.support_email_gate_label.show()
             self.statusBar().showMessage(
-                "Support transcript email consent saved." if checked
-                else "Support transcript email sharing disabled.",
+                "Email consent saved. Each ticket closure will queue the complete transcript." if checked
+                else "Email support paused. No transcript will be emailed without your consent.",
                 5000,
             )
         except OSError as exc:
