@@ -156,6 +156,16 @@ def test_online_support_chat_rejects_invalid_messages(messages):
         private_service.chat_with_support_assistant(messages, device_token="device-token")
 
 
+def test_online_support_chat_requires_latest_message_to_be_from_user(monkeypatch):
+    def unexpected_request(*args, **kwargs):
+        raise AssertionError("invalid chat must be rejected before any network request")
+
+    monkeypatch.setattr(private_service, "_request", unexpected_request)
+    with pytest.raises(ValueError, match="latest support message"):
+        private_service.chat_with_support_assistant(
+            [{"role": "assistant", "content": "assistant only"}], device_token="device-token"
+        )
+
 def test_online_support_chat_rejects_invalid_service_response(monkeypatch):
     monkeypatch.setattr(private_service, "_request", lambda *args, **kwargs: {"answer": ""})
     with pytest.raises(private_service.PrivateServiceError, match="invalid response"):
