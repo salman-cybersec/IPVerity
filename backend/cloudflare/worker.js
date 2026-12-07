@@ -18,10 +18,10 @@ function fail(status, detail) {
   return reply({ detail }, status);
 }
 function safeText(value, max = 500) {
-  return String(value ?? "").replace(/[\\r\\n\\0]/g, " ").trim().slice(0, max);
+  return String(value ?? "").replace(/[\r\n\0]/g, " ").trim().slice(0, max);
 }
 function safeMultiline(value, max = 4000) {
-  return String(value ?? "").replace(/\\0/g, "").replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n").trim().slice(0, max);
+  return String(value ?? "").replace(/\0/g, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim().slice(0, max);
 }
 async function sha256(value) {
   const bytes = new TextEncoder().encode(value);
@@ -95,7 +95,7 @@ async function sendGmailSmtp(rawMessage, env) {
       if (boundary >= 0) {
         const line = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
-        if (/^\\d{3} /.test(line)) return line;
+        if (/^\d{3} /.test(line)) return line;
         continue;
       }
       const chunk = await reader.read();
@@ -120,7 +120,7 @@ async function sendGmailSmtp(rawMessage, env) {
     await command("MAIL FROM:<" + username + ">", [250]);
     await command("RCPT TO:<" + env.IPVERITY_SUPPORT_RECIPIENT + ">", [250, 251]);
     await command("DATA", [354]);
-    const dotStuffed = rawMessage.replace(/(^|\r\n)\\./g, "$1..");
+    const dotStuffed = rawMessage.replace(/(^|\r\n)\./g, "$1..");
     await writer.write(encoder.encode(dotStuffed + "\r\n.\r\n"));
     await expect([250]);
     await command("QUIT", [221]);
