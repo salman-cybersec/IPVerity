@@ -79,8 +79,12 @@ def send_support_email(ticket: dict, *, device_token: str) -> dict:
     """Deliver one complete support transcript for a closed ticket under the accepted Privacy & Terms policy."""
     if not isinstance(ticket, dict):
         raise ValueError("A complete support ticket transcript is required.")
-    if ticket.get("consent_to_email") is not True:
-        raise ValueError("The accepted Privacy & Terms policy is required for support transcript delivery.")
+    if (
+        ticket.get("consent_to_email") is not True
+        or ticket.get("policy_accepted") is not True
+        or ticket.get("policy_version") != "2026-12-08"
+    ):
+        raise ValueError("Current Privacy & Terms policy acceptance is required for support transcript delivery.")
     if not device_token:
         raise PrivateServiceError("Enroll this PC before sending a support transcript.")
     return _request(
