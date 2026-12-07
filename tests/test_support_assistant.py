@@ -150,3 +150,10 @@ def test_bulk_proxy_followup_is_localized_to_roman_urdu():
     answer = get_verified_troubleshooting("Bulk Proxy Checker ka issue abhi solve nahi hua", "roman_urdu")
     assert answer is not None
     assert "sirf 1 proxy test karein" in answer
+
+
+
+def test_dashboard_email_validator_and_extractor_have_product_guidance():
+    assert answer_support_question("How do I use the dashboard map?")["topic"] == "dashboard"
+    assert answer_support_question("How can I validate an email address?")["topic"] == "email_validator"
+    assert answer_support_question("How do I use Auth Proxy Extractor?")["topic"] == "proxy_extractor"
