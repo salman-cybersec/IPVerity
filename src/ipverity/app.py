@@ -1345,6 +1345,11 @@ class MainWindow(QMainWindow):
         area = QScrollArea()
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setAlignment(Qt.AlignmentFlag.AlignTop)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        if page.layout() is not None:
+            page.layout().setContentsMargins(22, 20, 22, 26)
+            page.layout().setSpacing(max(14, page.layout().spacing()))
         area.setWidget(page)
         return area
 
@@ -1459,12 +1464,25 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About IPVerity",
-            "<h2>IPVerity</h2>"
+            "<div style='font-family:Segoe UI; min-width:520px;'>"
+            "<h2 style='color:#d9232e;'>IPVerity</h2>"
             "<p><b>IP Intelligence &amp; Quality Analysis</b></p>"
-            "<p>Version 0.1.0</p>"
-            "<p>Launched by CypherX Samii</p>"
-            "<p>Check. Analyze. Trust.</p>"
-            "<p>Lookup history and preferences are stored locally on this device.</p>",
+            "<p>IPVerity is a desktop tool for IP intelligence, proxy quality checks, "
+            "network context, risk indicators, email validation and investigation reports.</p>"
+            "<h3>Publisher &amp; Company</h3>"
+            "<table width='100%' cellspacing='0' cellpadding='7' style='border-collapse:collapse;'>"
+            "<tr><td><b>Product</b></td><td>IPVerity</td></tr>"
+            "<tr><td><b>Published by</b></td><td>CypherX Samii</td></tr>"
+            "<tr><td><b>Company</b></td><td>CypherX Samii — IT solutions and cybersecurity</td></tr>"
+            "<tr><td><b>Version</b></td><td>0.1.0</td></tr>"
+            "<tr><td><b>Website</b></td><td>Website coming soon</td></tr>"
+            "<tr><td><b>Support email</b></td><td><a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a></td></tr>"
+            "<tr><td><b>WhatsApp</b></td><td>+92 339 3817860</td></tr>"
+            "</table>"
+            "<p><i>Check. Analyze. Trust.</i></p>"
+            "<p>Lookup history and preferences are stored locally on this device. "
+            "Geolocation and risk indicators are estimates, not proof of wrongdoing.</p>"
+            "</div>",
         )
 
     def apply_theme(self, mode: str) -> None:
@@ -1562,6 +1580,12 @@ class MainWindow(QMainWindow):
         profile_form.addRow("Full name", self.support_name_input)
         profile_form.addRow("Gmail / email", self.support_email_input)
         profile_form.addRow("Phone / WhatsApp", self.support_phone_input)
+        self.support_email_consent = QCheckBox(
+            "I agree that my saved contact details and complete support transcript may be emailed to IPVerity Support when each ticket is closed."
+        )
+        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
+        self.support_email_consent.toggled.connect(self.save_support_email_consent)
+        profile_form.addRow(self.support_email_consent)
         profile_note = QLabel("Your details are saved on this PC for future support sessions. Email format is checked only; ownership is not verified. Contact details and chat are not emailed until you explicitly consent.")
         profile_note.setWordWrap(True)
         profile_note.setObjectName("muted")
@@ -1586,9 +1610,6 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
-        self.support_email_consent = QCheckBox("I consent to send my saved contact details and the complete support transcript to IPVerity Support when this ticket is closed.")
-        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
-        self.support_email_consent.toggled.connect(self.save_support_email_consent)
         layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
@@ -1842,6 +1863,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Support privacy setting", f"Could not save this preference: {exc}")
 
     def save_support_profile(self) -> None:
+        if not self.support_email_consent.isChecked():
+            QMessageBox.information(
+                self, "Email consent required",
+                "To use email-based support, first agree to send your contact details and complete ticket transcript to IPVerity Support when each ticket is closed."
+            )
+            return
         try:
             save_support_customer(
                 self.support_name_input.text(),
