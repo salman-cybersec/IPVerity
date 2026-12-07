@@ -1,0 +1,8 @@
+name = "ipverity-private-service"
+main = "worker.js"
+compatibility_date = "2026-12-07"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ipverity-private-service"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
