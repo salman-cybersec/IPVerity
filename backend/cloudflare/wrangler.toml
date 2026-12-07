@@ -6,3 +6,7 @@ compatibility_date = "2026-12-07"
 binding = "DB"
 database_name = "ipverity-private-service"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+
+[ai]
+binding = "AI"

@@ -63,7 +63,7 @@ from ipverity.services.support_history import (
 )
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
-    lookup_central_ffraud, fetch_central_security_news,
+    lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key
@@ -78,6 +78,24 @@ from ipverity.storage import (
     save_investigation_case, save_lookup, save_proxy_checks,
 )
 from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
+
+
+class _SupportChatWorker(QThread):
+    """Run the online AI request away from the Qt UI thread."""
+
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, messages: list[dict], device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.messages = messages
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(chat_with_support_assistant(self.messages, device_token=self.device_token))
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 
 class _DraggableAssistantButton(QPushButton):
@@ -1431,9 +1449,8 @@ class MainWindow(QMainWindow):
         self.consent_banner.setObjectName("panel")
         consent_layout = QHBoxLayout(self.consent_banner)
         consent_text = QLabel(
-            "PRIVACY NOTICE  ·  IPVerity stores lookup history and settings on this PC. "
-            "When a support ticket closes, your saved contact details and full ticket transcript are emailed to cypherXSamii@gmail.com. External IP/news services "
-            "receive requests needed to provide their features. Read the Privacy & Terms notice before continuing."
+            "PRIVACY NOTICE  ·  Lookup history and support history stay on this PC. Your latest support chat messages are sent to Cloudflare Workers AI to generate online replies. "
+            "When a support ticket closes, your saved contact details and full transcript are emailed to cypherXSamii@gmail.com. External IP/news services receive feature requests. Read Privacy & Terms before continuing."
         )
         consent_text.setWordWrap(True)
         consent_text.setObjectName("muted")
@@ -1441,7 +1458,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button = QPushButton("Agree & Continue")
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
-        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-08")
+        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07-online-ai")
         root_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
@@ -1471,7 +1488,7 @@ class MainWindow(QMainWindow):
         )
         support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
         self.main_tabs = tabs
-        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-08")
+        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         support_quick_button.move(max(12, root.width() - 78), max(12, root.height() - 82))
@@ -1494,7 +1511,7 @@ class MainWindow(QMainWindow):
 
     def accept_first_run_policy(self) -> None:
         """Persist explicit first-install policy acceptance."""
-        self.preferences["policy_accepted_version"] = "2026-12-08"
+        self.preferences["policy_accepted_version"] = "2026-12-07-online-ai"
         self.preferences = save_preferences(self.preferences)
         self.consent_banner.hide()
         self.main_tabs.setEnabled(True)
@@ -1508,6 +1525,7 @@ class MainWindow(QMainWindow):
             "Optional provider keys are stored in Windows Credential Manager.\n\n"
             "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
             "the minimum data needed to the relevant services.\n\n"
+            "ONLINE AI SUPPORT: When you send a support message, the latest 12 chat messages are sent over HTTPS to the IPVerity private service and Cloudflare Workers AI to generate a reply. The private service authenticates this PC and applies rate limits. Chat history is also stored locally. Do not enter passwords, API keys, proxy credentials, device tokens, or other secrets. Cloudflare processes the submitted text under its own service terms and privacy practices. If the online service is unavailable, IPVerity shows a connection error and does not use offline AI answers.\n\n"
             "SUPPORT EMAIL: When any support ticket closes (whether AI-resolved, customer-closed, "
             "inactive, or escalated), your saved name, Gmail, phone/WhatsApp, installation ID, "
             "ticket number, timestamps, close reason, and complete transcript are emailed to "
@@ -1681,6 +1699,11 @@ class MainWindow(QMainWindow):
         send_button.clicked.connect(self.send_support_message)
         self.support_send_button = send_button
         composer.addWidget(send_button)
+        self.support_retry_button = QPushButton("Retry")
+        self.support_retry_button.setToolTip("Retry the last message using the online assistant.")
+        self.support_retry_button.clicked.connect(self.retry_support_message)
+        self.support_retry_button.hide()
+        composer.addWidget(self.support_retry_button)
         layout.addLayout(composer)
         self.support_new_ticket_button = QPushButton("Start new support ticket")
         self.support_new_ticket_button.clicked.connect(self.start_new_support_ticket)
@@ -1816,7 +1839,7 @@ class MainWindow(QMainWindow):
                 ],
                 "consent_to_email": True,
                 "policy_accepted": True,
-                "policy_version": "2026-12-08",
+                "policy_version": "2026-12-07-online-ai",
             }
             queue_support_email_delivery(ticket_id, payload)
             self._deliver_pending_support_emails()
@@ -2115,78 +2138,109 @@ class MainWindow(QMainWindow):
         if not question:
             return
         self.support_input.clear()
-        # Messages remain local until a complete ticket is explicitly closed.
-        # Never send one email per message.
         try:
             if getattr(self, "_support_ticket_closed", False):
-                self.statusBar().showMessage("This support ticket is closed. Reopen Support to start a new session.", 7000)
+                self.statusBar().showMessage("This support ticket is closed. Start a new ticket to continue.", 7000)
+                return
+            ticket_id = getattr(self, "current_support_ticket_id", None)
+            if not ticket_id:
+                self.statusBar().showMessage("Open a support ticket before sending a message.", 7000)
                 return
             self._reset_support_idle_timers()
-            save_support_message("user", question, ticket_id=getattr(self, "current_support_ticket_id", None))
+            save_support_message("user", question, ticket_id=ticket_id)
             self._append_support_message("user", question)
             QApplication.beep()
-            result = answer_support_question(question)
-            language = str(result.get("language") or detect_support_language(question))
-            answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
-            explicit_human_request = requires_human_support(question, result)
-            diagnostic_stage = int(getattr(self, "_support_diagnostic_pending", 0) or 0)
-            diagnostic_pending = diagnostic_stage > 0
-            issue_resolved = customer_says_issue_resolved(question)
-            diagnostic_resolved = False
-            if issue_resolved:
-                self._support_diagnostic_pending = False
-                answer = {
-                    "roman_urdu": "Shukriya. Achha hai ke issue solve ho gaya. Agar dobara masla aaye to exact error ke sath message karein.",
-                    "urdu": "شکریہ۔ اچھا ہے کہ مسئلہ حل ہو گیا۔ دوبارہ مسئلہ آئے تو exact error کے ساتھ پیغام بھیجیں۔",
-                    "english": "Thanks for confirming. I'm glad the issue is resolved. If it happens again, send the exact error message.",
-                }.get(language, "Thanks for confirming. I'm glad the issue is resolved.")
-            elif explicit_human_request:
-                self._support_diagnostic_pending = False
-                answer = {
-                    "roman_urdu": "Aapki request par ticket human support ko bheja ja raha hai. ",
-                    "urdu": "آپ کی درخواست پر ticket human support کو بھیجا جا رہا ہے۔ ",
-                    "english": "As requested, this ticket is being sent to human support. ",
-                }.get(language, "As requested, this ticket is being sent to human support. ")
-                answer += {
-                    "roman_urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
-                    "urdu": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com۔",
-                    "english": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
-                }.get(language, "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.")
-            elif diagnostic_pending and diagnostic_stage == 1:
-                diagnostic_context = f"{question} {getattr(self, '_support_diagnostic_topic', '')} bulk proxy checker"
-                verified_fix = get_verified_troubleshooting(diagnostic_context, language)
-                if verified_fix:
-                    self._support_diagnostic_pending = 2
-                    answer = verified_fix
-                else:
-                    self._support_diagnostic_pending = 2
-                    answer = technical_diagnostic_prompt(language)
-            elif diagnostic_pending and diagnostic_stage == 2:
-                self._support_diagnostic_pending = 3
-                answer = {
-                    "roman_urdu": "Theek hai, abhi ticket close ya human support ko forward nahi kar raha. Meherbani karke Bulk Proxy Checker mein sirf 1 proxy test karein aur result ka exact status/error, proxy format (credentials hide karke), aur scan mode batayein. Is se connection failure aur intelligence lookup failure ko alag diagnose kar sakenge.",
-                    "urdu": "ٹھیک ہے، ابھی ticket بند یا human support کو forward نہیں کر رہا۔ براہِ کرم Bulk Proxy Checker میں صرف 1 proxy test کریں اور exact status/error، proxy format (credentials چھپا کر)، اور scan mode بتائیں۔ اس سے connection failure اور intelligence lookup failure کو الگ diagnose کر سکیں گے۔",
-                    "english": "Understood. I won't close or escalate the ticket yet. Test just one proxy in Bulk Proxy Checker and send the exact status/error, proxy format (hide credentials), and selected scan mode. This will let us distinguish a proxy connection failure from an intelligence-enrichment failure.",
-                }.get(language, "Please test one proxy and send the exact error, format (without credentials), and scan mode so I can isolate the failing stage.")
-            elif diagnostic_pending and diagnostic_stage >= 3:
-                self._support_diagnostic_pending = 0
-                answer = technical_escalation_message(language)
-            elif is_technical_problem_report(question):
-                self._support_diagnostic_pending = 1
-                self._support_diagnostic_topic = str(result.get("topic") or "technical_diagnosis")
-                answer = technical_diagnostic_prompt(language)
-            escalation_required = explicit_human_request or (diagnostic_pending and diagnostic_stage >= 3 and not issue_resolved)
-            # Simulate a natural assistant response cadence without blocking the UI.
+            if requires_human_support(question):
+                self._escalate_support_ticket_to_human(ticket_id)
+                return
+            self._support_last_question = question
+            self._start_online_support_request()
+        except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
+            QMessageBox.critical(self, "Support error", f"The support message could not be saved: {exc}")
+
+    def retry_support_message(self) -> None:
+        """Retry the last unanswered message against the online assistant."""
+        if getattr(self, "_support_ticket_closed", False):
+            return
+        if not getattr(self, "_support_last_question", ""):
+            self.statusBar().showMessage("There is no failed support message to retry.", 5000)
+            return
+        self._start_online_support_request()
+
+    def _start_online_support_request(self) -> None:
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            token = get_private_device_token()
+            if not token:
+                raise RuntimeError("This PC is not enrolled in the online support service. Check the Private Service connection in Settings.")
+            rows = recent_support_messages(limit=12, ticket_id=ticket_id)
+            messages = [
+                {"role": row["role"], "content": row["content"]}
+                for row in rows if row.get("role") in {"user", "assistant"}
+            ]
+            if not messages or messages[-1]["role"] != "user":
+                raise RuntimeError("The latest support message could not be prepared. Please send it again.")
             self.support_input.setEnabled(False)
             self.support_send_button.setEnabled(False)
-            self.support_idle_notice.setText("IPVerity Assistant is preparing a response…")
+            self.support_retry_button.hide()
+            self.support_idle_notice.setText("Connecting to the online IPVerity Assistant…")
             self.support_idle_notice.show()
-            QTimer.singleShot(3500, lambda reply=answer, topic=str(result.get("topic") or "support"), resolved=issue_resolved, escalate=escalation_required: self._finish_support_assistant_reply(reply, topic, resolved, escalate))
-            return
-        except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
-            QMessageBox.critical(self, "Support error", f"The support message could not be completed: {exc}")
+            worker = _SupportChatWorker(messages, token, self)
+            self._support_chat_worker = worker
+            worker.succeeded.connect(self._handle_online_support_reply)
+            worker.failed.connect(self._handle_online_support_error)
+            worker.start()
         except Exception as exc:
-            QMessageBox.warning(self, "Support error", f"The support message could not be completed: {exc}")
+            self._handle_online_support_error(str(exc))
+
+    def _handle_online_support_reply(self, result: dict) -> None:
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        answer = str(result.get("answer") or "").strip()
+        if not answer:
+            self._handle_online_support_error("The online assistant returned an empty reply. Please retry.")
+            return
+        last_question = str(getattr(self, "_support_last_question", ""))
+        try:
+            save_support_message("assistant", answer, topic=str(result.get("topic") or "online_ai"), ticket_id=ticket_id)
+            self._append_support_message("assistant", answer)
+            QApplication.beep()
+            self.support_idle_notice.hide()
+            self.support_retry_button.hide()
+            self.support_input.setEnabled(True)
+            self.support_send_button.setEnabled(True)
+            self.support_input.setFocus()
+            self._support_last_question = ""
+            self._reset_support_idle_timers()
+            if customer_says_issue_resolved(last_question):
+                self._close_support_ticket_as_resolved(ticket_id)
+            else:
+                ticket_messages = recent_support_messages(limit=500, ticket_id=ticket_id)
+                assistant_reply_count = sum(1 for message in ticket_messages if message.get("role") == "assistant")
+                if assistant_reply_count >= 20:
+                    self._escalate_support_ticket_to_human(ticket_id)
+                else:
+                    self.statusBar().showMessage(
+                        f"Online support reply {assistant_reply_count}/20 received. Your ticket remains open.", 7000
+                    )
+        except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
+            self._handle_online_support_error(f"The reply arrived but could not be saved locally: {exc}")
+
+    def _handle_online_support_error(self, message: str) -> None:
+        """Show a clear online connection error; never answer from the local KB."""
+        self.support_input.setEnabled(True)
+        self.support_send_button.setEnabled(True)
+        self.support_retry_button.show()
+        self.support_idle_notice.setText(
+            "Online assistant connection failed. No offline answer was used. "
+            "Check your internet connection and select Retry."
+        )
+        self.support_idle_notice.show()
+        self.statusBar().showMessage(f"Online support unavailable: {message[:180]}", 9000)
+        QApplication.beep()
 
     def _finish_support_assistant_reply(self, answer: str, topic: str, issue_resolved: bool, escalation_required: bool) -> None:
         ticket_id = getattr(self, "current_support_ticket_id", None)

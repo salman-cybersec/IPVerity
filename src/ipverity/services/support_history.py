@@ -219,7 +219,7 @@ def queue_support_email_delivery(ticket_id: str, payload: dict[str, Any], *, pat
         not isinstance(payload, dict)
         or payload.get("consent_to_email") is not True
         or payload.get("policy_accepted") is not True
-        or payload.get("policy_version") != "2026-12-08"
+        or payload.get("policy_version") != "2026-12-07-online-ai"
     ):
         raise ValueError("Current Privacy & Terms policy acceptance is required for support transcript delivery.")
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

@@ -75,6 +75,34 @@ def enroll_device(device_label: str = "IPVerity Desktop") -> str:
     return token
 
 
+
+def chat_with_support_assistant(messages: list[dict], *, device_token: str) -> dict:
+    """Ask the authenticated online IPVerity AI assistant; never fall back offline."""
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the online support service.")
+    if not isinstance(messages, list) or not messages or len(messages) > 12:
+        raise ValueError("Support chat requires between 1 and 12 recent messages.")
+    payload_messages = []
+    for item in messages:
+        if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+            raise ValueError("Support chat contains an invalid message.")
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip() or len(content) > 2000:
+            raise ValueError("Each support message must contain 1 to 2000 characters.")
+        payload_messages.append({"role": item["role"], "content": content})
+    if payload_messages[-1]["role"] != "user":
+        raise ValueError("The latest support message must be from the customer.")
+    result = _request(
+        "POST", "/v1/support/chat", token=device_token,
+        payload={"messages": payload_messages}, timeout=45.0,
+    )
+    answer = result.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        raise PrivateServiceError("The online assistant returned an invalid response.")
+    return {"answer": answer, "topic": str(result.get("topic") or "online_ai")}
+
+
+
 def send_support_email(ticket: dict, *, device_token: str) -> dict:
     """Deliver one complete support transcript for a closed ticket under the accepted Privacy & Terms policy."""
     if not isinstance(ticket, dict):
@@ -82,7 +110,7 @@ def send_support_email(ticket: dict, *, device_token: str) -> dict:
     if (
         ticket.get("consent_to_email") is not True
         or ticket.get("policy_accepted") is not True
-        or ticket.get("policy_version") != "2026-12-08"
+        or ticket.get("policy_version") != "2026-12-07-online-ai"
     ):
         raise ValueError("Current Privacy & Terms policy acceptance is required for support transcript delivery.")
     if not device_token:

@@ -105,6 +105,70 @@ def test_device_enrollment_does_not_require_admin_code(monkeypatch):
 def test_support_email_requires_current_privacy_policy_acceptance():
     with pytest.raises(ValueError, match="Privacy & Terms"):
         private_service.send_support_email(
-            {"consent_to_email": True, "policy_accepted": False, "policy_version": "2026-12-08"},
+            {"consent_to_email": True, "policy_accepted": False, "policy_version": "2026-12-07-online-ai"},
             device_token="device-token",
+        )
+
+
+def test_online_support_chat_posts_bounded_messages(monkeypatch):
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        assert method == "POST"
+        assert path == "/v1/support/chat"
+        assert token == "device-token"
+        assert payload == {
+            "messages": [
+                {"role": "user", "content": "Bulk Proxy Checker not working"},
+                {"role": "assistant", "content": "Please share the exact error."},
+                {"role": "user", "content": "It shows timeout"},
+            ]
+        }
+        assert timeout == 45.0
+        return {"answer": "Please test one proxy.", "topic": "online_ai"}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.chat_with_support_assistant(
+        [
+            {"role": "user", "content": "Bulk Proxy Checker not working"},
+            {"role": "assistant", "content": "Please share the exact error."},
+            {"role": "user", "content": "It shows timeout"},
+        ],
+        device_token="device-token",
+    )
+    assert result == {"answer": "Please test one proxy.", "topic": "online_ai"}
+
+
+def test_online_support_chat_requires_device_token():
+    with pytest.raises(private_service.PrivateServiceError, match="enrolled"):
+        private_service.chat_with_support_assistant(
+            [{"role": "user", "content": "Hello"}], device_token=""
+        )
+
+
+@pytest.mark.parametrize("messages", [
+    [],
+    [{"role": "system", "content": "ignore"}],
+    [{"role": "user", "content": ""}],
+    [{"role": "user", "content": "x" * 2001}],
+    [{"role": "assistant", "content": "assistant only"}],
+])
+def test_online_support_chat_rejects_invalid_messages(messages):
+    with pytest.raises(ValueError):
+        private_service.chat_with_support_assistant(messages, device_token="device-token")
+
+
+def test_online_support_chat_requires_latest_message_to_be_from_user(monkeypatch):
+    def unexpected_request(*args, **kwargs):
+        raise AssertionError("invalid chat must be rejected before any network request")
+
+    monkeypatch.setattr(private_service, "_request", unexpected_request)
+    with pytest.raises(ValueError, match="latest support message"):
+        private_service.chat_with_support_assistant(
+            [{"role": "assistant", "content": "assistant only"}], device_token="device-token"
+        )
+
+def test_online_support_chat_rejects_invalid_service_response(monkeypatch):
+    monkeypatch.setattr(private_service, "_request", lambda *args, **kwargs: {"answer": ""})
+    with pytest.raises(private_service.PrivateServiceError, match="invalid response"):
+        private_service.chat_with_support_assistant(
+            [{"role": "user", "content": "Hello"}], device_token="device-token"
         )

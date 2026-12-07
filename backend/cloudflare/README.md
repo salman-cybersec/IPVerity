@@ -53,3 +53,22 @@ Do not send the enrollment code or any API/password secret in this chat. The cod
 - GitHub Actions secrets are not runtime secrets for downloaded apps. Cloudflare Worker Secrets are the runtime secrets.
 - Support transcript emails are sent only when the customer explicitly checks the consent box and closes the ticket. A successful ticket ID is recorded to prevent repeat delivery. Failed attempts release the reservation so the desktop's durable outbox can retry; a rare network failure after Gmail accepted a message may still require checking the mailbox before retrying.
 - This Worker currently centralizes FFraud IP single/batch requests and support transcript delivery. Public-source news remains available through the desktop fallback. Other IP providers and bulk limits continue to follow their own integration and provider quotas.
+
+
+## 3A. Enable the online AI support assistant
+
+The online assistant uses Cloudflare Workers AI. It does not use a local/offline answer fallback.
+
+1. Open **Workers & Pages** and select the existing \`ipverity-private-service\` Worker.
+2. Open **Settings** → **Bindings** → **Add**.
+3. Select **Workers AI** as the binding type.
+4. Set the variable name to exactly \`AI\`, save, and deploy the Worker.
+5. The source configuration in \`backend/cloudflare/wrangler.toml\` also declares \`[ai]\` with \`binding = "AI"\` for Wrangler deployments.
+6. The desktop client calls the authenticated \`POST /v1/support/chat\` endpoint using the enrolled PC's device token. No AI key or model credential is placed in the desktop app.
+7. Verify the endpoint from the app after the updated desktop build is installed. A missing binding or AI service outage returns an explicit connection error; the desktop displays Retry and does not answer from the local support knowledge base.
+
+The Worker uses the multilingual \`@cf/meta/llama-3.1-8b-instruct-fast\` model, sends at most the 12 most recent chat messages, limits each message to 2,000 characters, and rate-limits each enrolled device to 20 AI requests per minute. Chat messages are sent to Cloudflare for inference and are not written to the Worker database by this endpoint. The Worker redacts common credential patterns before inference, but customers should still never paste passwords, API keys, proxy credentials, or device tokens.
+
+Workers AI currently includes 10,000 Neurons per day at no charge. Usage above that requires a Workers Paid plan and is billed at the published rate; limits reset daily at 00:00 UTC. This is not unlimited free AI. Monitor usage in the Cloudflare Workers AI dashboard and check the current pricing/model catalogue before changing models:
+- https://developers.cloudflare.com/workers-ai/configuration/bindings/
+- https://developers.cloudflare.com/workers-ai/platform/pricing/
