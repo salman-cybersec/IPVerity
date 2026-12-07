@@ -173,7 +173,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     `Phone / WhatsApp: ${safeText(payload.phone, 24)}\nDevice reference: ${deviceHash.slice(0, 16)}\n` +
     `Installation reference: ${safeText(payload.installation_id, 128) || "not supplied"}\nOpened: ${safeText(payload.opened_at, 64)}\n` +
     `Closed: ${safeText(payload.closed_at, 64)}\nClose reason: ${payload.close_reason}\n\nCOMPLETE SUPPORT TRANSCRIPT\n==========================\n${transcript}`;
-  const normalizedBody = textBody.replace(/\\r\\n|\\r|\\n/g, "\\r\\n");
+  const normalizedBody = textBody.replace(/\r\n|\r|\n/g, "\r\n");
   const raw = [
     `From: IPVerity Support <${sender}>`,
     `To: ${recipient}`,
@@ -183,7 +183,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: 8bit",
     "",
-    textBody,
+    normalizedBody,
   ].join("\r\n");
   try {
     await sendGmailSmtp(raw, env);
