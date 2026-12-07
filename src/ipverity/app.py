@@ -38,6 +38,7 @@ from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
+from ipverity.build_config import DEFAULT_PRIVATE_SERVICE_URL
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
     delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
@@ -617,7 +618,7 @@ class LookupWorker(QObject):
         self.ipqs_api_key = ipqs_api_key
         self.ffraud_api_key = ffraud_api_key
         self.proxycheck_api_key = proxycheck_api_key
-        service_url = str(load_preferences().get("private_service_url", "")).strip()
+        service_url = str(load_preferences().get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL).strip()
         if service_url:
             os.environ["IPVERITY_SERVICE_URL"] = service_url
 
@@ -1506,7 +1507,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.support_profile_group)
         enrollment = QGroupBox("Private service connection")
         enrollment_layout = QVBoxLayout(enrollment)
-        self.private_service_url_input = QLineEdit(str(self.preferences.get("private_service_url", "")))
+        self.private_service_url_input = QLineEdit(str(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL))
         self.private_service_url_input.setPlaceholderText("Private service HTTPS URL (provided after deployment)")
         enrollment_layout.addWidget(self.private_service_url_input)
         enroll_row = QHBoxLayout()
@@ -1886,14 +1887,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
     def _refresh_support_connection_status(self) -> None:
-        service_url = str(self.preferences.get("private_service_url", "")).strip()
+        service_url = str(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL).strip()
         if service_url:
             os.environ["IPVERITY_SERVICE_URL"] = service_url
         else:
             os.environ.pop("IPVERITY_SERVICE_URL", None)
         try:
             token = get_private_device_token()
-            configured = bool(self.preferences.get("private_service_url"))
+            configured = bool(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL)
             if token and configured:
                 self.support_connection_status.setText("This PC has a saved device token. Private service availability is checked when used.")
             elif configured:
