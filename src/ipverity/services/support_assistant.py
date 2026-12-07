@@ -315,6 +315,10 @@ _HUMAN_SUPPORT_PHRASES = (
     "insan se baat", "kisi insan", "human se baat", "banday se baat",
     "support team se", "mujhe human", "agent se baat", "real banda",
     "mujhe kisi insan se baat karni hai", "insani agent",
+    "contact details", "contact information", "contact info", "give me contact",
+    "share your contact", "your whatsapp", "whatsapp number", "phone number",
+    "support number", "email address", "call me", "call support",
+    "rabta karna", "rabta number", "whatsapp do", "number do", "email do",
 )
 
 
