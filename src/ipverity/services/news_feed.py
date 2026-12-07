@@ -161,7 +161,9 @@ def parse_feed(xml_data: bytes, source: str, limit: int = 15) -> list[dict[str, 
             "summary": _text(summary),
             "published": _date(date),
             "source": source,
-            "image": _image_url(entry),
+            "image": _image_url(entry) or (
+                "https://www.google.com/s2/favicons?domain=" + parsed.hostname + "&sz=128"
+            ),
             "category": _news_category(title, summary, source),
             "breaking": any(word in f"{title} {summary}".casefold() for word in ("breaking", "zero-day", "actively exploited", "mass breach", "ransomware attack"))
         })
