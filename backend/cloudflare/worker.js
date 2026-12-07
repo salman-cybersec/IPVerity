@@ -1,0 +1,223 @@
+/**
+ * IPVerity Cloudflare Worker backend.
+ * Secrets stay in Cloudflare Worker secrets; never in the desktop ZIP/EXE.
+ * Requires a D1 binding named DB. See schema.sql and README-cloudflare.md.
+ */
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
+const MAX_BODY = 65536;
+
+function reply(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+}
+function fail(status, detail) {
+  return reply({ detail }, status);
+}
+function safeText(value, max = 500) {
+  return String(value ?? "").replace(/[\r\n\0]/g, " ").trim().slice(0, max);
+}
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(48));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function bodyJson(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > MAX_BODY) throw new Error("Request is too large.");
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).length > MAX_BODY) throw new Error("Request is too large.");
+  try { return raw ? JSON.parse(raw) : {}; }
+  catch { throw new Error("Request body must be valid JSON."); }
+}
+async function rateLimit(db, key, maximum, windowSeconds) {
+  const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+  const id = `${key}:${bucket}`;
+  await db.prepare(
+    "INSERT INTO rate_limits (id, hits) VALUES (?, 1) ON CONFLICT(id) DO UPDATE SET hits = hits + 1"
+  ).bind(id).run();
+  const row = await db.prepare("SELECT hits FROM rate_limits WHERE id=?").bind(id).first();
+  if (!row || row.hits > maximum) throw new Error("RATE_LIMIT");
+}
+async function authenticate(request, env) {
+  const header = request.headers.get("authorization") || "";
+  if (!header.startsWith("Bearer ")) return null;
+  const token = header.slice(7).trim();
+  if (token.length < 40 || token.length > 200) return null;
+  const digest = await sha256(token);
+  const device = await env.DB.prepare(
+    "SELECT token_hash FROM devices WHERE token_hash=? AND revoked=0"
+  ).bind(digest).first();
+  if (!device) return null;
+  await rateLimit(env.DB, `device:${digest}`, 20, 60);
+  return digest;
+}
+async function ffraudRequest(url, apiKey, payload) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "accept": "application/json",
+      "content-type": "application/json",
+      "x-api-key": apiKey,
+      "user-agent": "IPVerity/0.2.0",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(response.status === 429 ? "FFraud rate limit reached." : "FFraud provider request failed.");
+  const data = await response.json();
+  if (!data || typeof data !== "object" || data.success === false) throw new Error("FFraud returned an unusable response.");
+  return data;
+}
+async function googleAccessToken(env) {
+  const form = new URLSearchParams({
+    client_id: env.GMAIL_CLIENT_ID,
+    client_secret: env.GMAIL_CLIENT_SECRET,
+    refresh_token: env.GMAIL_REFRESH_TOKEN,
+    grant_type: "refresh_token",
+  });
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  const data = await response.json();
+  if (!response.ok || !data.access_token) throw new Error("Gmail authorization failed. Check the Gmail OAuth secrets.");
+  return data.access_token;
+}
+function base64UrlUtf8(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function sendSupportTranscript(payload, deviceHash, env) {
+  if (payload.consent_to_email !== true) throw new Error("Email sharing consent is required.");
+  const required = ["ticket_id", "full_name", "email", "phone", "opened_at", "closed_at", "close_reason"];
+  for (const field of required) if (!safeText(payload[field], 300)) throw new Error(`Missing required ticket field: ${field}`);
+  if (!/^[A-Za-z0-9-]{10,64}$/.test(payload.ticket_id)) throw new Error("Invalid ticket ID.");
+  if (!/^[^\s@]+@gmail\.com$/i.test(payload.email)) throw new Error("A valid Gmail address is required.");
+  if (!["ai_resolved", "human_required", "customer_inactive", "customer_closed"].includes(payload.close_reason)) throw new Error("Invalid ticket close reason.");
+  if (!Array.isArray(payload.messages) || payload.messages.length > 500) throw new Error("Invalid support transcript.");
+  const total = payload.messages.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
+  if (total > 12000) throw new Error("Support transcript is too large.");
+  const ticketId = payload.ticket_id;
+  const existing = await env.DB.prepare(
+    "SELECT device_hash, status FROM support_email_deliveries WHERE ticket_id=?"
+  ).bind(ticketId).first();
+  if (existing) {
+    if (existing.device_hash !== deviceHash) throw new Error("This support ticket ID is already registered.");
+    if (existing.status === "sent") return { status: "already_sent", ticket_id: ticketId };
+    throw new Error("This ticket email is already processing or needs administrator review.");
+  }
+  await env.DB.prepare(
+    "INSERT INTO support_email_deliveries (ticket_id, device_hash, status, created_at) VALUES (?, ?, 'sending', ?)"
+  ).bind(ticketId, deviceHash, new Date().toISOString()).run();
+
+  const transcript = payload.messages.map((item) => {
+    const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
+    return `[${safeText(item?.created_at, 64) || "time unavailable"}] ${role}:\n${safeText(item?.content, 4000)}`;
+  }).join("\n\n") || "(No chat messages were recorded.)";
+  const sender = safeText(env.GMAIL_SENDER, 254);
+  const recipient = safeText(env.SUPPORT_RECIPIENT, 254);
+  const subject = `[IPVerity Support] Ticket ${ticketId}`;
+  const textBody =
+    "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\n\n" +
+    `Ticket ID: ${ticketId}\nName: ${safeText(payload.full_name, 100)}\nCustomer Gmail: ${safeText(payload.email, 254)} (syntax checked; ownership not verified)\n` +
+    `Phone / WhatsApp: ${safeText(payload.phone, 24)}\nDevice reference: ${deviceHash.slice(0, 16)}\n` +
+    `Installation reference: ${safeText(payload.installation_id, 128) || "not supplied"}\nOpened: ${safeText(payload.opened_at, 64)}\n` +
+    `Closed: ${safeText(payload.closed_at, 64)}\nClose reason: ${payload.close_reason}\n\nCOMPLETE SUPPORT TRANSCRIPT\n==========================\n${transcript}`;
+  const raw = [
+    `From: IPVerity Support <${sender}>`,
+    `To: ${recipient}`,
+    `Reply-To: ${safeText(payload.email, 254)}`,
+    `Subject: ${subject}`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    textBody,
+  ].join("\r\n");
+  try {
+    const accessToken = await googleAccessToken(env);
+    const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ raw: base64UrlUtf8(raw) }),
+    });
+    if (!response.ok) throw new Error("Gmail API rejected the support email.");
+    await env.DB.prepare(
+      "UPDATE support_email_deliveries SET status='sent', sent_at=? WHERE ticket_id=? AND device_hash=?"
+    ).bind(new Date().toISOString(), ticketId, deviceHash).run();
+    return { status: "sent", ticket_id: ticketId };
+  } catch (error) {
+    // Keep the reservation in 'sending' for administrator review to avoid duplicate emails
+    // when Gmail accepted a message but the network response was lost.
+    throw error;
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname.replace(/\/$/, "") || "/";
+      if (request.method === "GET" && path === "/health") {
+        return reply({ status: "ok", service: "ipverity-private-service", version: "0.2.0" });
+      }
+      if (request.method === "POST" && path === "/v1/devices/enroll") {
+        const payload = await bodyJson(request);
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        await rateLimit(env.DB, `enroll:${ip}`, 5, 60);
+        if (!env.ENROLLMENT_CODE || typeof payload.enrollment_code !== "string" ||
+            payload.enrollment_code.length < 20 || payload.enrollment_code !== env.ENROLLMENT_CODE) {
+          return fail(403, "Enrollment code is invalid.");
+        }
+        const token = randomToken();
+        const digest = await sha256(token);
+        await env.DB.prepare(
+          "INSERT INTO devices (token_hash, device_label, created_at, revoked) VALUES (?, ?, ?, 0)"
+        ).bind(digest, safeText(payload.device_label || "IPVerity Desktop", 80), new Date().toISOString()).run();
+        return reply({ device_token: token, message: "Save this token securely; it will not be shown again." });
+      }
+
+      const deviceHash = await authenticate(request, env);
+      if (!deviceHash) return fail(401, "This PC is not enrolled or its device token was revoked.");
+
+      if (request.method === "POST" && path === "/v1/support/tickets/close") {
+        await rateLimit(env.DB, `support:${deviceHash}`, 10, 3600);
+        const payload = await bodyJson(request);
+        const result = await sendSupportTranscript(payload, deviceHash, env);
+        return reply(result);
+      }
+      if (request.method === "POST" && path === "/v1/ffraud/ip") {
+        const payload = await bodyJson(request);
+        const ip = String(payload.ip || "").trim();
+        if (!/^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(ip) && !/^[0-9a-fA-F:]+$/.test(ip)) return fail(400, "A valid IP address is required.");
+        const data = await ffraudRequest("https://api.ffraud.com/v1/ip/check", env.FFRAUD_API_KEY, { ip });
+        return reply({ ...data, ip, provider: "FFraud", status: "available" });
+      }
+      if (request.method === "POST" && path === "/v1/ffraud/batch") {
+        const payload = await bodyJson(request);
+        if (!Array.isArray(payload.ips) || payload.ips.length < 1 || payload.ips.length > 100) return fail(400, "FFraud batches must contain 1 to 100 IPs.");
+        const data = await ffraudRequest("https://api.ffraud.com/v1/ip/batch", env.FFRAUD_API_KEY, { ips: payload.ips });
+        if (!Array.isArray(data.results) || data.results.length !== payload.ips.length) return fail(502, "FFraud batch response did not match the submitted IP count.");
+        return reply({ results: data.results.map((row, i) => ({ ...row, ip: payload.ips[i], provider: "FFraud", status: "available" })) });
+      }
+      return fail(404, "Endpoint not found.");
+    } catch (error) {
+      if (error?.message === "RATE_LIMIT") return fail(429, "Rate limit reached; retry shortly.");
+      if (error?.message === "Request is too large.") return fail(413, error.message);
+      const message = safeText(error?.message || "Service request failed.", 240);
+      const status = message.includes("required") || message.includes("Invalid") || message.includes("too large") ? 400 : 502;
+      return fail(status, message);
+    }
+  },
+};
