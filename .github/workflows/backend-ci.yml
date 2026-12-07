@@ -6,12 +6,14 @@ on:
     paths:
       - "backend/**"
       - "tests/test_backend_service.py"
+      - "tests/test_private_service_client.py"
       - ".github/workflows/backend-ci.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
       - "tests/test_backend_service.py"
+      - "tests/test_private_service_client.py"
       - ".github/workflows/backend-ci.yml"
   workflow_dispatch:
 
