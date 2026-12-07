@@ -121,8 +121,8 @@ _FALLBACK = (
     "I can only help with documented IPVerity features, settings, scans, reports, "
     "installation and troubleshooting. I don't have a verified answer for that question. "
     "Please rephrase it with the IPVerity feature or error you need help with. "
-    f"If you need a support specialist, contact WhatsApp {SUPPORT_WHATSAPP} or email {SUPPORT_EMAIL}; "
-    "do not include passwords, API keys or proxy credentials."
+    "Tell me which IPVerity screen you are using and what happened; I will try a step-by-step fix first. "
+    "Do not include passwords, API keys or proxy credentials."
 )
 
 # Curated offline replies: no external translation service or paid API is used.
