@@ -1,3 +1,4 @@
+import { connect } from "cloudflare:sockets";
 /**
  * IPVerity Cloudflare Worker backend.
  * Secrets stay in Cloudflare Worker secrets; never in the desktop ZIP/EXE.
@@ -74,21 +75,56 @@ async function ffraudRequest(url, apiKey, payload) {
   if (!data || typeof data !== "object" || data.success === false) throw new Error("FFraud returned an unusable response.");
   return data;
 }
-async function googleAccessToken(env) {
-  const form = new URLSearchParams({
-    client_id: env.GMAIL_CLIENT_ID,
-    client_secret: env.GMAIL_CLIENT_SECRET,
-    refresh_token: env.GMAIL_REFRESH_TOKEN,
-    grant_type: "refresh_token",
-  });
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  const data = await response.json();
-  if (!response.ok || !data.access_token) throw new Error("Gmail authorization failed. Check the Gmail OAuth secrets.");
-  return data.access_token;
+async function sendGmailSmtp(rawMessage, env) {
+  const host = env.IPVERITY_SMTP_HOST || "smtp.gmail.com";
+  const username = env.IPVERITY_SMTP_USERNAME;
+  const password = String(env.IPVERITY_SMTP_APP_PASSWORD || "").replace(/\\s/g, "");
+  if (!username || !password) throw new Error("Gmail SMTP secrets are not configured.");
+  const socket = connect({ hostname: host, port: 465 }, { secureTransport: "on" });
+  const reader = socket.readable.getReader();
+  const writer = socket.writable.getWriter();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  async function readReply() {
+    while (true) {
+      const boundary = buffer.indexOf("\\r\\n");
+      if (boundary >= 0) {
+        const line = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (/^\\d{3} /.test(line)) return line;
+        continue;
+      }
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("Gmail SMTP connection closed unexpectedly.");
+      buffer += decoder.decode(chunk.value, { stream: true });
+    }
+  }
+  async function expect(codes) {
+    const line = await readReply();
+    if (!codes.includes(Number(line.slice(0, 3)))) throw new Error("Gmail SMTP rejected the support email.");
+  }
+  async function command(value, codes) {
+    await writer.write(encoder.encode(value + "\\r\\n"));
+    await expect(codes);
+  }
+  try {
+    await expect([220]);
+    await command("EHLO ipverity.local", [250]);
+    await command("AUTH LOGIN", [334]);
+    await command(btoa(username), [334]);
+    await command(btoa(password), [235]);
+    await command("MAIL FROM:<" + username + ">", [250]);
+    await command("RCPT TO:<" + env.IPVERITY_SUPPORT_RECIPIENT + ">", [250, 251]);
+    await command("DATA", [354]);
+    const dotStuffed = rawMessage.replace(/(^|\\r\\n)\\./g, "$1..");
+    await writer.write(encoder.encode(dotStuffed + "\\r\\n.\\r\\n"));
+    await expect([250]);
+    await command("QUIT", [221]);
+  } finally {
+    try { await writer.close(); } catch {}
+    try { await socket.close(); } catch {}
+  }
 }
 function base64UrlUtf8(value) {
   const bytes = new TextEncoder().encode(value);
@@ -125,8 +161,8 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
     return `[${safeText(item?.created_at, 64) || "time unavailable"}] ${role}:\n${safeText(item?.content, 4000)}`;
   }).join("\n\n") || "(No chat messages were recorded.)";
-  const sender = safeText(env.GMAIL_SENDER, 254);
-  const recipient = safeText(env.SUPPORT_RECIPIENT, 254);
+  const sender = safeText(env.IPVERITY_SMTP_USERNAME, 254);
+  const recipient = safeText(env.IPVERITY_SUPPORT_RECIPIENT, 254);
   const subject = `[IPVerity Support] Ticket ${ticketId}`;
   const textBody =
     "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\n\n" +
@@ -146,13 +182,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     textBody,
   ].join("\r\n");
   try {
-    const accessToken = await googleAccessToken(env);
-    const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-      method: "POST",
-      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ raw: base64UrlUtf8(raw) }),
-    });
-    if (!response.ok) throw new Error("Gmail API rejected the support email.");
+    await sendGmailSmtp(raw, env);
     await env.DB.prepare(
       "UPDATE support_email_deliveries SET status='sent', sent_at=? WHERE ticket_id=? AND device_hash=?"
     ).bind(new Date().toISOString(), ticketId, deviceHash).run();
