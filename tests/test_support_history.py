@@ -179,7 +179,7 @@ def test_support_email_outbox_persists_policy_accepted_transcript_and_marks_deli
         "email": "customer@gmail.com",
         "consent_to_email": True,
         "policy_accepted": True,
-        "policy_version": "2026-12-08",
+        "policy_version": "2026-12-07-online-ai",
         "messages": [{"role": "user", "content": "Need help"}],
     }
 
@@ -201,7 +201,7 @@ def test_support_email_outbox_rejects_missing_policy_acceptance(tmp_path: Path):
     with pytest.raises(ValueError, match="Privacy & Terms"):
         queue_support_email_delivery(
             "IPV-SUP-20261206-1234ABCD",
-            {"consent_to_email": True, "policy_accepted": False, "policy_version": "2026-12-08"},
+            {"consent_to_email": True, "policy_accepted": False, "policy_version": "2026-12-07-online-ai"},
             path=tmp_path / "ipverity.sqlite3",
         )
 
@@ -348,7 +348,7 @@ def test_support_email_outbox_keeps_large_multilingual_transcript(tmp_path: Path
         "ticket_id": ticket_id,
         "consent_to_email": True,
         "policy_accepted": True,
-        "policy_version": "2026-12-08",
+        "policy_version": "2026-12-07-online-ai",
         "messages": [
             {"role": role, "content": urdu_text, "created_at": str(index)}
             for index, role in enumerate(["user", "assistant", "user", "assistant"])
