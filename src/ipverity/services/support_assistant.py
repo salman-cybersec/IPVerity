@@ -287,6 +287,7 @@ _TECHNICAL_PROBLEM_PHRASES = (
     "not working", "isn't working", "stopped working", "freezes", "frozen",
     "exception", "traceback", "error", "failed to start", "cannot launch",
     "app closes", "blank screen", "stuck", "hangs", "keeps failing",
+    "issue", "problem", "not resolved", "not resolve", "already checked", "already tried",
     "kaam nahi kar", "kam nahi kar", "open nahi ho", "khul nahi", "band ho jati",
     "crash ho", "error aa", "masla aa", "problem aa", "nahi chal raha",
     "nahi chal rahi", "ruk jata", "hang ho",
@@ -379,6 +380,13 @@ def get_verified_troubleshooting(question: str, language: str) -> str | None:
             "english": "For the portable build, extract the complete ZIP into one folder and run IPVerity.exe from there. Keep the _internal folder and all packaged files beside it; do not move the EXE by itself. If it still fails, send the exact Windows error text.",
             "roman_urdu": "Portable build ke liye poori ZIP ek folder mein extract karein aur IPVerity.exe usi folder se run karein. _internal folder aur tamam packaged files sath rehni chahiye; EXE ko akela move na karein. Agar phir bhi open na ho to Windows ka exact error text bhejein.",
             "urdu": "Portable build کے لیے پوری ZIP ایک folder میں extract کریں اور IPVerity.exe اسی folder سے چلائیں۔ _internal folder اور تمام packaged files ساتھ رہنی چاہئیں؛ EXE کو اکیلا move نہ کریں۔ پھر بھی نہ کھلے تو Windows کا exact error text بھیجیں۔",
+        }
+        return replies.get(language, replies["english"])
+    if any(term in normalized for term in ("bulk proxy", "proxy checker", "proxy list", "socks", "http proxy", "proxy format")):
+        replies = {
+            "english": "Let's isolate the problem instead of repeating the same setup: (1) test one proxy only, not a whole list; (2) choose Any format; (3) confirm the entry includes the correct host and port, and if authentication is required use the supported username/password format; (4) check whether the result says connection failed, authentication failed, timeout, or connected but intelligence unavailable. Do not paste credentials here. Send me the exact status and whether the proxy works in another trusted client.",
+            "roman_urdu": "Chaliye same setup repeat karne ke bajaye issue isolate karte hain: (1) poori list ke bajaye sirf 1 proxy test karein; (2) Any format select karein; (3) host aur port sahi hon, aur authentication ho to supported username/password format use karein; (4) dekhein result mein connection failed, authentication failed, timeout, ya connected but intelligence unavailable kya aa raha hai. Credentials yahan paste na karein. Exact status aur yeh batayein ke proxy kisi trusted client mein chalti hai ya nahi.",
+            "urdu": "ایک ہی setup دہرانے کے بجائے مسئلہ الگ کرتے ہیں: (1) پوری list کے بجائے صرف 1 proxy test کریں؛ (2) Any format منتخب کریں؛ (3) host اور port درست ہوں، اور authentication درکار ہو تو supported username/password format استعمال کریں؛ (4) دیکھیں result میں connection failed، authentication failed، timeout، یا connected but intelligence unavailable کیا آ رہا ہے۔ Credentials یہاں paste نہ کریں۔ Exact status اور یہ بتائیں کہ proxy کسی trusted client میں چلتی ہے یا نہیں۔",
         }
         return replies.get(language, replies["english"])
     if any(term in normalized for term in ("timeout", "timed out", "provider unavailable", "provider error")) or any(
