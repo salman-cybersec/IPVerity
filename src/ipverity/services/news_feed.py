@@ -88,7 +88,7 @@ def _article_image(entry: ET.Element) -> str:
                 return candidate
     for node in entry.iter():
         if _local_name(node.tag) in {"description", "summary", "encoded", "content"}:
-            match = re.search(r'<img[^>]+src=["\\']([^"\\']+)["\\']', "".join(node.itertext()), re.I)
+            match = re.search(r"""<img[^>]+src=["']([^"']+)["']""", "".join(node.itertext()), re.I)
             if match:
                 candidate = match.group(1)
                 parsed = urlparse(candidate)
@@ -125,7 +125,7 @@ def _image_url(entry: ET.Element) -> str:
     for node in entry.iter():
         if _local_name(node.tag) in {"description", "summary", "encoded", "content"}:
             raw = "".join(node.itertext())
-            match = re.search(r"<img[^>]+src=[\"']([^\"']+)[\"']", raw, re.I)
+            match = re.search(r"""<img[^>]+src=["']([^"']+)["']""", "".join(node.itertext()), re.I)
             if match:
                 candidate = match.group(1)
                 parsed = urlparse(candidate)
