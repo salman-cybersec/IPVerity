@@ -1419,9 +1419,12 @@ class MainWindow(QMainWindow):
         support_page = self._scroll_page(self._build_support_tab())
         tabs.addTab(support_page, "Support")
         support_quick_button = QPushButton("Support")
+        support_quick_button.setObjectName("supportQuickAccessButton")
         support_quick_button.setToolTip("Open IPVerity Support")
+        support_quick_button.setMinimumHeight(30)
+        support_quick_button.setCursor(Qt.CursorShape.PointingHandCursor)
         support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
-        tabs.setCornerWidget(support_quick_button, Qt.Corner.TopRightCorner)
+        self.statusBar().addPermanentWidget(support_quick_button)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07")
         root_layout.addWidget(tabs)
