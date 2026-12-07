@@ -1585,7 +1585,6 @@ class MainWindow(QMainWindow):
         )
         self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
         self.support_email_consent.toggled.connect(self.save_support_email_consent)
-        profile_form.addRow(self.support_email_consent)
         self.support_email_gate_label = QLabel(
             "Enable email consent to start support. Each closed ticket will send its complete transcript to IPVerity Support."
         )
@@ -1601,6 +1600,7 @@ class MainWindow(QMainWindow):
         save_profile_button.clicked.connect(self.save_support_profile)
         profile_form.addRow(save_profile_button)
         layout.addWidget(self.support_profile_group)
+        layout.addWidget(self.support_email_consent)
         # Private service configuration and enrollment are intentionally hidden
         # from customers. The application connects automatically in the background.
         self.support_connection_status = QLabel("")
@@ -1617,7 +1617,6 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
-        layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
         self.support_input.setPlaceholderText("Ask an IPVerity support question…")
@@ -1649,7 +1648,7 @@ class MainWindow(QMainWindow):
         email_consent = bool(self.preferences.get("support_email_consent", False))
         self.support_profile_group.setVisible(profile is None)
         self.support_chat_view.setVisible(profile is not None and email_consent)
-        self.support_email_consent.setVisible(profile is not None)
+        self.support_email_consent.setVisible(True)
         self.support_input.setVisible(profile is not None and email_consent)
         self.support_send_button.setVisible(profile is not None and email_consent)
         self.support_email_gate_label.setVisible(profile is not None and not email_consent)
