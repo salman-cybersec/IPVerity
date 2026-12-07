@@ -22,7 +22,7 @@ from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, 
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
     QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox,
 )
 
@@ -1418,17 +1418,25 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         support_page = self._scroll_page(self._build_support_tab())
         tabs.addTab(support_page, "Support")
-        support_quick_button = QPushButton("Support")
+        support_quick_button = QPushButton("🤖")
         support_quick_button.setObjectName("supportQuickAccessButton")
-        support_quick_button.setToolTip("Open IPVerity Support")
-        support_quick_button.setMinimumHeight(30)
-        support_quick_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        support_quick_button.setToolTip("Drag this assistant button anywhere, or click to open IPVerity Support")
+        support_quick_button.setFixedSize(58, 58)
+        support_quick_button.setCursor(Qt.CursorShape.OpenHandCursor)
+        support_quick_button.setStyleSheet(
+            "QPushButton#supportQuickAccessButton { border-radius: 29px; font-size: 25px; "
+            "background: #dceafe; color: #173b70; border: 2px solid #3976c8; }"
+            "QPushButton#supportQuickAccessButton:hover { background: #c7defb; }"
+        )
         support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
-        self.statusBar().addPermanentWidget(support_quick_button)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-08")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
+        support_quick_button.setParent(root)
+        support_quick_button.move(max(12, root.width() - 78), max(12, root.height() - 82))
+        support_quick_button.raise_()
+        self.support_quick_button = support_quick_button
 
         help_menu = self.menuBar().addMenu("Help")
         about_action = help_menu.addAction("About IPVerity")
@@ -1572,10 +1580,7 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         description.setObjectName("muted")
         layout.addWidget(description)
-        privacy = QLabel("LOCAL HISTORY: Support messages and replies are saved on this PC. When a ticket closes, your saved contact details and complete transcript are emailed to cypherXSamii@gmail.com. No email is sent per message. Never enter passwords or API keys.")
-        privacy.setWordWrap(True)
-        privacy.setObjectName("muted")
-        layout.addWidget(privacy)
+        # Privacy & Terms are shown and accepted on first run; do not repeat them here.
         self.support_profile_group = QGroupBox("First-time support setup")
         profile_form = QFormLayout(self.support_profile_group)
         self.support_name_input = QLineEdit()
@@ -1626,6 +1631,11 @@ class MainWindow(QMainWindow):
         self.support_auto_close_timer = QTimer(self)
         self.support_auto_close_timer.setSingleShot(True)
         self.support_auto_close_timer.timeout.connect(self._auto_close_inactive_support_ticket)
+        self.support_tray = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.support_tray = QSystemTrayIcon(self.windowIcon(), self)
+            self.support_tray.setToolTip("IPVerity Support notifications")
+            self.support_tray.show()
         composer.addWidget(self.support_input, 1)
         send_button = QPushButton("Send")
         send_button.clicked.connect(self.send_support_message)
@@ -1679,6 +1689,11 @@ class MainWindow(QMainWindow):
             "Otherwise it will close automatically as inactive."
         )
         self.support_idle_notice.show()
+        QApplication.beep()
+        self.statusBar().showMessage("Support inactivity warning: ticket will close in 5 minutes unless you reply.", 12000)
+        tray = getattr(self, "support_tray", None)
+        if tray is not None and tray.isVisible():
+            tray.showMessage("IPVerity Support", "No activity detected. Reply within 5 minutes to keep this ticket open.", QSystemTrayIcon.MessageIcon.Information, 10000)
         self.support_auto_close_timer.start(5 * 60 * 1000)
 
     def start_new_support_ticket(self) -> None:
@@ -1841,6 +1856,10 @@ class MainWindow(QMainWindow):
                 f"Ticket {ticket_id} was closed after inactivity. Start a new support session to continue."
             )
             self.support_idle_notice.show()
+            QApplication.beep()
+            tray = getattr(self, "support_tray", None)
+            if tray is not None and tray.isVisible():
+                tray.showMessage("IPVerity Support", f"Ticket {ticket_id} was closed after 5 minutes without a reply.", QSystemTrayIcon.MessageIcon.Information, 10000)
             self.support_new_ticket_button.show()
             self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
@@ -1876,10 +1895,19 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error, ValueError) as exc:
             QMessageBox.warning(self, "Support details", str(exc))
 
-    def _append_support_message(self, role: str, content: str) -> None:
-        label = "You" if role == "user" else "IPVerity Support"
+    def _append_support_message(self, role: str, content: str, created_at: str | None = None) -> None:
+        label = "You" if role == "user" else "IPVerity Assistant"
+        stamp = created_at or datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        if created_at:
+            try:
+                stamp = datetime.fromisoformat(created_at).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+            except (TypeError, ValueError):
+                pass
         safe_content = html.escape(content).replace("\\n", "<br>")
-        self.support_chat_view.append(f"<p><b>{label}</b></p><p>{safe_content}</p><hr>")
+        self.support_chat_view.append(
+            f"<p><small style='color:#718096'>{html.escape(stamp)}</small> &nbsp; <b>{label}</b></p>"
+            f"<p>{safe_content}</p><hr>"
+        )
 
     def _load_support_history(self, ticket_id: str | None = None) -> None:
         """Render one ticket transcript from the persistent local history."""
@@ -1888,7 +1916,7 @@ class MainWindow(QMainWindow):
             self.support_chat_view.clear()
             messages = recent_support_messages(limit=500, ticket_id=selected_ticket)
             for message in messages:
-                self._append_support_message(message["role"], message["content"])
+                self._append_support_message(message["role"], message["content"], message.get("created_at"))
             if not messages:
                 self.support_chat_view.setPlainText("No messages are saved for this ticket yet.")
         except (OSError, sqlite3.Error, ValueError) as exc:
@@ -2056,6 +2084,7 @@ class MainWindow(QMainWindow):
             self._reset_support_idle_timers()
             save_support_message("user", question, ticket_id=getattr(self, "current_support_ticket_id", None))
             self._append_support_message("user", question)
+            QApplication.beep()
             result = answer_support_question(question)
             language = str(result.get("language") or detect_support_language(question))
             answer = str(result.get("answer") or "I cannot answer that from the current IPVerity knowledge base.")
@@ -2095,20 +2124,41 @@ class MainWindow(QMainWindow):
                 answer = technical_diagnostic_prompt(language)
             escalation_required = explicit_human_request or (diagnostic_pending and not issue_resolved and not diagnostic_resolved)
             save_support_message("assistant", answer, topic=str(result.get("topic") or ("technical_diagnosis" if self._support_diagnostic_pending else "unsupported")), ticket_id=getattr(self, "current_support_ticket_id", None))
-            self._append_support_message("assistant", answer)
-            if issue_resolved:
-                self._close_support_ticket_as_resolved(self.current_support_ticket_id)
-            elif escalation_required:
-                self._escalate_support_ticket_to_human(self.current_support_ticket_id)
-            else:
-                self.statusBar().showMessage(
-                    "Support conversation saved locally. The complete transcript is queued for email delivery when the ticket closes.",
-                    7000,
-                )
+            # Simulate a natural assistant response cadence without blocking the UI.
+            self.support_input.setEnabled(False)
+            self.support_send_button.setEnabled(False)
+            self.support_idle_notice.setText("IPVerity Assistant is preparing a response…")
+            self.support_idle_notice.show()
+            QTimer.singleShot(3500, lambda reply=answer, topic=str(result.get("topic") or "support"), resolved=issue_resolved, escalate=escalation_required: self._finish_support_assistant_reply(reply, topic, resolved, escalate))
+            return
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
             QMessageBox.critical(self, "Support error", f"The support message could not be completed: {exc}")
         except Exception as exc:
-            QMessageBox.warning(self, "Support email not sent", f"The chat is saved locally, but email delivery failed: {exc}")
+            QMessageBox.warning(self, "Support error", f"The support message could not be completed: {exc}")
+
+    def _finish_support_assistant_reply(self, answer: str, topic: str, issue_resolved: bool, escalation_required: bool) -> None:
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if not ticket_id or getattr(self, "_support_ticket_closed", False):
+            return
+        try:
+            save_support_message("assistant", answer, topic=topic, ticket_id=ticket_id)
+            self._append_support_message("assistant", answer)
+            QApplication.beep()
+            self.support_idle_notice.hide()
+            self.support_input.setEnabled(True)
+            self.support_send_button.setEnabled(True)
+            self.support_input.setFocus()
+            self._reset_support_idle_timers()
+            if issue_resolved:
+                self._close_support_ticket_as_resolved(ticket_id)
+            elif escalation_required:
+                self._escalate_support_ticket_to_human(ticket_id)
+            else:
+                self.statusBar().showMessage("Support reply saved locally. Your ticket remains open.", 7000)
+        except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
+            self.support_input.setEnabled(True)
+            self.support_send_button.setEnabled(True)
+            QMessageBox.critical(self, "Support error", f"The reply could not be saved: {exc}")
 
     def _build_news_tab(self) -> QWidget:
         page = QWidget()
