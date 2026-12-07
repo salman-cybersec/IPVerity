@@ -16,6 +16,10 @@ FEEDS = (
     ("BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
     ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
     ("CISA Advisories", "https://www.cisa.gov/cybersecurity-advisories/all.xml"),
+    ("Google News · Cybersecurity", "https://news.google.com/rss/search?q=cybersecurity+OR+hacking+OR+data+breach&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News · Technology", "https://news.google.com/rss/search?q=technology+OR+software+OR+Google+OR+Microsoft&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News · IP & Networking", "https://news.google.com/rss/search?q=IP+address+OR+network+security+OR+VPN+OR+cloud&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News · AI & Online Services", "https://news.google.com/rss/search?q=artificial+intelligence+OR+online+services+OR+internet&hl=en-US&gl=US&ceid=US:en"),
 )
 MAX_FEED_BYTES = 1_000_000
 
@@ -68,6 +72,81 @@ def _date(value: str) -> str:
             return value[:80]
 
 
+def _article_image(entry: ET.Element) -> str:
+    # Prefer publisher-provided media/enclosure images; fall back to an image
+    # embedded in the RSS content/description. Keep only HTTPS image URLs.
+    for node in entry.iter():
+        name = _local_name(node.tag)
+        candidate = ""
+        if name in {"thumbnail", "content"}:
+            candidate = node.attrib.get("url", "")
+        elif name == "enclosure" and "image" in node.attrib.get("type", "").casefold():
+            candidate = node.attrib.get("url", "")
+        if candidate:
+            parsed = urlparse(candidate)
+            if parsed.scheme == "https" and parsed.netloc:
+                return candidate
+    for node in entry.iter():
+        if _local_name(node.tag) in {"description", "summary", "encoded", "content"}:
+            match = re.search(r"""<img[^>]+src=["']([^"']+)["']""", "".join(node.itertext()), re.I)
+            if match:
+                candidate = match.group(1)
+                parsed = urlparse(candidate)
+                if parsed.scheme == "https" and parsed.netloc:
+                    return candidate
+    return ""
+
+
+def _category(title: str, summary: str, source: str) -> str:
+    text = f"{title} {summary} {source}".casefold()
+    if any(word in text for word in ("zero-day", "zero day", "breach", "ransomware", "hacked", "hack ", "hacking", "vulnerability", "malware", "phishing", "exploit", "cyber")):
+        return "Security"
+    if any(word in text for word in ("ip address", "vpn", "proxy", "asn", "network", "dns", "routing")):
+        return "IP & Networking"
+    if any(word in text for word in ("artificial intelligence", " ai ", "machine learning", "chatgpt", "model release")):
+        return "AI"
+    if any(word in text for word in ("google", "microsoft", "apple", "windows", "android", "software", "app", "browser", "cloud")):
+        return "Software & Platforms"
+    return "Technology"
+
+
+def _image_url(entry: ET.Element) -> str:
+    for node in entry.iter():
+        name = _local_name(node.tag)
+        candidate = ""
+        if name in {"thumbnail", "content"}:
+            candidate = node.attrib.get("url", "")
+        elif name == "enclosure" and "image" in node.attrib.get("type", "").casefold():
+            candidate = node.attrib.get("url", "")
+        if candidate:
+            parsed = urlparse(candidate)
+            if parsed.scheme == "https" and parsed.netloc:
+                return candidate
+    for node in entry.iter():
+        if _local_name(node.tag) in {"description", "summary", "encoded", "content"}:
+            raw = "".join(node.itertext())
+            match = re.search(r"""<img[^>]+src=["']([^"']+)["']""", "".join(node.itertext()), re.I)
+            if match:
+                candidate = match.group(1)
+                parsed = urlparse(candidate)
+                if parsed.scheme == "https" and parsed.netloc:
+                    return candidate
+    return ""
+
+
+def _news_category(title: str, summary: str, source: str) -> str:
+    value = f"{title} {summary} {source}".casefold()
+    if any(x in value for x in ("zero-day", "zero day", "breach", "ransomware", "hacked", "hacking", "vulnerability", "malware", "phishing", "exploit", "cyber")):
+        return "Security"
+    if any(x in value for x in ("ip address", "vpn", "proxy", "asn", "network", "dns", "routing")):
+        return "IP & Networking"
+    if any(x in value for x in ("artificial intelligence", "machine learning", "chatgpt", " ai ")):
+        return "AI"
+    if any(x in value for x in ("google", "microsoft", "apple", "windows", "android", "software", "browser", "cloud")):
+        return "Software & Platforms"
+    return "Technology"
+
+
 def parse_feed(xml_data: bytes, source: str, limit: int = 15) -> list[dict[str, str]]:
     root = ET.fromstring(xml_data)
     entries = [node for node in root.iter() if _local_name(node.tag) in {"item", "entry"}]
@@ -86,6 +165,11 @@ def parse_feed(xml_data: bytes, source: str, limit: int = 15) -> list[dict[str, 
             "summary": _text(summary),
             "published": _date(date),
             "source": source,
+            "image": _image_url(entry) or (
+                "https://www.google.com/s2/favicons?domain=" + parsed.hostname + "&sz=128"
+            ),
+            "category": _news_category(title, summary, source),
+            "breaking": any(word in f"{title} {summary}".casefold() for word in ("breaking", "zero-day", "actively exploited", "mass breach", "ransomware attack"))
         })
     return output
 

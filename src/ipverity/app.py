@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import html
 import math
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.request import Request, urlopen
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
@@ -923,6 +925,22 @@ class NewsFeedWorker(QObject):
         super().__init__()
         self.device_token = device_token
 
+    def _attach_original_images(self, payload: dict[str, Any]) -> None:
+        """Fetch a small number of publisher-provided thumbnails off the UI thread."""
+        for entry in payload.get("items", [])[:12]:
+            image_url = str(entry.get("image", ""))
+            if not image_url.startswith("https://"):
+                continue
+            try:
+                request = Request(image_url, headers={"User-Agent": "IPVerity/0.3 news-thumbnail"})
+                with urlopen(request, timeout=3.0) as response:
+                    content_type = response.headers.get("Content-Type", "").casefold()
+                    data = response.read(180_001)
+                if content_type.startswith("image/") and len(data) <= 180_000:
+                    entry["image_data"] = base64.b64encode(data).decode("ascii")
+            except Exception:
+                continue
+
     def run(self) -> None:
         try:
             if self.device_token:
@@ -932,6 +950,7 @@ class NewsFeedWorker(QObject):
                 try:
                     payload = fetch_central_security_news(device_token=self.device_token)
                     payload["delivery"] = "shared"
+                    self._attach_original_images(payload)
                     self.finished.emit(payload)
                     return
                 except Exception:
@@ -940,6 +959,7 @@ class NewsFeedWorker(QObject):
                     pass
             payload = fetch_security_news(timeout=7.0, max_items=30)
             payload["delivery"] = "local-fallback"
+            self._attach_original_images(payload)
             self.finished.emit(payload)
         except Exception as exc:
             self.failed.emit("Cybersecurity news refresh failed: " + str(exc)[:180])
@@ -1325,6 +1345,11 @@ class MainWindow(QMainWindow):
         area = QScrollArea()
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setAlignment(Qt.AlignmentFlag.AlignTop)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        if page.layout() is not None:
+            page.layout().setContentsMargins(22, 20, 22, 26)
+            page.layout().setSpacing(max(14, page.layout().spacing()))
         area.setWidget(page)
         return area
 
@@ -1359,6 +1384,25 @@ class MainWindow(QMainWindow):
         header.addWidget(tagline)
         root_layout.addLayout(header)
 
+        # First-install privacy notice: remains visible until explicit acceptance,
+        # then the versioned consent is saved locally and never asked again.
+        self.consent_banner = QFrame()
+        self.consent_banner.setObjectName("panel")
+        consent_layout = QHBoxLayout(self.consent_banner)
+        consent_text = QLabel(
+            "PRIVACY NOTICE  ·  IPVerity stores lookup history and settings on this PC. "
+            "Support transcripts are emailed only when you consent. External IP/news services "
+            "receive requests needed to provide their features. Read the Privacy & Terms notice before continuing."
+        )
+        consent_text.setWordWrap(True)
+        consent_text.setObjectName("muted")
+        consent_layout.addWidget(consent_text, 1)
+        self.consent_agree_button = QPushButton("Agree & Continue")
+        self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
+        consent_layout.addWidget(self.consent_agree_button)
+        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07")
+        root_layout.addWidget(self.consent_banner)
+
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
         tabs.addTab(self._scroll_page(self._build_news_tab()), "Security News")
@@ -1372,9 +1416,14 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
-        tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
-        tabs.addTab(self._scroll_page(self._build_terms_tab()), "Terms & Policy")
+        support_page = self._scroll_page(self._build_support_tab())
+        tabs.addTab(support_page, "Support")
+        support_quick_button = QPushButton("Support")
+        support_quick_button.setToolTip("Open IPVerity Support")
+        support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
+        tabs.setCornerWidget(support_quick_button, Qt.Corner.TopRightCorner)
         self.main_tabs = tabs
+        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
 
@@ -1383,6 +1432,8 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about)
         support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
         support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
+        policy_action = help_menu.addAction("Privacy & Terms")
+        policy_action.triggered.connect(self.show_policy_notice)
 
         self.apply_theme(self.preferences.get("theme", "Light"))
         self.statusBar().showMessage("Local history enabled")
@@ -1390,16 +1441,53 @@ class MainWindow(QMainWindow):
         self.refresh_proxy_analytics()
 
 
+    def accept_first_run_policy(self) -> None:
+        """Persist explicit first-install policy acceptance."""
+        self.preferences["policy_accepted_version"] = "2026-12-07"
+        self.preferences = save_preferences(self.preferences)
+        self.consent_banner.hide()
+        self.main_tabs.setEnabled(True)
+        self.statusBar().showMessage("Privacy notice accepted. Welcome to IPVerity.", 5000)
+
+    def show_policy_notice(self) -> None:
+        QMessageBox.information(
+            self,
+            "IPVerity Privacy & Terms",
+            "LOCAL DATA: Lookup history, preferences, and support history are stored on this PC. "
+            "Optional provider keys are stored in Windows Credential Manager.\n\n"
+            "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
+            "the minimum data needed to the relevant services.\n\n"
+            "SUPPORT EMAIL: Your saved contact details and complete ticket transcript are sent "
+            "to IPVerity Support only when you enable explicit email consent.\n\n"
+            "AUTHORIZED USE: Assess only IP addresses, proxies, networks, and systems you own "
+            "or have permission to test.\n\n"
+            "ACCURACY: Geolocation is approximate. Risk indicators are not proof of wrongdoing. "
+            "Unavailable data must not be interpreted as a zero-risk result."
+        )
+
     def show_about(self) -> None:
         QMessageBox.about(
             self,
             "About IPVerity",
-            "<h2>IPVerity</h2>"
+            "<div style='font-family:Segoe UI; min-width:520px;'>"
+            "<h2 style='color:#d9232e;'>IPVerity</h2>"
             "<p><b>IP Intelligence &amp; Quality Analysis</b></p>"
-            "<p>Version 0.1.0</p>"
-            "<p>Launched by CypherX Samii</p>"
-            "<p>Check. Analyze. Trust.</p>"
-            "<p>Lookup history and preferences are stored locally on this device.</p>",
+            "<p>IPVerity is a desktop tool for IP intelligence, proxy quality checks, "
+            "network context, risk indicators, email validation and investigation reports.</p>"
+            "<h3>Publisher &amp; Company</h3>"
+            "<table width='100%' cellspacing='0' cellpadding='7' style='border-collapse:collapse;'>"
+            "<tr><td><b>Product</b></td><td>IPVerity</td></tr>"
+            "<tr><td><b>Published by</b></td><td>CypherX Samii</td></tr>"
+            "<tr><td><b>Company</b></td><td>CypherX Samii — IT solutions and cybersecurity</td></tr>"
+            "<tr><td><b>Version</b></td><td>0.1.0</td></tr>"
+            "<tr><td><b>Website</b></td><td>Website coming soon</td></tr>"
+            "<tr><td><b>Support email</b></td><td><a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a></td></tr>"
+            "<tr><td><b>WhatsApp</b></td><td>+92 339 3817860</td></tr>"
+            "</table>"
+            "<p><i>Check. Analyze. Trust.</i></p>"
+            "<p>Lookup history and preferences are stored locally on this device. "
+            "Geolocation and risk indicators are estimates, not proof of wrongdoing.</p>"
+            "</div>",
         )
 
     def apply_theme(self, mode: str) -> None:
@@ -1497,6 +1585,18 @@ class MainWindow(QMainWindow):
         profile_form.addRow("Full name", self.support_name_input)
         profile_form.addRow("Gmail / email", self.support_email_input)
         profile_form.addRow("Phone / WhatsApp", self.support_phone_input)
+        self.support_email_consent = QCheckBox(
+            "I agree that my saved contact details and complete support transcript may be emailed to IPVerity Support when each ticket is closed."
+        )
+        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
+        self.support_email_consent.toggled.connect(self.save_support_email_consent)
+        self.support_email_gate_label = QLabel(
+            "Email consent controls transcript delivery only. You can still use support when this option is off."
+        )
+        self.support_email_gate_label.setWordWrap(True)
+        self.support_email_gate_label.setObjectName("muted")
+        layout.addWidget(self.support_email_gate_label)
+        self.support_email_gate_label.hide()
         profile_note = QLabel("Your details are saved on this PC for future support sessions. Email format is checked only; ownership is not verified. Contact details and chat are not emailed until you explicitly consent.")
         profile_note.setWordWrap(True)
         profile_note.setObjectName("muted")
@@ -1505,6 +1605,7 @@ class MainWindow(QMainWindow):
         save_profile_button.clicked.connect(self.save_support_profile)
         profile_form.addRow(save_profile_button)
         layout.addWidget(self.support_profile_group)
+        layout.addWidget(self.support_email_consent)
         # Private service configuration and enrollment are intentionally hidden
         # from customers. The application connects automatically in the background.
         self.support_connection_status = QLabel("")
@@ -1521,10 +1622,6 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
-        self.support_email_consent = QCheckBox("I consent to send my saved contact details and the complete support transcript to IPVerity Support when this ticket is closed.")
-        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
-        self.support_email_consent.toggled.connect(self.save_support_email_consent)
-        layout.addWidget(self.support_email_consent)
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
         self.support_input.setPlaceholderText("Ask an IPVerity support question…")
@@ -1553,11 +1650,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.support_close_ticket_button)
         self._refresh_support_connection_status()
         profile = get_support_customer()
+        email_consent = bool(self.preferences.get("support_email_consent", False))
         self.support_profile_group.setVisible(profile is None)
         self.support_chat_view.setVisible(profile is not None)
-        self.support_email_consent.setVisible(profile is not None)
+        self.support_email_consent.setVisible(True)
         self.support_input.setVisible(profile is not None)
         self.support_send_button.setVisible(profile is not None)
+        self.support_email_gate_label.setVisible(profile is not None and not email_consent)
         if profile:
             self.current_support_ticket_id = get_or_create_local_support_ticket()
             self._refresh_support_ticket_history(self.current_support_ticket_id)
@@ -1768,9 +1867,23 @@ class MainWindow(QMainWindow):
         self.preferences["support_email_consent"] = bool(checked)
         try:
             self.preferences = save_preferences(self.preferences)
+            profile = get_support_customer()
+            if profile is not None:
+                self.support_chat_view.show()
+                self.support_input.show()
+                self.support_send_button.show()
+                self.support_close_ticket_button.setVisible(not getattr(self, "_support_ticket_closed", False))
+                self.support_email_gate_label.setVisible(not checked)
+                if checked and (not getattr(self, "current_support_ticket_id", None) or getattr(self, "_support_ticket_closed", False)):
+                    self.current_support_ticket_id = get_or_create_local_support_ticket()
+                    self._support_ticket_closed = False
+                    self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+                    self.support_close_ticket_button.show()
+                    self._reset_support_idle_timers()
+                self._load_support_history()
             self.statusBar().showMessage(
-                "Support transcript email consent saved." if checked
-                else "Support transcript email sharing disabled.",
+                "Email consent saved. Each ticket closure will queue the complete transcript." if checked
+                else "Email support paused. No transcript will be emailed without your consent.",
                 5000,
             )
         except OSError as exc:
@@ -2052,6 +2165,20 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
+        category_row = QHBoxLayout()
+        category_label = QLabel("News category")
+        category_label.setObjectName("muted")
+        self.news_category_selector = QComboBox()
+        self.news_category_selector.addItems([
+            "All News", "Breaking", "Security", "Hacking & Breaches",
+            "IP & Networking", "Software & Platforms", "AI", "Technology"
+        ])
+        self.news_category_selector.currentTextChanged.connect(self._filter_security_news)
+        category_row.addWidget(category_label)
+        category_row.addWidget(self.news_category_selector)
+        category_row.addStretch()
+        layout.addLayout(category_row)
+
         controls = QHBoxLayout()
         self.news_status = QLabel("Loading latest headlines…")
         self.news_status.setObjectName("muted")
@@ -2094,6 +2221,19 @@ class MainWindow(QMainWindow):
             self.news_refresh_button.setEnabled(True)
 
     def show_security_news(self, payload: dict[str, Any]) -> None:
+        self._news_items = [
+            dict(entry) for entry in (payload.get("items", []) if isinstance(payload, dict) else [])
+            if isinstance(entry, dict)
+        ]
+        self._news_sources = payload.get("sources", []) if isinstance(payload, dict) else []
+        self._render_security_news()
+
+    def _filter_security_news(self, _category: str) -> None:
+        self._render_security_news()
+
+    def _render_security_news(self) -> None:
+        payload = {"items": getattr(self, "_news_items", []), "sources": getattr(self, "_news_sources", []),
+                   "checked_at": getattr(self, "_news_checked_at", "")}
         while self.news_cards_layout.count():
             item = self.news_cards_layout.takeAt(0)
             widget = item.widget()
@@ -2101,6 +2241,14 @@ class MainWindow(QMainWindow):
                 widget.deleteLater()
         items = payload.get("items") if isinstance(payload, dict) else []
         items = items if isinstance(items, list) else []
+        selected = self.news_category_selector.currentText() if hasattr(self, "news_category_selector") else "All News"
+        if selected != "All News":
+            if selected == "Breaking":
+                items = [entry for entry in items if entry.get("breaking")]
+            elif selected == "Hacking & Breaches":
+                items = [entry for entry in items if entry.get("category") in {"Security", "Hacking & Breaches"}]
+            else:
+                items = [entry for entry in items if entry.get("category") == selected]
         sources = payload.get("sources") if isinstance(payload, dict) else []
         available = sum(source.get("status") == "available" for source in sources if isinstance(source, dict))
         self.news_status.setText(
@@ -2120,6 +2268,23 @@ class MainWindow(QMainWindow):
             card = QFrame()
             card.setObjectName("panel")
             card_layout = QVBoxLayout(card)
+            image_data = str(entry.get("image_data", ""))
+            if image_data:
+                try:
+                    thumbnail = QPixmap()
+                    if thumbnail.loadFromData(base64.b64decode(image_data, validate=True)):
+                        image_label = QLabel()
+                        image_label.setPixmap(thumbnail.scaledToWidth(520, Qt.TransformationMode.SmoothTransformation))
+                        image_label.setMaximumHeight(230)
+                        image_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+                        card_layout.addWidget(image_label)
+                except Exception:
+                    pass
+            category = str(entry.get("category", "Technology"))
+            is_breaking = bool(entry.get("breaking"))
+            category_label = QLabel(("BREAKING  ·  " if is_breaking else "") + category.upper())
+            category_label.setObjectName("tagline")
+            card_layout.addWidget(category_label)
             link = QLabel(
                 '<a href="' + html.escape(url, quote=True) + '">'
                 + html.escape(str(entry.get("title", "Untitled story"))) + "</a>"
@@ -2137,6 +2302,7 @@ class MainWindow(QMainWindow):
             metadata = QLabel(
                 html.escape(str(entry.get("source", "News feed")))
                 + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
+                + (" · Original publisher image" if entry.get("image") else "")
             )
             metadata.setObjectName("muted")
             card_layout.addWidget(metadata)

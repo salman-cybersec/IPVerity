@@ -70,3 +70,18 @@ def test_fetch_news_rejects_unbounded_item_limit():
     import pytest
     with pytest.raises(ValueError):
         fetch_security_news(max_items=101)
+
+
+def test_parse_feed_preserves_publisher_thumbnail_and_news_category():
+    xml = b"""<?xml version="1.0"?><rss xmlns:media="http://search.yahoo.com/mrss/">
+      <channel><item>
+        <title>Breaking: Major ransomware data breach reported</title>
+        <link>https://publisher.example/story</link>
+        <description>Security researchers investigate the incident.</description>
+        <media:thumbnail url="https://publisher.example/images/original.jpg"/>
+      </item></channel>
+    </rss>"""
+    rows = parse_feed(xml, "Publisher")
+    assert rows[0]["image"] == "https://publisher.example/images/original.jpg"
+    assert rows[0]["category"] == "Security"
+    assert rows[0]["breaking"] is True
