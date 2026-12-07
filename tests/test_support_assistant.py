@@ -157,3 +157,11 @@ def test_dashboard_email_validator_and_extractor_have_product_guidance():
     assert answer_support_question("How do I use the dashboard map?")["topic"] == "dashboard"
     assert answer_support_question("How can I validate an email address?")["topic"] == "email_validator"
     assert answer_support_question("How do I use Auth Proxy Extractor?")["topic"] == "proxy_extractor"
+
+
+
+def test_customer_can_request_contact_details_before_twenty_replies():
+    assert requires_human_support("Please share your contact details")
+    assert requires_human_support("Can I have your WhatsApp number?")
+    assert requires_human_support("Give me your email address")
+    assert requires_human_support("Mujhe WhatsApp number do")
