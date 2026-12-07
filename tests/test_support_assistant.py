@@ -32,7 +32,7 @@ def test_unrelated_question_is_refused_without_hallucinating():
     result = answer_support_question("Who will win the next cricket world cup?")
     assert result["answered"] is False
     assert result["topic"] == "unsupported"
-    assert "only help with documented IPVerity features" in result["answer"]
+    assert "Tell me which IPVerity screen" in result["answer"]
 
 
 def test_empty_question_is_refused():
@@ -134,3 +134,26 @@ def test_known_quota_error_gets_guidance_in_roman_urdu():
 
 def test_unknown_technical_details_are_not_guessed():
     assert get_verified_troubleshooting("The application shows an unknown Qt exception", "english") is None
+
+
+
+def test_bulk_proxy_issue_gets_specific_steps_instead_of_generic_repeated_reply():
+    question = "I have an issue in Bulk Proxy Checker, it is not resolved"
+    assert is_technical_problem_report(question)
+    answer = get_verified_troubleshooting("Bulk Proxy Checker already checked but not resolved", "english")
+    assert answer is not None
+    assert "test one proxy only" in answer
+    assert "connection failed" in answer
+
+
+def test_bulk_proxy_followup_is_localized_to_roman_urdu():
+    answer = get_verified_troubleshooting("Bulk Proxy Checker ka issue abhi solve nahi hua", "roman_urdu")
+    assert answer is not None
+    assert "sirf 1 proxy test karein" in answer
+
+
+
+def test_dashboard_email_validator_and_extractor_have_product_guidance():
+    assert answer_support_question("How do I use the dashboard map?")["topic"] == "dashboard"
+    assert answer_support_question("How can I validate an email address?")["topic"] == "email_validator"
+    assert answer_support_question("How do I use Auth Proxy Extractor?")["topic"] == "proxy_extractor"

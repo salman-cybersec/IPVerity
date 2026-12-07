@@ -107,6 +107,31 @@ _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         "API keys or proxy passwords.",
     ),
     (
+        "dashboard",
+        ("dashboard", "overview", "kpi", "globe", "map", "analytics"),
+        "The Dashboard summarizes saved lookup and proxy activity, recent risk findings, and available network intelligence. Select a card or recent record to open its related detail; an empty or unavailable metric means there is no supported observation to display yet.",
+    ),
+    (
+        "email_validator",
+        ("email", "email validator", "validate email", "email validation", "check email address", "email address"),
+        "Open **Email Validator**, enter the address, and start validation. IPVerity can report the checks supported by the configured lookup sources; a syntactically valid address does not prove that the mailbox exists or belongs to the person using it.",
+    ),
+    (
+        "proxy_extractor",
+        ("proxy extractor", "auth proxy extractor", "extract proxies", "extract proxy"),
+        "Open **Auth Proxy Extractor** and provide text or a file containing proxy data that you are authorized to process. Review the detected host, port and authentication fields before exporting. Never paste live proxy passwords into Support.",
+    ),
+    (
+        "settings",
+        ("settings", "dark mode", "light mode", "theme", "api key", "provider key"),
+        "Open **Settings** to change the available application preferences and configure optional provider credentials. Provider keys are optional, may consume the provider's own allowance, and are stored in the operating-system credential manager. Never send a key in Support.",
+    ),
+    (
+        "security_tools",
+        ("security tools", "tools tab", "security tool"),
+        "Open **Security Tools** and select the tool you want to use. Check the tool's displayed scope and input requirements before running it; only use it on systems and data you are authorized to test.",
+    ),
+    (
         "privacy",
         ("privacy", "password", "credential", "api key", "secret", "security"),
         "IPVerity is designed to keep scan history and settings on the local PC. Provider "
@@ -121,8 +146,8 @@ _FALLBACK = (
     "I can only help with documented IPVerity features, settings, scans, reports, "
     "installation and troubleshooting. I don't have a verified answer for that question. "
     "Please rephrase it with the IPVerity feature or error you need help with. "
-    f"If you need a support specialist, contact WhatsApp {SUPPORT_WHATSAPP} or email {SUPPORT_EMAIL}; "
-    "do not include passwords, API keys or proxy credentials."
+    "Tell me which IPVerity screen you are using and what happened; I will try a step-by-step fix first. "
+    "Do not include passwords, API keys or proxy credentials."
 )
 
 # Curated offline replies: no external translation service or paid API is used.
@@ -170,6 +195,26 @@ _LANGUAGE_ANSWERS: dict[str, dict[str, str]] = {
     "troubleshooting": {
         "roman_urdu": "Pehle confirm karein ke extracted application folder ki tamam files mojood hain aur online lookup ke liye internet chal raha hai. Provider timeout ya quota error se enrichment unavailable ho sakti hai, lekin is ka matlab proxy connection fail hona nahi. Agar masla jari rahe to Contact Support mein exact error, IPVerity version aur woh step batayein jahan issue aya. API keys ya proxy passwords share na karein.",
         "urdu": "پہلے تصدیق کریں کہ extracted application folder کی تمام files موجود ہیں اور online lookup کے لیے internet چل رہا ہے۔ Provider timeout یا quota error سے enrichment unavailable ہو سکتی ہے، لیکن اس کا مطلب proxy connection fail ہونا نہیں۔ مسئلہ برقرار رہے تو Contact Support میں exact error، IPVerity version اور وہ step بتائیں جہاں مسئلہ آیا۔ API keys یا proxy passwords share نہ کریں۔",
+    },
+    "dashboard": {
+        "roman_urdu": "Dashboard saved lookup aur proxy activity, recent risk findings aur available network intelligence ka summary deta hai. Kisi card ya recent record ko select karke related detail kholen. Empty ya unavailable metric ka matlab hai ke abhi supported observation mojood nahi.",
+        "urdu": "Dashboard محفوظ lookup اور proxy activity، حالیہ risk findings اور دستیاب network intelligence کا خلاصہ دکھاتا ہے۔ متعلقہ تفصیل کھولنے کے لیے کسی card یا recent record کو منتخب کریں۔ Empty یا unavailable metric کا مطلب ہے کہ ابھی supported observation موجود نہیں۔",
+    },
+    "email_validator": {
+        "roman_urdu": "Email Validator kholen, address enter karein aur validation start karein. IPVerity configured sources ke supported checks report kar sakta hai; syntactically valid email se yeh prove nahi hota ke mailbox mojood hai ya user ki ownership mein hai.",
+        "urdu": "Email Validator کھولیں، address درج کریں اور validation شروع کریں۔ IPVerity configured sources کے supported checks دکھا سکتا ہے؛ درست syntax سے یہ ثابت نہیں ہوتا کہ mailbox موجود ہے یا اس کی ملکیت اسی شخص کے پاس ہے۔",
+    },
+    "proxy_extractor": {
+        "roman_urdu": "Auth Proxy Extractor kholen aur sirf woh text ya file dein jise process karne ki aapko ijazat ho. Export se pehle detected host, port aur authentication fields review karein. Live proxy passwords Support mein paste na karein.",
+        "urdu": "Auth Proxy Extractor کھولیں اور صرف وہ text یا file دیں جسے process کرنے کی آپ کو اجازت ہو۔ Export سے پہلے detected host، port اور authentication fields دیکھیں۔ Live proxy passwords Support میں paste نہ کریں۔",
+    },
+    "settings": {
+        "roman_urdu": "Settings mein application preferences aur optional provider credentials configure karein. Provider keys optional hoti hain, provider allowance use kar sakti hain aur operating-system credential manager mein save hoti hain. Key Support mein share na karein.",
+        "urdu": "Settings میں application preferences اور optional provider credentials configure کریں۔ Provider keys اختیاری ہیں، provider allowance استعمال کر سکتی ہیں اور operating-system credential manager میں محفوظ ہوتی ہیں۔ Key Support میں share نہ کریں۔",
+    },
+    "security_tools": {
+        "roman_urdu": "Security Tools kholen aur required tool select karein. Run karne se pehle us tool ka scope aur input requirements check karein; sirf authorized systems aur data par use karein.",
+        "urdu": "Security Tools کھولیں اور مطلوبہ tool منتخب کریں۔ چلانے سے پہلے اس کا scope اور input requirements چیک کریں؛ صرف مجاز systems اور data پر استعمال کریں۔",
     },
     "privacy": {
         "roman_urdu": "IPVerity scan history aur settings ko local PC par rakhne ke liye design kiya gaya hai. Provider keys operating system ke credential manager mein store hoti hain. API keys, Gmail App Passwords, proxy passwords ya private scan data support chat mein share na karein. Central email aur shared services ki credentials private backend par honi chahiye, public desktop ZIP mein nahi.",
@@ -287,6 +332,7 @@ _TECHNICAL_PROBLEM_PHRASES = (
     "not working", "isn't working", "stopped working", "freezes", "frozen",
     "exception", "traceback", "error", "failed to start", "cannot launch",
     "app closes", "blank screen", "stuck", "hangs", "keeps failing",
+    "issue", "problem", "not resolved", "not resolve", "already checked", "already tried",
     "kaam nahi kar", "kam nahi kar", "open nahi ho", "khul nahi", "band ho jati",
     "crash ho", "error aa", "masla aa", "problem aa", "nahi chal raha",
     "nahi chal rahi", "ruk jata", "hang ho",
@@ -379,6 +425,13 @@ def get_verified_troubleshooting(question: str, language: str) -> str | None:
             "english": "For the portable build, extract the complete ZIP into one folder and run IPVerity.exe from there. Keep the _internal folder and all packaged files beside it; do not move the EXE by itself. If it still fails, send the exact Windows error text.",
             "roman_urdu": "Portable build ke liye poori ZIP ek folder mein extract karein aur IPVerity.exe usi folder se run karein. _internal folder aur tamam packaged files sath rehni chahiye; EXE ko akela move na karein. Agar phir bhi open na ho to Windows ka exact error text bhejein.",
             "urdu": "Portable build کے لیے پوری ZIP ایک folder میں extract کریں اور IPVerity.exe اسی folder سے چلائیں۔ _internal folder اور تمام packaged files ساتھ رہنی چاہئیں؛ EXE کو اکیلا move نہ کریں۔ پھر بھی نہ کھلے تو Windows کا exact error text بھیجیں۔",
+        }
+        return replies.get(language, replies["english"])
+    if any(term in normalized for term in ("bulk proxy", "proxy checker", "proxy list", "socks", "http proxy", "proxy format")):
+        replies = {
+            "english": "Let's isolate the problem instead of repeating the same setup: (1) test one proxy only, not a whole list; (2) choose Any format; (3) confirm the entry includes the correct host and port, and if authentication is required use the supported username/password format; (4) check whether the result says connection failed, authentication failed, timeout, or connected but intelligence unavailable. Do not paste credentials here. Send me the exact status and whether the proxy works in another trusted client.",
+            "roman_urdu": "Chaliye same setup repeat karne ke bajaye issue isolate karte hain: (1) poori list ke bajaye sirf 1 proxy test karein; (2) Any format select karein; (3) host aur port sahi hon, aur authentication ho to supported username/password format use karein; (4) dekhein result mein connection failed, authentication failed, timeout, ya connected but intelligence unavailable kya aa raha hai. Credentials yahan paste na karein. Exact status aur yeh batayein ke proxy kisi trusted client mein chalti hai ya nahi.",
+            "urdu": "ایک ہی setup دہرانے کے بجائے مسئلہ الگ کرتے ہیں: (1) پوری list کے بجائے صرف 1 proxy test کریں؛ (2) Any format منتخب کریں؛ (3) host اور port درست ہوں، اور authentication درکار ہو تو supported username/password format استعمال کریں؛ (4) دیکھیں result میں connection failed، authentication failed، timeout، یا connected but intelligence unavailable کیا آ رہا ہے۔ Credentials یہاں paste نہ کریں۔ Exact status اور یہ بتائیں کہ proxy کسی trusted client میں چلتی ہے یا نہیں۔",
         }
         return replies.get(language, replies["english"])
     if any(term in normalized for term in ("timeout", "timed out", "provider unavailable", "provider error")) or any(
