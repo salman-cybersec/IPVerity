@@ -1391,7 +1391,7 @@ class MainWindow(QMainWindow):
         consent_layout = QHBoxLayout(self.consent_banner)
         consent_text = QLabel(
             "PRIVACY NOTICE  ·  IPVerity stores lookup history and settings on this PC. "
-            "Support transcripts are emailed only when you consent. External IP/news services "
+            "When a support ticket closes, your saved contact details and full ticket transcript are emailed to cypherXSamii@gmail.com. External IP/news services "
             "receive requests needed to provide their features. Read the Privacy & Terms notice before continuing."
         )
         consent_text.setWordWrap(True)
@@ -1400,7 +1400,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button = QPushButton("Agree & Continue")
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
-        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07")
+        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-08")
         root_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
@@ -1460,8 +1460,10 @@ class MainWindow(QMainWindow):
             "Optional provider keys are stored in Windows Credential Manager.\n\n"
             "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
             "the minimum data needed to the relevant services.\n\n"
-            "SUPPORT EMAIL: Your saved contact details and complete ticket transcript are sent "
-            "to IPVerity Support only when you enable explicit email consent.\n\n"
+            "SUPPORT EMAIL: When any support ticket closes (whether AI-resolved, customer-closed, "
+            "inactive, or escalated), your saved name, Gmail, phone/WhatsApp, installation ID, "
+            "ticket number, timestamps, close reason, and complete transcript are emailed to "
+            "cypherXSamii@gmail.com. These details are saved locally on this PC for future support sessions.\n\n"
             "AUTHORIZED USE: Assess only IP addresses, proxies, networks, and systems you own "
             "or have permission to test.\n\n"
             "ACCURACY: Geolocation is approximate. Risk indicators are not proof of wrongdoing. "
@@ -1588,19 +1590,7 @@ class MainWindow(QMainWindow):
         profile_form.addRow("Full name", self.support_name_input)
         profile_form.addRow("Gmail / email", self.support_email_input)
         profile_form.addRow("Phone / WhatsApp", self.support_phone_input)
-        self.support_email_consent = QCheckBox(
-            "I agree that my saved contact details and complete support transcript may be emailed to IPVerity Support when each ticket is closed."
-        )
-        self.support_email_consent.setChecked(bool(self.preferences.get("support_email_consent", False)))
-        self.support_email_consent.toggled.connect(self.save_support_email_consent)
-        self.support_email_gate_label = QLabel(
-            "Email consent controls transcript delivery only. You can still use support when this option is off."
-        )
-        self.support_email_gate_label.setWordWrap(True)
-        self.support_email_gate_label.setObjectName("muted")
-        layout.addWidget(self.support_email_gate_label)
-        self.support_email_gate_label.hide()
-        profile_note = QLabel("Your details are saved on this PC for future support sessions. Email format is checked only; ownership is not verified. Contact details and chat are not emailed until you explicitly consent.")
+        profile_note = QLabel("Your details are saved only on this PC. By accepting IPVerity Privacy & Terms, you are informed that every closed support ticket sends these contact details and its complete transcript to cypherXSamii@gmail.com. Email ownership is format-checked, not verified.")
         profile_note.setWordWrap(True)
         profile_note.setObjectName("muted")
         profile_form.addRow(profile_note)
@@ -1608,7 +1598,6 @@ class MainWindow(QMainWindow):
         save_profile_button.clicked.connect(self.save_support_profile)
         profile_form.addRow(save_profile_button)
         layout.addWidget(self.support_profile_group)
-        layout.addWidget(self.support_email_consent)
         # Private service configuration and enrollment are intentionally hidden
         # from customers. The application connects automatically in the background.
         self.support_connection_status = QLabel("")
@@ -1653,13 +1642,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.support_close_ticket_button)
         self._refresh_support_connection_status()
         profile = get_support_customer()
-        email_consent = bool(self.preferences.get("support_email_consent", False))
         self.support_profile_group.setVisible(profile is None)
         self.support_chat_view.setVisible(profile is not None)
-        self.support_email_consent.setVisible(True)
         self.support_input.setVisible(profile is not None)
         self.support_send_button.setVisible(profile is not None)
-        self.support_email_gate_label.setVisible(profile is not None and not email_consent)
         if profile:
             self.current_support_ticket_id = get_or_create_local_support_ticket()
             self._refresh_support_ticket_history(self.current_support_ticket_id)
@@ -1740,22 +1726,20 @@ class MainWindow(QMainWindow):
             self.support_new_ticket_button.show()
             self.support_ticket_label.setText(f"Closed by customer: {ticket_id}")
             self.support_idle_notice.setText(
-                "This support ticket is closed. Its transcript is saved locally; email delivery follows your consent setting."
+                "This support ticket is closed. Its full transcript is saved locally and queued for email delivery."
             )
             self.support_idle_notice.show()
             self._queue_closed_support_transcript(ticket_id, "customer_closed")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
-                "Support ticket closed. A consented transcript is queued or delivered when the private service is available.",
+                "Support ticket closed. Its full transcript is queued for email delivery.",
                 9000,
             )
         except (OSError, sqlite3.Error, ValueError) as exc:
             QMessageBox.warning(self, "Close support ticket", str(exc))
 
     def _queue_closed_support_transcript(self, ticket_id: str, close_reason: str) -> None:
-        """Queue a complete transcript only when the user explicitly consented."""
-        if not self.support_email_consent.isChecked():
-            return
+        """Queue the complete transcript under the accepted Privacy & Terms policy."""
         try:
             profile = get_support_customer()
             ticket = get_local_support_ticket(ticket_id)
@@ -1776,6 +1760,8 @@ class MainWindow(QMainWindow):
                     for row in messages
                 ],
                 "consent_to_email": True,
+                "policy_accepted": True,
+                "policy_version": "2026-12-08",
             }
             queue_support_email_delivery(ticket_id, payload)
             self._deliver_pending_support_emails()
@@ -1861,36 +1847,9 @@ class MainWindow(QMainWindow):
             self._queue_closed_support_transcript(ticket_id, "customer_inactive")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
-                "Support ticket closed locally. A consented transcript is queued or delivered when the private service is available.",
+                "Support ticket closed locally. Its full transcript is queued for email delivery.",
                 9000,
             )
-
-    def save_support_email_consent(self, checked: bool) -> None:
-        """Persist the user's explicit preference for a single email on ticket close."""
-        self.preferences["support_email_consent"] = bool(checked)
-        try:
-            self.preferences = save_preferences(self.preferences)
-            profile = get_support_customer()
-            if profile is not None:
-                self.support_chat_view.show()
-                self.support_input.show()
-                self.support_send_button.show()
-                self.support_close_ticket_button.setVisible(not getattr(self, "_support_ticket_closed", False))
-                self.support_email_gate_label.setVisible(not checked)
-                if checked and (not getattr(self, "current_support_ticket_id", None) or getattr(self, "_support_ticket_closed", False)):
-                    self.current_support_ticket_id = get_or_create_local_support_ticket()
-                    self._support_ticket_closed = False
-                    self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
-                    self.support_close_ticket_button.show()
-                    self._reset_support_idle_timers()
-                self._load_support_history()
-            self.statusBar().showMessage(
-                "Email consent saved. Each ticket closure will queue the complete transcript." if checked
-                else "Email support paused. No transcript will be emailed without your consent.",
-                5000,
-            )
-        except OSError as exc:
-            QMessageBox.warning(self, "Support privacy setting", f"Could not save this preference: {exc}")
 
     def save_support_profile(self) -> None:
         try:
@@ -1908,7 +1867,6 @@ class MainWindow(QMainWindow):
             self.support_close_ticket_button.setVisible(True)
             self._reset_support_idle_timers()
             self.support_chat_view.setVisible(True)
-            self.support_email_consent.setVisible(True)
             self.support_input.setVisible(True)
             self.support_send_button.setVisible(True)
             self.statusBar().showMessage(
@@ -2047,7 +2005,7 @@ class MainWindow(QMainWindow):
             self._queue_closed_support_transcript(ticket_id, "ai_resolved")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
-                "Resolved support ticket closed. Its transcript is queued or delivered if email consent is enabled.",
+                "Resolved support ticket closed. Its full transcript is queued for email delivery.",
                 9000,
             )
         except (OSError, sqlite3.Error, ValueError) as exc:
@@ -2078,7 +2036,7 @@ class MainWindow(QMainWindow):
             self._queue_closed_support_transcript(ticket_id, "human_required")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
-                "Human support escalation recorded locally. A transcript is emailed only if you opted in.",
+                "Human support escalation recorded locally. Its full transcript is queued for email delivery.",
                 9000,
             )
         except (OSError, sqlite3.Error, ValueError) as exc:
