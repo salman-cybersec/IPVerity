@@ -113,7 +113,7 @@ _ARTICLES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ),
     (
         "email_validator",
-        ("email validator", "validate email", "email validation", "check email address"),
+        ("email", "email validator", "validate email", "email validation", "check email address", "email address"),
         "Open **Email Validator**, enter the address, and start validation. IPVerity can report the checks supported by the configured lookup sources; a syntactically valid address does not prove that the mailbox exists or belongs to the person using it.",
     ),
     (
