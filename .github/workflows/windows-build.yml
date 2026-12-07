@@ -34,8 +34,80 @@ jobs:
         run: |
           $url = ($env:IPVERITY_SERVICE_URL ?? "").Trim().TrimEnd("/")
           if ($url -and $url -notmatch '^https://') { throw "IPVERITY_SERVICE_URL must use HTTPS." }
-          $escaped = $url.Replace("\\", "\\\\").Replace('"', '\\"')
-          Set-Content -Path "src/ipverity/build_config.py" -Value ('DEFAULT_PRIVATE_SERVICE_URL = "' + $escaped + '"' ) -Encoding UTF8
+          if ($url -and $url -notmatch '^https://[A-Za-z0-9.-]+(/.*)?
+          Write-Host "Configured the public service endpoint in the packaged app: $([bool]$url)"
+      - name: Run test suite on Windows
+        run: python -m pytest -q
+      - name: Generate application icon
+        run: python scripts/create_icon.py
+      - name: Build Windows application folder
+        run: pyinstaller --clean --noconfirm IPVerity.spec
+      - name: Add one-time installer and desktop shortcut scripts
+        shell: powershell
+        run: |
+          Copy-Item "scripts/Install-IPVerity.bat" "dist/IPVerity/Install-IPVerity.bat" -Force
+          Copy-Item "scripts/Install-IPVerity.ps1" "dist/IPVerity/Install-IPVerity.ps1" -Force
+      - name: Verify executable and embedded product metadata
+        shell: powershell
+        run: |
+          $exe = Get-Item "dist/IPVerity/IPVerity.exe"
+          if (-not $exe.Exists) { throw "IPVerity.exe was not created." }
+          if ($exe.VersionInfo.ProductName -ne "IPVerity") { throw "Unexpected ProductName: $($exe.VersionInfo.ProductName)" }
+          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
+          if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
+          Write-Host "Verified $($exe.FullName)"
+      - name: Smoke-test packaged application startup
+        shell: powershell
+        run: |
+          $process = Start-Process -FilePath "dist/IPVerity/IPVerity.exe" -WorkingDirectory "dist/IPVerity" -PassThru
+          Start-Sleep -Seconds 10
+          $process.Refresh()
+          if ($process.HasExited) { throw "IPVerity exited during startup smoke test with code $($process.ExitCode)." }
+          Stop-Process -Id $process.Id -Force
+          Write-Host "IPVerity remained running during the startup smoke test."
+      - name: Add start-here instructions
+        shell: powershell
+        run: |
+          @'
+          IPVerity - Windows Portable
+          ===========================
+
+          1. Run IPVerity.exe to start the application.
+          2. Keep all files and folders together; do not move IPVerity.exe by itself.
+          3. Optional: run Install-IPVerity.bat to create a Start Menu/Desktop shortcut.
+
+          This is the portable application package. Extract the ZIP before running it.
+          '@ | Set-Content -Path "dist/IPVerity/START-HERE.txt" -Encoding UTF8
+      - name: Create portable ZIP and verify EXE at extraction root
+        shell: powershell
+        run: |
+          $zip = "dist/IPVerity-Windows-x64.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "dist/IPVerity/*" -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "Portable ZIP was not created." }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+            foreach ($required in @("IPVerity.exe", "START-HERE.txt", "Install-IPVerity.bat", "Install-IPVerity.ps1")) {
+              if ($entries -notcontains $required) { throw "Portable ZIP is missing root file: $required" }
+            }
+            foreach ($entry in $entries) {
+              if ($entry.StartsWith("IPVerity/")) { throw "Unexpected nested IPVerity folder detected: $entry" }
+            }
+            Write-Host "Verified ZIP root contains IPVerity.exe and setup instructions."
+          }
+          finally { $archive.Dispose() }
+          Write-Host "Created and verified $zip"
+      - name: Upload portable ZIP artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: IPVerity-Windows-x64
+          path: dist/IPVerity-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 90
+) { throw "Invalid IPVERITY_SERVICE_URL." }
+          Set-Content -Path "src/ipverity/build_config.py" -Value ('DEFAULT_PRIVATE_SERVICE_URL = "' + $url + '"' ) -Encoding UTF8
           Write-Host "Configured the public service endpoint in the packaged app: $([bool]$url)"
       - name: Run test suite on Windows
         run: python -m pytest -q
