@@ -19,3 +19,9 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   id TEXT PRIMARY KEY,
   hits INTEGER NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS enrollment_daily_limits (
+  day TEXT PRIMARY KEY,
+  count INTEGER NOT NULL
+);
