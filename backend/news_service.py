@@ -106,6 +106,43 @@ def _category(title: str, summary: str, source: str) -> str:
     return "Technology"
 
 
+def _image_url(entry: ET.Element) -> str:
+    for node in entry.iter():
+        name = _local_name(node.tag)
+        candidate = ""
+        if name in {"thumbnail", "content"}:
+            candidate = node.attrib.get("url", "")
+        elif name == "enclosure" and "image" in node.attrib.get("type", "").casefold():
+            candidate = node.attrib.get("url", "")
+        if candidate:
+            parsed = urlparse(candidate)
+            if parsed.scheme == "https" and parsed.netloc:
+                return candidate
+    for node in entry.iter():
+        if _local_name(node.tag) in {"description", "summary", "encoded", "content"}:
+            raw = "".join(node.itertext())
+            match = re.search(r"<img[^>]+src=[\"']([^\"']+)[\"']", raw, re.I)
+            if match:
+                candidate = match.group(1)
+                parsed = urlparse(candidate)
+                if parsed.scheme == "https" and parsed.netloc:
+                    return candidate
+    return ""
+
+
+def _news_category(title: str, summary: str, source: str) -> str:
+    value = f"{title} {summary} {source}".casefold()
+    if any(x in value for x in ("zero-day", "zero day", "breach", "ransomware", "hacked", "hacking", "vulnerability", "malware", "phishing", "exploit", "cyber")):
+        return "Security"
+    if any(x in value for x in ("ip address", "vpn", "proxy", "asn", "network", "dns", "routing")):
+        return "IP & Networking"
+    if any(x in value for x in ("artificial intelligence", "machine learning", "chatgpt", " ai ")):
+        return "AI"
+    if any(x in value for x in ("google", "microsoft", "apple", "windows", "android", "software", "browser", "cloud")):
+        return "Software & Platforms"
+    return "Technology"
+
+
 def _parse(xml_data: bytes, source: str, limit: int = 20) -> list[dict[str, str]]:
     root = ET.fromstring(xml_data)
     entries = [node for node in root.iter() if _local_name(node.tag) in {"item", "entry"}]
@@ -126,7 +163,10 @@ def _parse(xml_data: bytes, source: str, limit: int = 20) -> list[dict[str, str]
             "url": link,
             "summary": _clean(summary, 360),
             "published": _date(date),
-            "source": source,\n            "image": _article_image(entry),\n            "category": _category(title, _text(summary, 500), source),
+            "source": source,
+            "image": _image_url(entry),
+            "category": _news_category(title, summary, source),
+            "breaking": any(word in f"{title} {summary}".casefold() for word in ("breaking", "zero-day", "actively exploited", "mass breach", "ransomware attack")),\n            "image": _article_image(entry),\n            "category": _category(title, _text(summary, 500), source),
         })
     return rows
 
