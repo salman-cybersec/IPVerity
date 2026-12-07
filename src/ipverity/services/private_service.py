@@ -76,11 +76,15 @@ def enroll_device(device_label: str = "IPVerity Desktop") -> str:
 
 
 def send_support_email(ticket: dict, *, device_token: str) -> dict:
-    """Deliver one explicitly consented complete support transcript for a closed ticket."""
+    """Deliver one complete support transcript for a closed ticket under the accepted Privacy & Terms policy."""
     if not isinstance(ticket, dict):
         raise ValueError("A complete support ticket transcript is required.")
-    if ticket.get("consent_to_email") is not True:
-        raise ValueError("Explicit support transcript email consent is required.")
+    if (
+        ticket.get("consent_to_email") is not True
+        or ticket.get("policy_accepted") is not True
+        or ticket.get("policy_version") != "2026-12-08"
+    ):
+        raise ValueError("Current Privacy & Terms policy acceptance is required for support transcript delivery.")
     if not device_token:
         raise PrivateServiceError("Enroll this PC before sending a support transcript.")
     return _request(
