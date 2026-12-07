@@ -86,3 +86,16 @@ def test_central_news_filters_unsafe_article_links(monkeypatch):
 def test_central_news_requires_device_token():
     with pytest.raises(private_service.PrivateServiceError):
         private_service.fetch_central_security_news(device_token="")
+
+
+
+def test_device_enrollment_does_not_require_admin_code(monkeypatch):
+    def fake_request(method, route, *, token=None, payload=None, timeout=12.0):
+        assert method == "POST"
+        assert route == "/v1/devices/enroll"
+        assert payload == {"device_label": "IPVerity Desktop"}
+        return {"device_token": "x" * 64}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    token = private_service.enroll_device("IPVerity Desktop")
+    assert token == "x" * 64
