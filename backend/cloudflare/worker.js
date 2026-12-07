@@ -165,7 +165,7 @@ function base64UrlUtf8(value) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 async function sendSupportTranscript(payload, deviceHash, env) {
-  if (payload.consent_to_email !== true || payload.policy_accepted !== true || payload.policy_version !== "2026-12-08") throw new Error("The current Privacy & Terms policy must be accepted before transcript delivery.");
+  if (payload.consent_to_email !== true || payload.policy_accepted !== true || payload.policy_version !== "2026-12-07-online-ai") throw new Error("The current Privacy & Terms policy must be accepted before transcript delivery.");
   const required = ["ticket_id", "full_name", "email", "phone", "opened_at", "closed_at", "close_reason"];
   for (const field of required) if (!safeText(payload[field], 300)) throw new Error(`Missing required ticket field: ${field}`);
   if (!/^[A-Za-z0-9-]{10,64}$/.test(payload.ticket_id)) throw new Error("Invalid ticket ID.");
