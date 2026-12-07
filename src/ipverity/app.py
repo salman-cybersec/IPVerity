@@ -1413,6 +1413,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
         self.main_tabs = tabs
+        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
 
@@ -1435,6 +1436,7 @@ class MainWindow(QMainWindow):
         self.preferences["policy_accepted_version"] = "2026-12-07"
         self.preferences = save_preferences(self.preferences)
         self.consent_banner.hide()
+        self.main_tabs.setEnabled(True)
         self.statusBar().showMessage("Privacy notice accepted. Welcome to IPVerity.", 5000)
 
     def show_policy_notice(self) -> None:
