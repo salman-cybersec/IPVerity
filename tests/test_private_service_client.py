@@ -18,6 +18,9 @@ def test_localhost_http_is_allowed_for_development(monkeypatch):
 
 def test_missing_service_url_is_disabled(monkeypatch):
     monkeypatch.delenv("IPVERITY_SERVICE_URL", raising=False)
+    # The packaged build may inject a default endpoint. Clear it here so this
+    # test specifically verifies the behavior when neither source is configured.
+    monkeypatch.setattr(private_service, "DEFAULT_PRIVATE_SERVICE_URL", "")
     assert private_service.service_base_url() is None
 
 
@@ -30,7 +33,6 @@ def test_service_url_rejects_embedded_credentials(monkeypatch):
 def test_support_message_validation():
     with pytest.raises(ValueError):
         private_service.send_support_email("  ", device_token="token")
-
 
 
 def test_central_ffraud_batch_rejects_private_ip():
@@ -56,7 +58,6 @@ def test_central_ffraud_batch_validates_matching_response(monkeypatch):
         ["8.8.8.8", "1.1.1.1"], device_token="device-token"
     )
     assert [row["ip"] for row in rows] == ["8.8.8.8", "1.1.1.1"]
-
 
 
 def test_central_news_filters_unsafe_article_links(monkeypatch):
