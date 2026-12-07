@@ -347,6 +347,8 @@ def test_support_email_outbox_keeps_large_multilingual_transcript(tmp_path: Path
     payload = {
         "ticket_id": ticket_id,
         "consent_to_email": True,
+        "policy_accepted": True,
+        "policy_version": "2026-12-08",
         "messages": [
             {"role": role, "content": urdu_text, "created_at": str(index)}
             for index, role in enumerate(["user", "assistant", "user", "assistant"])
