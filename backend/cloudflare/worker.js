@@ -18,7 +18,10 @@ function fail(status, detail) {
   return reply({ detail }, status);
 }
 function safeText(value, max = 500) {
-  return String(value ?? "").replace(/[\r\n\0]/g, " ").trim().slice(0, max);
+  return String(value ?? "").replace(/[\\r\\n\\0]/g, " ").trim().slice(0, max);
+}
+function safeMultiline(value, max = 4000) {
+  return String(value ?? "").replace(/\\0/g, "").replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n").trim().slice(0, max);
 }
 async function sha256(value) {
   const bytes = new TextEncoder().encode(value);
@@ -159,7 +162,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
 
   const transcript = payload.messages.map((item) => {
     const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
-    return `[${safeText(item?.created_at, 64) || "time unavailable"}] ${role}:\n${safeText(item?.content, 4000)}`;
+    return `[${safeText(item?.created_at, 64) || "time unavailable"}] ${role}:\n${safeMultiline(item?.content, 4000)}`;
   }).join("\n\n") || "(No chat messages were recorded.)";
   const sender = safeText(env.IPVERITY_SMTP_USERNAME, 254);
   const recipient = safeText(env.IPVERITY_SUPPORT_RECIPIENT, 254);
