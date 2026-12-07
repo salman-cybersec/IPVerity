@@ -1359,6 +1359,25 @@ class MainWindow(QMainWindow):
         header.addWidget(tagline)
         root_layout.addLayout(header)
 
+        # First-install privacy notice: remains visible until explicit acceptance,
+        # then the versioned consent is saved locally and never asked again.
+        self.consent_banner = QFrame()
+        self.consent_banner.setObjectName("panel")
+        consent_layout = QHBoxLayout(self.consent_banner)
+        consent_text = QLabel(
+            "PRIVACY NOTICE  ·  IPVerity stores lookup history and settings on this PC. "
+            "Support transcripts are emailed only when you consent. External IP/news services "
+            "receive requests needed to provide their features. Read the Privacy & Terms notice before continuing."
+        )
+        consent_text.setWordWrap(True)
+        consent_text.setObjectName("muted")
+        consent_layout.addWidget(consent_text, 1)
+        self.consent_agree_button = QPushButton("Agree & Continue")
+        self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
+        consent_layout.addWidget(self.consent_agree_button)
+        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07")
+        root_layout.addWidget(self.consent_banner)
+
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
         tabs.addTab(self._scroll_page(self._build_news_tab()), "Security News")
@@ -1373,7 +1392,6 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         tabs.addTab(self._scroll_page(self._build_support_tab()), "Support")
-        tabs.addTab(self._scroll_page(self._build_terms_tab()), "Terms & Policy")
         self.main_tabs = tabs
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
@@ -1383,12 +1401,37 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about)
         support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
         support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
+        policy_action = help_menu.addAction("Privacy & Terms")
+        policy_action.triggered.connect(self.show_policy_notice)
 
         self.apply_theme(self.preferences.get("theme", "Light"))
         self.statusBar().showMessage("Local history enabled")
         self.refresh_dashboard()
         self.refresh_proxy_analytics()
 
+
+    def accept_first_run_policy(self) -> None:
+        """Persist explicit first-install policy acceptance."""
+        self.preferences["policy_accepted_version"] = "2026-12-07"
+        self.preferences = save_preferences(self.preferences)
+        self.consent_banner.hide()
+        self.statusBar().showMessage("Privacy notice accepted. Welcome to IPVerity.", 5000)
+
+    def show_policy_notice(self) -> None:
+        QMessageBox.information(
+            self,
+            "IPVerity Privacy & Terms",
+            "LOCAL DATA: Lookup history, preferences, and support history are stored on this PC. "
+            "Optional provider keys are stored in Windows Credential Manager.\n\n"
+            "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
+            "the minimum data needed to the relevant services.\n\n"
+            "SUPPORT EMAIL: Your saved contact details and complete ticket transcript are sent "
+            "to IPVerity Support only when you enable explicit email consent.\n\n"
+            "AUTHORIZED USE: Assess only IP addresses, proxies, networks, and systems you own "
+            "or have permission to test.\n\n"
+            "ACCURACY: Geolocation is approximate. Risk indicators are not proof of wrongdoing. "
+            "Unavailable data must not be interpreted as a zero-risk result."
+        )
 
     def show_about(self) -> None:
         QMessageBox.about(
@@ -2052,6 +2095,20 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
+        category_row = QHBoxLayout()
+        category_label = QLabel("News category")
+        category_label.setObjectName("muted")
+        self.news_category_selector = QComboBox()
+        self.news_category_selector.addItems([
+            "All News", "Breaking", "Security", "Hacking & Breaches",
+            "IP & Networking", "Software & Platforms", "AI", "Technology"
+        ])
+        self.news_category_selector.currentTextChanged.connect(self._filter_security_news)
+        category_row.addWidget(category_label)
+        category_row.addWidget(self.news_category_selector)
+        category_row.addStretch()
+        layout.addLayout(category_row)
+
         controls = QHBoxLayout()
         self.news_status = QLabel("Loading latest headlines…")
         self.news_status.setObjectName("muted")
@@ -2094,6 +2151,19 @@ class MainWindow(QMainWindow):
             self.news_refresh_button.setEnabled(True)
 
     def show_security_news(self, payload: dict[str, Any]) -> None:
+        self._news_items = [
+            dict(entry) for entry in (payload.get("items", []) if isinstance(payload, dict) else [])
+            if isinstance(entry, dict)
+        ]
+        self._news_sources = payload.get("sources", []) if isinstance(payload, dict) else []
+        self._render_security_news()
+
+    def _filter_security_news(self, _category: str) -> None:
+        self._render_security_news()
+
+    def _render_security_news(self) -> None:
+        payload = {"items": getattr(self, "_news_items", []), "sources": getattr(self, "_news_sources", []),
+                   "checked_at": getattr(self, "_news_checked_at", "")}
         while self.news_cards_layout.count():
             item = self.news_cards_layout.takeAt(0)
             widget = item.widget()
@@ -2101,6 +2171,14 @@ class MainWindow(QMainWindow):
                 widget.deleteLater()
         items = payload.get("items") if isinstance(payload, dict) else []
         items = items if isinstance(items, list) else []
+        selected = self.news_category_selector.currentText() if hasattr(self, "news_category_selector") else "All News"
+        if selected != "All News":
+            if selected == "Breaking":
+                items = [entry for entry in items if entry.get("breaking")]
+            elif selected == "Hacking & Breaches":
+                items = [entry for entry in items if entry.get("category") in {"Security", "Hacking & Breaches"}]
+            else:
+                items = [entry for entry in items if entry.get("category") == selected]
         sources = payload.get("sources") if isinstance(payload, dict) else []
         available = sum(source.get("status") == "available" for source in sources if isinstance(source, dict))
         self.news_status.setText(
