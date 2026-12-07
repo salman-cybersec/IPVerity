@@ -90,6 +90,8 @@ def chat_with_support_assistant(messages: list[dict], *, device_token: str) -> d
         if not isinstance(content, str) or not content.strip() or len(content) > 2000:
             raise ValueError("Each support message must contain 1 to 2000 characters.")
         payload_messages.append({"role": item["role"], "content": content})
+    if payload_messages[-1]["role"] != "user":
+        raise ValueError("The latest support message must be from the customer.")
     result = _request(
         "POST", "/v1/support/chat", token=device_token,
         payload={"messages": payload_messages}, timeout=45.0,
@@ -108,7 +110,7 @@ def send_support_email(ticket: dict, *, device_token: str) -> dict:
     if (
         ticket.get("consent_to_email") is not True
         or ticket.get("policy_accepted") is not True
-        or ticket.get("policy_version") != "2026-12-08"
+        or ticket.get("policy_version") != "2026-12-07-online-ai"
     ):
         raise ValueError("Current Privacy & Terms policy acceptance is required for support transcript delivery.")
     if not device_token:
