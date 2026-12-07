@@ -2153,7 +2153,8 @@ class MainWindow(QMainWindow):
                     "english": "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.",
                 }.get(language, "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com.")
             elif diagnostic_pending and diagnostic_stage == 1:
-                verified_fix = get_verified_troubleshooting(question, language)
+                diagnostic_context = f"{question} {getattr(self, '_support_diagnostic_topic', '')} bulk proxy checker"
+                verified_fix = get_verified_troubleshooting(diagnostic_context, language)
                 if verified_fix:
                     self._support_diagnostic_pending = 2
                     answer = verified_fix
@@ -2172,6 +2173,7 @@ class MainWindow(QMainWindow):
                 answer = technical_escalation_message(language)
             elif is_technical_problem_report(question):
                 self._support_diagnostic_pending = 1
+                self._support_diagnostic_topic = str(result.get("topic") or "technical_diagnosis")
                 answer = technical_diagnostic_prompt(language)
             escalation_required = explicit_human_request or (diagnostic_pending and diagnostic_stage >= 3 and not issue_resolved)
             # Simulate a natural assistant response cadence without blocking the UI.
