@@ -63,6 +63,7 @@ async function authenticate(request, env) {
   return digest;
 }
 async function ffraudRequest(url, apiKey, payload) {
+  if (!apiKey) throw new Error("FFraud API key is not configured on the service.");
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -192,8 +193,10 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     ).bind(new Date().toISOString(), ticketId, deviceHash).run();
     return { status: "sent", ticket_id: ticketId };
   } catch (error) {
-    // Keep the reservation in 'sending' for administrator review to avoid duplicate emails
-    // when Gmail accepted a message but the network response was lost.
+    // Release failed attempts so the desktop's durable outbox can retry delivery.
+    await env.DB.prepare(
+      "DELETE FROM support_email_deliveries WHERE ticket_id=? AND status='sending'"
+    ).bind(ticketId).run();
     throw error;
   }
 }
