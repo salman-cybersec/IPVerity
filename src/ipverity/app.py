@@ -1505,27 +1505,11 @@ class MainWindow(QMainWindow):
         save_profile_button.clicked.connect(self.save_support_profile)
         profile_form.addRow(save_profile_button)
         layout.addWidget(self.support_profile_group)
-        enrollment = QGroupBox("Private service connection")
-        enrollment_layout = QVBoxLayout(enrollment)
-        self.private_service_url_input = QLineEdit(str(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL))
-        self.private_service_url_input.setPlaceholderText("Private service HTTPS URL (provided after deployment)")
-        enrollment_layout.addWidget(self.private_service_url_input)
-        enroll_row = QHBoxLayout()
-        self.private_enrollment_code_input = QLineEdit()
-        self.private_enrollment_code_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.private_enrollment_code_input.setPlaceholderText("One-time device enrollment code")
-        enroll_row.addWidget(self.private_enrollment_code_input, 1)
-        enroll_button = QPushButton("Connect this PC")
-        enroll_button.clicked.connect(self.enroll_support_device)
-        enroll_row.addWidget(enroll_button)
-        disconnect_button = QPushButton("Disconnect this PC")
-        disconnect_button.clicked.connect(self.disconnect_support_device)
-        enroll_row.addWidget(disconnect_button)
-        enrollment_layout.addLayout(enroll_row)
-        self.support_connection_status = QLabel("Checking private service configuration…")
+        # Private service configuration and enrollment are intentionally hidden
+        # from customers. The application connects automatically in the background.
+        self.support_connection_status = QLabel("")
         self.support_connection_status.setObjectName("muted")
-        enrollment_layout.addWidget(self.support_connection_status)
-        layout.addWidget(enrollment)
+        self.support_connection_status.hide()
         history_row = QHBoxLayout()
         history_row.addWidget(QLabel("Previous support tickets"))
         self.support_ticket_history = QComboBox()
@@ -1894,36 +1878,26 @@ class MainWindow(QMainWindow):
             os.environ.pop("IPVERITY_SERVICE_URL", None)
         try:
             token = get_private_device_token()
-            configured = bool(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL)
-            if token and configured:
-                self.support_connection_status.setText("This PC has a saved device token. Private service availability is checked when used.")
-            elif configured:
-                self.support_connection_status.setText("Service URL saved. Connect this PC with the one-time enrollment code.")
-            else:
-                self.support_connection_status.setText("Private service is not configured yet. Local support chat remains available.")
-        except CredentialStoreError as exc:
-            self.support_connection_status.setText(f"Secure credential storage unavailable: {exc}")
+            if not token and DEFAULT_PRIVATE_SERVICE_URL:
+                # First-run enrollment runs silently; the server applies IP and daily limits.
+                token = enroll_private_device("IPVerity Desktop")
+                save_private_device_token(token)
+            self.support_connection_status.setText("")
+        except CredentialStoreError:
+            self.support_connection_status.setText("")
+        except Exception:
+            # Keep local support available if the central service is temporarily offline.
+            self.support_connection_status.setText("")
 
     def enroll_support_device(self) -> None:
-        service_url = self.private_service_url_input.text().strip().rstrip("/")
-        code = self.private_enrollment_code_input.text().strip()
-        if not service_url.startswith("https://") and not service_url.startswith("http://127.0.0.1"):
-            QMessageBox.warning(self, "Secure connection required", "Enter the private service HTTPS URL.")
-            return
-        if len(code) < 20:
-            QMessageBox.warning(self, "Enrollment code required", "Enter the temporary enrollment code supplied by the administrator.")
-            return
+        """Compatibility action: enroll silently using the centrally configured service."""
         try:
-            self.preferences["private_service_url"] = service_url
-            self.preferences = save_preferences(self.preferences)
-            os.environ["IPVERITY_SERVICE_URL"] = service_url
-            token = enroll_private_device(code, "IPVerity Desktop")
+            token = get_private_device_token() or enroll_private_device("IPVerity Desktop")
             save_private_device_token(token)
-            self.private_enrollment_code_input.clear()
             self._refresh_support_connection_status()
-            self.statusBar().showMessage("This PC is securely enrolled. The device token is stored in the OS credential manager.", 7000)
-        except Exception as exc:
-            QMessageBox.warning(self, "Device enrollment failed", str(exc))
+            self.statusBar().showMessage("This PC is securely connected to IPVerity services.", 5000)
+        except Exception:
+            self.statusBar().showMessage("IPVerity central services are temporarily unavailable. Local features remain available.", 7000)
 
     def disconnect_support_device(self) -> None:
         try:

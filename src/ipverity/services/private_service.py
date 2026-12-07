@@ -63,12 +63,11 @@ def _request(method: str, path: str, *, token: str | None = None,
     return data
 
 
-def enroll_device(enrollment_code: str, device_label: str) -> str:
-    if not isinstance(enrollment_code, str) or len(enrollment_code.strip()) < 20:
-        raise ValueError("Enter the temporary enrollment code provided by the administrator.")
+def enroll_device(device_label: str = "IPVerity Desktop") -> str:
+    """Automatically enroll this installation without exposing an admin code in the UI."""
     result = _request(
         "POST", "/v1/devices/enroll",
-        payload={"enrollment_code": enrollment_code.strip(), "device_label": device_label.strip()[:80] or "IPVerity Desktop"},
+        payload={"device_label": device_label.strip()[:80] or "IPVerity Desktop"},
     )
     token = result.get("device_token")
     if not isinstance(token, str) or len(token) < 40:

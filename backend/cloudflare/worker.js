@@ -49,6 +49,10 @@ async function ensureSchema(db) {
     revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_devices_revoked ON devices(revoked)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS enrollment_daily_limits (
+    day TEXT PRIMARY KEY,
+    count INTEGER NOT NULL
+  )`).run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS support_email_deliveries (
     ticket_id TEXT PRIMARY KEY,
     device_hash TEXT NOT NULL,
@@ -236,10 +240,14 @@ export default {
         const payload = await bodyJson(request);
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
         await rateLimit(env.DB, `enroll:${ip}`, 5, 60);
-        if (!env.ENROLLMENT_CODE || typeof payload.enrollment_code !== "string" ||
-            payload.enrollment_code.length < 20 || payload.enrollment_code !== env.ENROLLMENT_CODE) {
-          return fail(403, "Enrollment code is invalid.");
-        }
+        // Public self-enrollment: no administrator code is embedded in or requested by
+        // the desktop app. Abuse is bounded per source IP and by a global daily cap.
+        const day = new Date().toISOString().slice(0, 10);
+        const quota = await env.DB.prepare(
+          "INSERT INTO enrollment_daily_limits (day, count) VALUES (?, 1) " +
+          "ON CONFLICT(day) DO UPDATE SET count = count + 1 WHERE count < 1000 RETURNING count"
+        ).bind(day).first();
+        if (!quota) return fail(429, "New device enrollment is temporarily at capacity. Please try again tomorrow.");
         const token = randomToken();
         const digest = await sha256(token);
         await env.DB.prepare(
