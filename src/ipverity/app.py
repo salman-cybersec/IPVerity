@@ -21,7 +21,7 @@ from typing import Any
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
+    QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
     QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu,
 )
@@ -67,7 +67,8 @@ from ipverity.services.private_service import (
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
-from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key
+from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key, test_custom_provider_key
+from ipverity.provider_settings import PROVIDER_ORDER, PROVIDER_SETTINGS
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.abuseipdb import lookup_abuseipdb
 from ipverity.services.public_reputation import lookup_public_reputation
@@ -956,6 +957,23 @@ class OptionalProviderTestWorker(QObject):
             result = test_provider_key(self.provider_id, self.api_key, timeout=8.0)
             result["provider_id"] = self.provider_id
             self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
+class CustomProviderTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, endpoint: str, api_key: str, auth_mode: str) -> None:
+        super().__init__()
+        self.endpoint = endpoint
+        self.api_key = api_key
+        self.auth_mode = auth_mode
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(test_custom_provider_key(self.endpoint, self.api_key, self.auth_mode, timeout=8.0))
         except Exception as exc:
             self.failed.emit(str(exc)[:220])
 
@@ -3933,210 +3951,473 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Analytics PDF export failed", str(exc))
 
     def _build_settings_tab(self) -> QWidget:
+        """Build the provider-only settings page with a three-column integration grid."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        heading = QLabel("Application settings")
+        layout.setSpacing(12)
+        heading = QLabel("API Integrations")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        description = QLabel("Preferences are stored locally. Provider API keys are encrypted by the operating system credential manager; proxy passwords are not stored in preferences.")
-        description.setObjectName("muted")
+        description = QLabel(
+            "Select a provider to view its setup guide, open its official account page, "
+            "validate your credentials and connect it. API keys are stored securely on this PC only."
+        )
         description.setWordWrap(True)
+        description.setObjectName("muted")
         layout.addWidget(description)
 
-        form = QFormLayout()
-        self.lookup_timeout_setting = QSpinBox()
-        self.lookup_timeout_setting.setRange(3, 60)
-        self.lookup_timeout_setting.setSuffix(" seconds")
-        self.lookup_timeout_setting.setValue(self.preferences["lookup_timeout"])
-        form.addRow("IP lookup timeout", self.lookup_timeout_setting)
+        self.api_provider_tiles = {}
+        self.api_provider_status = {}
+        self.api_provider_pending = {}
+        self.api_provider_dialogs = {}
+        self.api_provider_dialog_status = {}
+        self.api_provider_active_id = None
+        self.api_provider_grid = QGridLayout()
+        self.api_provider_grid.setHorizontalSpacing(12)
+        self.api_provider_grid.setVerticalSpacing(12)
+        for index, provider_id in enumerate(PROVIDER_ORDER):
+            provider = PROVIDER_SETTINGS[provider_id]
+            tile = QPushButton()
+            tile.setObjectName("apiProviderTile")
+            tile.setMinimumHeight(112)
+            tile.setCursor(Qt.CursorShape.PointingHandCursor)
+            tile.setStyleSheet(
+                "QPushButton#apiProviderTile { background:#ffffff; border:1px solid #d7deea; "
+                "border-radius:12px; text-align:left; padding:10px; color:#172b4d; }"
+                "QPushButton#apiProviderTile:hover { border:1px solid #3976c8; background:#f5f8fd; }"
+            )
+            tile_layout = QVBoxLayout(tile)
+            tile_layout.setContentsMargins(8, 6, 8, 6)
+            tile_layout.setSpacing(5)
+            top = QHBoxLayout()
+            logo = QLabel(provider["mark"])
+            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            logo.setFixedSize(42, 42)
+            logo.setStyleSheet(
+                "background:%s; color:#ffffff; border-radius:10px; font-weight:700; font-size:12px;"
+                % provider["color"]
+            )
+            logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            top.addWidget(logo)
+            name = QLabel(provider["name"])
+            name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
+            name.setWordWrap(True)
+            name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            top.addWidget(name, 1)
+            tile_layout.addLayout(top)
+            status = QLabel()
+            status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            tile_layout.addWidget(status)
+            tile.clicked.connect(lambda checked=False, pid=provider_id: self.open_api_provider_dialog(pid))
+            row, col = divmod(index, 3)
+            self.api_provider_grid.addWidget(tile, row, col)
+            self.api_provider_tiles[provider_id] = tile
+            self.api_provider_status[provider_id] = status
+            self._refresh_api_provider_tile(provider_id)
 
-        self.concurrency_setting = QSpinBox()
-        self.concurrency_setting.setRange(1, 100)
-        self.concurrency_setting.setValue(self.preferences["proxy_concurrency"])
-        form.addRow("Default proxy concurrency", self.concurrency_setting)
-        layout.addLayout(form)
-
-        buttons = QHBoxLayout()
-        save = QPushButton("Save preferences")
-        save.clicked.connect(self.save_app_preferences)
-        buttons.addWidget(save)
-        clear = QPushButton("Clear local history")
-        clear.clicked.connect(self.confirm_clear_history)
-        buttons.addWidget(clear)
-        buttons.addStretch()
-        layout.addLayout(buttons)
-        reputation_title = QLabel("AbuseIPDB reputation API key")
-        reputation_title.setObjectName("sectionTitle")
-        layout.addWidget(reputation_title)
-        reputation_note = QLabel(
-            "This key is only for AbuseIPDB abuse confidence, community report totals, last-reported time and available report evidence. "
-            "It is stored in the OS credential manager. ipwho.is and ipapi.co basic lookups do not need API keys."
+        other_tile = QPushButton()
+        other_tile.setObjectName("apiProviderTile")
+        other_tile.setMinimumHeight(112)
+        other_tile.setCursor(Qt.CursorShape.PointingHandCursor)
+        other_tile.setStyleSheet(
+            "QPushButton#apiProviderTile { background:#ffffff; border:1px dashed #94a3b8; "
+            "border-radius:12px; text-align:left; padding:10px; color:#172b4d; }"
+            "QPushButton#apiProviderTile:hover { border:1px solid #3976c8; background:#f5f8fd; }"
         )
-        reputation_note.setObjectName("muted")
-        reputation_note.setWordWrap(True)
-        layout.addWidget(reputation_note)
-        key_row = QHBoxLayout()
-        self.abuseipdb_key_input = QLineEdit()
-        self.abuseipdb_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.abuseipdb_key_input.setPlaceholderText("Paste your AbuseIPDB API key")
-        key_row.addWidget(self.abuseipdb_key_input, 1)
-        save_key = QPushButton("Save API key securely")
-        save_key.clicked.connect(self.save_provider_key)
-        key_row.addWidget(save_key)
-        remove_key = QPushButton("Remove saved key")
-        remove_key.clicked.connect(self.remove_provider_key)
-        key_row.addWidget(remove_key)
-        layout.addLayout(key_row)
+        other_layout = QVBoxLayout(other_tile)
+        other_layout.setContentsMargins(8, 6, 8, 6)
+        other_layout.setSpacing(5)
+        other_top = QHBoxLayout()
+        other_logo = QLabel("+")
+        other_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        other_logo.setFixedSize(42, 42)
+        other_logo.setStyleSheet("background:#475569; color:#ffffff; border-radius:10px; font-size:24px; font-weight:600;")
+        other_logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        other_top.addWidget(other_logo)
+        other_name = QLabel("Other API")
+        other_name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
+        other_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        other_top.addWidget(other_name, 1)
+        other_layout.addLayout(other_top)
+        self.custom_provider_tile_status = QLabel()
+        self.custom_provider_tile_status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        other_layout.addWidget(self.custom_provider_tile_status)
+        other_tile.clicked.connect(self.open_custom_provider_dialog)
+        self.api_provider_grid.addWidget(other_tile, len(PROVIDER_ORDER) // 3, len(PROVIDER_ORDER) % 3)
+        self.custom_provider_tile = other_tile
+        self._refresh_custom_provider_tile()
 
-        ipqs_title = QLabel("IPQualityScore — Professional IP Reputation API")
-        ipqs_title.setObjectName("sectionTitle")
-        layout.addWidget(ipqs_title)
-        ipqs_note = QLabel("Connect your IPQualityScore private API key to receive its real fraud score, proxy/VPN/Tor flags, ISP, ASN, location and abuse indicators. IPQS scores remain separate from IPVerity's own estimate. The key is stored in the OS credential manager.")
-        ipqs_note.setObjectName("muted")
-        ipqs_note.setWordWrap(True)
-        layout.addWidget(ipqs_note)
-        ipqs_row = QHBoxLayout()
-        self.ipqs_key_input = QLineEdit()
-        self.ipqs_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ipqs_key_input.setPlaceholderText("Paste IPQualityScore private API key")
-        ipqs_row.addWidget(self.ipqs_key_input, 1)
-        ipqs_save = QPushButton("Save IPQS key securely")
-        ipqs_save.clicked.connect(self.save_ipqs_provider_key)
-        ipqs_row.addWidget(ipqs_save)
-        self.ipqs_test_button = QPushButton("Test key")
-        self.ipqs_test_button.clicked.connect(self.test_ipqs_provider_key)
-        ipqs_row.addWidget(self.ipqs_test_button)
-        ipqs_remove = QPushButton("Remove IPQS key")
-        ipqs_remove.clicked.connect(self.remove_ipqs_provider_key)
-        ipqs_row.addWidget(ipqs_remove)
-        layout.addLayout(ipqs_row)
-        ipqs_docs = QLabel('<a href="https://www.ipqualityscore.com/documentation/proxy-detection-api/overview">IPQualityScore API documentation</a>')
-        ipqs_docs.setOpenExternalLinks(True)
-        ipqs_docs.setObjectName("muted")
-        layout.addWidget(ipqs_docs)
-
-        proxycheck_title = QLabel("ProxyCheck.io — Proxy, VPN & Network Intelligence")
-        proxycheck_title.setObjectName("sectionTitle")
-        layout.addWidget(proxycheck_title)
-        proxycheck_note = QLabel(
-            "ProxyCheck.io provides an additional independent proxy/VPN signal and network details. "
-            "It works without a key for up to 100 queries per day; a free registered key increases "
-            "the allowance to 1,000 daily queries. The key is stored in the OS credential manager."
+        layout.addLayout(self.api_provider_grid)
+        local_note = QLabel(
+            "Privacy: credentials remain in this Windows user's credential store and are not synced to other PCs. "
+            "A provider is marked Connected only after its API key passes a live authentication check. "
+            "Connection validation may use one test lookup and is subject to that provider's plan and quota."
         )
-        proxycheck_note.setWordWrap(True)
-        proxycheck_note.setObjectName("muted")
-        layout.addWidget(proxycheck_note)
-        proxycheck_row = QHBoxLayout()
-        self.proxycheck_key_input = QLineEdit()
-        self.proxycheck_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.proxycheck_key_input.setPlaceholderText("Paste ProxyCheck.io API key (optional)")
-        proxycheck_row.addWidget(self.proxycheck_key_input, 1)
-        proxycheck_save = QPushButton("Save key securely")
-        proxycheck_save.clicked.connect(self.save_proxycheck_provider_key)
-        proxycheck_row.addWidget(proxycheck_save)
-        self.proxycheck_test_button = QPushButton("Test key")
-        self.proxycheck_test_button.clicked.connect(self.test_proxycheck_provider_key)
-        proxycheck_row.addWidget(self.proxycheck_test_button)
-        proxycheck_remove = QPushButton("Remove key")
-        proxycheck_remove.clicked.connect(self.remove_proxycheck_provider_key)
-        proxycheck_row.addWidget(proxycheck_remove)
-        layout.addLayout(proxycheck_row)
-        proxycheck_docs = QLabel('<a href="https://proxycheck.io/api/">ProxyCheck.io API documentation</a>')
-        proxycheck_docs.setOpenExternalLinks(True)
-        proxycheck_docs.setObjectName("muted")
-        layout.addWidget(proxycheck_docs)
-
-        optional_title = QLabel("Additional API providers — local to this PC")
-        optional_title.setObjectName("sectionTitle")
-        layout.addWidget(optional_title)
-        optional_note = QLabel(
-            "Each optional key is saved only in this computer's OS credential manager. "
-            "Keys are never uploaded to IPVerity's backend or synchronized to other PCs. "
-            "Test Connection checks authentication only; these providers are not added to scan scoring until their enrichment adapters are implemented."
-        )
-        optional_note.setWordWrap(True)
-        optional_note.setObjectName("muted")
-        layout.addWidget(optional_note)
-        self.optional_provider_inputs = {}
-        self.optional_provider_status = {}
-        self.optional_provider_test_buttons = {}
-        self.optional_provider_active_id = None
-        for provider_id in ("bigdatacloud", "greynoise", "virustotal", "otx", "ipdb", "ipinfo", "ipdata", "ipregistry", "ipgeolocation", "ip2location", "ip2proxy", "ipstack", "scamalytics"):
-            provider = OPTIONAL_PROVIDER_CATALOG[provider_id]
-            provider_row = QHBoxLayout()
-            provider_name = QLabel(provider["name"])
-            provider_name.setMinimumWidth(125)
-            provider_row.addWidget(provider_name)
-            provider_input = QLineEdit()
-            provider_input.setEchoMode(QLineEdit.EchoMode.Password)
-            provider_input.setPlaceholderText("username|API-key" if provider_id == "scamalytics" else "Paste API key — stored on this PC only")
-            provider_row.addWidget(provider_input, 1)
-            save_button = QPushButton("Save")
-            save_button.clicked.connect(lambda checked=False, pid=provider_id: self.save_optional_provider_key(pid))
-            provider_row.addWidget(save_button)
-            test_button = QPushButton("Test")
-            test_button.clicked.connect(lambda checked=False, pid=provider_id: self.test_optional_provider_key(pid))
-            provider_row.addWidget(test_button)
-            remove_button = QPushButton("Remove")
-            remove_button.clicked.connect(lambda checked=False, pid=provider_id: self.remove_optional_provider_key(pid))
-            provider_row.addWidget(remove_button)
-            layout.addLayout(provider_row)
-            provider_status = QLabel("Checking local key status…")
-            provider_status.setObjectName("muted")
-            layout.addWidget(provider_status)
-            self.optional_provider_inputs[provider_id] = provider_input
-            self.optional_provider_status[provider_id] = provider_status
-            self.optional_provider_test_buttons[provider_id] = test_button
-            try:
-                saved_key = get_provider_key(provider_id)
-                provider_status.setText("Key saved on this PC." if saved_key else "Not configured on this PC.")
-            except CredentialStoreError:
-                provider_status.setText("OS credential manager unavailable on this PC.")
-
-        ffraud_title = QLabel("FFraud — IP & Email Intelligence")
-        ffraud_title.setObjectName("sectionTitle")
-        layout.addWidget(ffraud_title)
-        ffraud_note = QLabel("FFraud adds an independent fraud score, risk level, proxy/VPN/Tor/hosting signals and network details. Public single-IP checks can run without a key; an account key enables authenticated checks and batch/email features. The secret key is stored in the OS credential manager.")
-        ffraud_note.setWordWrap(True)
-        ffraud_note.setObjectName("muted")
-        layout.addWidget(ffraud_note)
-        ffraud_row = QHBoxLayout()
-        self.ffraud_key_input = QLineEdit()
-        self.ffraud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ffraud_key_input.setPlaceholderText("Paste FFraud secret API key (optional)")
-        ffraud_row.addWidget(self.ffraud_key_input, 1)
-        ffraud_save = QPushButton("Save FFraud key securely")
-        ffraud_save.clicked.connect(self.save_ffraud_provider_key)
-        ffraud_row.addWidget(ffraud_save)
-        self.ffraud_test_button = QPushButton("Test key")
-        self.ffraud_test_button.clicked.connect(self.test_ffraud_provider_key)
-        ffraud_row.addWidget(self.ffraud_test_button)
-        ffraud_remove = QPushButton("Remove key")
-        ffraud_remove.clicked.connect(self.remove_ffraud_provider_key)
-        ffraud_row.addWidget(ffraud_remove)
-        layout.addLayout(ffraud_row)
-        ffraud_docs = QLabel('<a href="https://ffraud.com/docs/ip-intelligence">FFraud IP intelligence documentation</a> · <a href="https://ffraud.com/docs/email">Email checks documentation</a>')
-        ffraud_docs.setOpenExternalLinks(True)
-        ffraud_docs.setObjectName("muted")
-        layout.addWidget(ffraud_docs)
-
-        help_title = QLabel("Help & Support")
-        help_title.setObjectName("sectionTitle")
-        layout.addWidget(help_title)
-        support_email = QLabel('Support email: <a href="mailto:cypherxsamii@gmail.com">cypherxsamii@gmail.com</a>')
-        support_email.setOpenExternalLinks(True)
-        support_email.setObjectName("muted")
-        layout.addWidget(support_email)
-        api_guide = QLabel("API key purpose: AbuseIPDB checks public-IP abuse confidence, total community reports, last-reported time and available report evidence. It does not provide a reporter identity. ipwho.is and ipapi.co provide basic geolocation, ASN and network lookup without a key. API availability and rate limits depend on each provider's plan.")
-        api_guide.setWordWrap(True)
-        api_guide.setObjectName("muted")
-        layout.addWidget(api_guide)
-
-        self.settings_status = QLabel("Settings are local to this device.")
-        self.settings_status.setObjectName("muted")
-        layout.addWidget(self.settings_status)
+        local_note.setWordWrap(True)
+        local_note.setObjectName("muted")
+        layout.addWidget(local_note)
         layout.addStretch()
         return tab
+
+    def _provider_credential(self, provider_id: str) -> str | None:
+        if provider_id == "ipqualityscore":
+            return get_ipqualityscore_key()
+        if provider_id == "proxycheck":
+            return get_proxycheck_key()
+        if provider_id == "abuseipdb":
+            return get_abuseipdb_key()
+        return get_provider_key(provider_id)
+
+    def _save_provider_credential(self, provider_id: str, credential: str) -> None:
+        if provider_id == "ipqualityscore":
+            save_ipqualityscore_key(credential)
+        elif provider_id == "proxycheck":
+            save_proxycheck_key(credential)
+        elif provider_id == "abuseipdb":
+            save_abuseipdb_key(credential)
+        else:
+            save_provider_key(provider_id, credential)
+
+    def _delete_provider_credential(self, provider_id: str) -> None:
+        if provider_id == "ipqualityscore":
+            delete_ipqualityscore_key()
+        elif provider_id == "proxycheck":
+            delete_proxycheck_key()
+        elif provider_id == "abuseipdb":
+            delete_abuseipdb_key()
+        else:
+            delete_provider_key(provider_id)
+
+    @staticmethod
+    def _mask_provider_credential(value: str | None) -> str:
+        if not value:
+            return "No key saved"
+        secret = value.split("|", 1)[-1]
+        return "••••••••••••" + (secret[-4:] if len(secret) >= 4 else "••••")
+
+    def _refresh_api_provider_tile(self, provider_id: str) -> None:
+        tile = getattr(self, "api_provider_tiles", {}).get(provider_id)
+        status = getattr(self, "api_provider_status", {}).get(provider_id)
+        if tile is None or status is None:
+            return
+        provider = PROVIDER_SETTINGS[provider_id]
+        try:
+            connected = bool(self._provider_credential(provider_id))
+        except CredentialStoreError:
+            connected = False
+            status.setText("● Credential store unavailable")
+            status.setStyleSheet("color:#b45309; font-size:11px;")
+            return
+        if connected:
+            status.setText("● Connected")
+            status.setStyleSheet("color:#15803d; font-weight:600; font-size:11px;")
+        else:
+            status.setText("API Key · Integrate")
+            status.setStyleSheet("color:#64748b; font-size:11px;")
+        tile.setToolTip(provider["purpose"])
+
+    def _refresh_custom_provider_tile(self) -> None:
+        if not hasattr(self, "custom_provider_tile_status"):
+            return
+        try:
+            connected = bool(get_provider_key("custom"))
+        except CredentialStoreError:
+            connected = False
+        if connected:
+            self.custom_provider_tile_status.setText("● Connected")
+            self.custom_provider_tile_status.setStyleSheet("color:#15803d; font-weight:600; font-size:11px;")
+        else:
+            self.custom_provider_tile_status.setText("Name · API Key · Integrate")
+            self.custom_provider_tile_status.setStyleSheet("color:#64748b; font-size:11px;")
+
+    def open_api_provider_dialog(self, provider_id: str) -> None:
+        provider = PROVIDER_SETTINGS.get(provider_id)
+        if not provider:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(provider["name"] + " — API Integration")
+        dialog.setMinimumWidth(480)
+        dialog.setModal(True)
+        layout = QVBoxLayout(dialog)
+        title = QLabel(provider["name"])
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        purpose = QLabel(provider["purpose"])
+        purpose.setWordWrap(True)
+        purpose.setObjectName("muted")
+        layout.addWidget(purpose)
+
+        guide_title = QLabel("How to get your API key")
+        guide_title.setStyleSheet("font-weight:700; color:#172b4d;")
+        layout.addWidget(guide_title)
+        for number, instruction in enumerate(provider["steps"], 1):
+            step = QLabel(str(number) + ". " + instruction)
+            step.setWordWrap(True)
+            layout.addWidget(step)
+        links = QLabel(
+            '<a href="%s">Open provider account / get API key</a>  ·  '
+            '<a href="%s">API documentation</a>' % (provider["signup"], provider["docs"])
+        )
+        links.setOpenExternalLinks(True)
+        links.setWordWrap(True)
+        layout.addWidget(links)
+
+        form = QFormLayout()
+        username_field = None
+        if provider.get("username"):
+            username_field = QLineEdit()
+            username_field.setPlaceholderText(provider.get("username_label", "Account username"))
+            form.addRow(provider.get("username_label", "Username"), username_field)
+        key_field = QLineEdit()
+        key_field.setEchoMode(QLineEdit.EchoMode.Password)
+        key_field.setPlaceholderText(provider.get("key_label", "Paste API key"))
+        form.addRow(provider.get("key_label", "API key"), key_field)
+        layout.addLayout(form)
+
+        try:
+            saved = self._provider_credential(provider_id)
+        except CredentialStoreError as exc:
+            saved = None
+            store_note = QLabel(str(exc))
+            store_note.setWordWrap(True)
+            store_note.setStyleSheet("color:#b45309;")
+            layout.addWidget(store_note)
+        saved_label = QLabel("Saved credential: " + self._mask_provider_credential(saved))
+        saved_label.setObjectName("muted")
+        layout.addWidget(saved_label)
+        status_label = QLabel("Enter your credentials, then validate before connecting.")
+        status_label.setWordWrap(True)
+        status_label.setObjectName("muted")
+        layout.addWidget(status_label)
+
+        buttons = QHBoxLayout()
+        connect_button = QPushButton("Validate & Connect")
+        connect_button.clicked.connect(
+            lambda checked=False, pid=provider_id, d=dialog, k=key_field, u=username_field, st=status_label:
+                self.validate_api_provider(pid, d, k, u, st)
+        )
+        buttons.addWidget(connect_button)
+        change_button = QPushButton("Change API Key")
+        change_button.setEnabled(bool(saved))
+        change_button.clicked.connect(lambda: (key_field.clear(), key_field.setFocus(), status_label.setText("Enter the replacement key, then select Validate & Connect.")))
+        buttons.addWidget(change_button)
+        disconnect_button = QPushButton("● Disconnect")
+        disconnect_button.setStyleSheet("color:#dc2626;")
+        disconnect_button.setEnabled(bool(saved))
+        disconnect_button.clicked.connect(lambda checked=False, pid=provider_id, d=dialog, st=status_label: self.disconnect_api_provider(pid, d, st))
+        buttons.addWidget(disconnect_button)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.reject)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+        self.api_provider_dialogs[provider_id] = dialog
+        self.api_provider_dialog_status[provider_id] = status_label
+        dialog.exec()
+        self.api_provider_dialogs.pop(provider_id, None)
+        self.api_provider_dialog_status.pop(provider_id, None)
+
+    def validate_api_provider(self, provider_id: str, dialog: QDialog, key_field: QLineEdit,
+                              username_field: QLineEdit | None, status_label: QLabel) -> None:
+        provider = PROVIDER_SETTINGS[provider_id]
+        key = key_field.text().strip()
+        username = username_field.text().strip() if username_field is not None else ""
+        if provider.get("username") and (not username or not key):
+            status_label.setText("Enter both required credential fields.")
+            return
+        if not key:
+            status_label.setText("Paste the API key before validation.")
+            return
+        credential = username + "|" + key if username_field is not None else key
+        self.api_provider_pending[provider_id] = credential
+        self.api_provider_active_id = provider_id
+        status_label.setText("Validating credentials with the provider…")
+        for button in dialog.findChildren(QPushButton):
+            if button.text() == "Validate & Connect":
+                button.setEnabled(False)
+        self._start_thread(
+            OptionalProviderTestWorker(provider_id, credential),
+            self.show_api_provider_test_success,
+            self.show_api_provider_test_error,
+        )
+
+    def show_api_provider_test_success(self, result: dict[str, Any]) -> None:
+        provider_id = str(result.get("provider_id") or self.api_provider_active_id or "")
+        credential = self.api_provider_pending.pop(provider_id, None)
+        try:
+            if credential:
+                self._save_provider_credential(provider_id, credential)
+        except (CredentialStoreError, ValueError) as exc:
+            self.show_api_provider_test_error("Key validated, but secure save failed: " + str(exc))
+            return
+        self._refresh_api_provider_tile(provider_id)
+        status = self.api_provider_dialog_status.get(provider_id)
+        if status is not None:
+            status.setText("● Connected — API key validated and saved securely on this PC.")
+            status.setStyleSheet("color:#15803d; font-weight:600;")
+        dialog = self.api_provider_dialogs.get(provider_id)
+        if dialog is not None:
+            QTimer.singleShot(1100, dialog.accept)
+        self.api_provider_active_id = None
+
+    def show_api_provider_test_error(self, message: str) -> None:
+        provider_id = self.api_provider_active_id
+        self.api_provider_pending.pop(provider_id, None)
+        status = self.api_provider_dialog_status.get(provider_id)
+        if status is not None:
+            status.setText("Not connected: " + str(message)[:220])
+            status.setStyleSheet("color:#dc2626;")
+        dialog = self.api_provider_dialogs.get(provider_id)
+        if dialog is not None:
+            for button in dialog.findChildren(QPushButton):
+                if button.text() == "Validate & Connect":
+                    button.setEnabled(True)
+        self.api_provider_active_id = None
+
+    def disconnect_api_provider(self, provider_id: str, dialog: QDialog, status_label: QLabel) -> None:
+        try:
+            self._delete_provider_credential(provider_id)
+        except CredentialStoreError as exc:
+            status_label.setText("Disconnect failed: " + str(exc))
+            return
+        self._refresh_api_provider_tile(provider_id)
+        status_label.setText("● Disconnected. The saved API key was removed from this PC.")
+        status_label.setStyleSheet("color:#dc2626;")
+        QTimer.singleShot(900, dialog.accept)
+
+    def open_custom_provider_dialog(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Other API — Custom Integration")
+        dialog.setMinimumWidth(500)
+        dialog.setModal(True)
+        layout = QVBoxLayout(dialog)
+        heading = QLabel("Connect another API")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        note = QLabel(
+            "Add a provider that is not in the 15 built-in tiles. Enter its HTTPS validation endpoint and choose how it accepts the API key. "
+            "The endpoint must return JSON when authentication succeeds."
+        )
+        note.setWordWrap(True)
+        note.setObjectName("muted")
+        layout.addWidget(note)
+        form = QFormLayout()
+        name_field = QLineEdit(str(self.preferences.get("custom_provider_name") or ""))
+        name_field.setPlaceholderText("Provider / service name")
+        form.addRow("Provider name", name_field)
+        url_field = QLineEdit(str(self.preferences.get("custom_provider_url") or ""))
+        url_field.setPlaceholderText("https://api.example.com/health-or-test")
+        form.addRow("Validation endpoint (HTTPS)", url_field)
+        auth_field = QComboBox()
+        auth_field.addItems(["Bearer", "x-api-key", "Key", "Query parameter"])
+        auth_field.setCurrentText(str(self.preferences.get("custom_provider_auth") or "Bearer"))
+        form.addRow("API-key method", auth_field)
+        key_field = QLineEdit()
+        key_field.setEchoMode(QLineEdit.EchoMode.Password)
+        key_field.setPlaceholderText("Paste custom API key")
+        form.addRow("API key", key_field)
+        layout.addLayout(form)
+        try:
+            saved = get_provider_key("custom")
+        except CredentialStoreError:
+            saved = None
+        saved_label = QLabel("Saved key: " + self._mask_provider_credential(saved))
+        saved_label.setObjectName("muted")
+        layout.addWidget(saved_label)
+        status = QLabel("Validate the endpoint before connecting.")
+        status.setWordWrap(True)
+        status.setObjectName("muted")
+        layout.addWidget(status)
+        buttons = QHBoxLayout()
+        validate_button = QPushButton("Validate & Connect")
+        validate_button.clicked.connect(
+            lambda: self.validate_custom_provider(dialog, name_field, url_field, auth_field, key_field, status)
+        )
+        buttons.addWidget(validate_button)
+        change_button = QPushButton("Change API Key")
+        change_button.setEnabled(bool(saved))
+        change_button.clicked.connect(lambda: (key_field.clear(), key_field.setFocus(), status.setText("Enter the replacement key, then validate.")))
+        buttons.addWidget(change_button)
+        disconnect_button = QPushButton("● Disconnect")
+        disconnect_button.setStyleSheet("color:#dc2626;")
+        disconnect_button.setEnabled(bool(saved))
+        disconnect_button.clicked.connect(lambda: self.disconnect_custom_provider(dialog, status))
+        buttons.addWidget(disconnect_button)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.reject)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+        self.custom_provider_dialog = dialog
+        self.custom_provider_dialog_status = status
+        dialog.exec()
+        self.custom_provider_dialog = None
+        self.custom_provider_dialog_status = None
+
+    def validate_custom_provider(self, dialog: QDialog, name_field: QLineEdit, url_field: QLineEdit,
+                                  auth_field: QComboBox, key_field: QLineEdit, status: QLabel) -> None:
+        name, endpoint, key, auth = name_field.text().strip(), url_field.text().strip(), key_field.text().strip(), auth_field.currentText()
+        if not name or not endpoint or not key:
+            status.setText("Enter the provider name, HTTPS validation endpoint and API key.")
+            return
+        self.api_provider_pending["custom"] = (name, endpoint, key, auth)
+        status.setText("Validating custom API endpoint…")
+        for button in dialog.findChildren(QPushButton):
+            if button.text() == "Validate & Connect":
+                button.setEnabled(False)
+        self._start_thread(
+            CustomProviderTestWorker(endpoint, key, auth),
+            self.show_custom_provider_test_success,
+            lambda message: self.show_custom_provider_test_error(message, dialog),
+        )
+
+    def show_custom_provider_test_success(self, result: dict[str, Any]) -> None:
+        pending = self.api_provider_pending.pop("custom", None)
+        if not pending:
+            return
+        name, endpoint, key, auth = pending
+        try:
+            save_provider_key("custom", key)
+            self.preferences = save_preferences({
+                **self.preferences, "custom_provider_name": name,
+                "custom_provider_url": endpoint, "custom_provider_auth": auth,
+            })
+        except (CredentialStoreError, OSError, ValueError) as exc:
+            self.show_custom_provider_test_error("Key validated, but secure save failed: " + str(exc))
+            return
+        self._refresh_custom_provider_tile()
+        status = getattr(self, "custom_provider_dialog_status", None)
+        if status is not None:
+            status.setText("● Connected — custom API key validated and saved on this PC.")
+            status.setStyleSheet("color:#15803d; font-weight:600;")
+        dialog = getattr(self, "custom_provider_dialog", None)
+        if dialog is not None:
+            QTimer.singleShot(1100, dialog.accept)
+
+    def show_custom_provider_test_error(self, message: str, dialog: QDialog | None = None) -> None:
+        self.api_provider_pending.pop("custom", None)
+        status = getattr(self, "custom_provider_dialog_status", None)
+        if status is not None:
+            status.setText("Not connected: " + str(message)[:220])
+            status.setStyleSheet("color:#dc2626;")
+        target = dialog or getattr(self, "custom_provider_dialog", None)
+        if target is not None:
+            for button in target.findChildren(QPushButton):
+                if button.text() == "Validate & Connect":
+                    button.setEnabled(True)
+
+    def disconnect_custom_provider(self, dialog: QDialog, status: QLabel) -> None:
+        try:
+            delete_provider_key("custom")
+            self.preferences = save_preferences({
+                **self.preferences, "custom_provider_name": "",
+                "custom_provider_url": "", "custom_provider_auth": "Bearer",
+            })
+        except (CredentialStoreError, OSError) as exc:
+            status.setText("Disconnect failed: " + str(exc))
+            return
+        self._refresh_custom_provider_tile()
+        status.setText("● Disconnected. The custom API key was removed from this PC.")
+        status.setStyleSheet("color:#dc2626;")
+        QTimer.singleShot(900, dialog.accept)
 
     def save_optional_provider_key(self, provider_id: str) -> None:
         provider = OPTIONAL_PROVIDER_CATALOG.get(provider_id)
