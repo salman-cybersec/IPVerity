@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import platform
+import subprocess
 from pathlib import Path
 
 
@@ -20,7 +21,25 @@ def _machine_identity() -> str:
             ) as key:
                 value, _ = winreg.QueryValueEx(key, "MachineGuid")
                 if isinstance(value, str) and value.strip():
-                    return "windows-machine-guid:" + value.strip().lower()
+                    machine_guid = value.strip().lower()
+                    try:
+                        command = (
+                            "(Get-CimInstance -ClassName Win32_ComputerSystemProduct).UUID"
+                        )
+                        result = subprocess.run(
+                            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                            capture_output=True, text=True, timeout=5, check=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        system_uuid = result.stdout.strip().lower()
+                    except (OSError, subprocess.SubprocessError):
+                        system_uuid = ""
+                    if system_uuid and system_uuid not in {
+                        "00000000-0000-0000-0000-000000000000",
+                        "ffffffff-ffff-ffff-ffff-ffffffffffff",
+                    }:
+                        return "windows:" + machine_guid + ":" + system_uuid
+                    return "windows-machine-guid:" + machine_guid
         except (OSError, ImportError):
             pass
 
