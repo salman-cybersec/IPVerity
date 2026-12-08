@@ -83,6 +83,8 @@ async function activateLicense(payload, env) {
     "WHERE key_hash=? AND status='active' AND (bound_fingerprint IS NULL OR bound_fingerprint=?)"
   ).bind(fingerprint, activationTime.toISOString(), expiresAt, keyHash, fingerprint).run();
   if (!bound.meta?.changes) return fail(409, "This activation key is already linked to another PC.");
+  // Keep exactly one usable device token per license, including after same-PC reactivation.
+  await env.DB.prepare("UPDATE devices SET revoked=1 WHERE license_hash=? AND revoked=0").bind(keyHash).run();
   const token = randomToken();
   const tokenHash = await sha256(token);
   await env.DB.prepare(
