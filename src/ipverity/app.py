@@ -4295,7 +4295,7 @@ class MainWindow(QMainWindow):
     def show_cloudflare_usage(self, usage: dict) -> None:
         database = usage.get("database", {}) if isinstance(usage.get("database"), dict) else {}
         account = usage.get("account", {}) if isinstance(usage.get("account"), dict) else {}
-        analytics = usage.get("analytics_24h", {}) if isinstance(usage.get("analytics_24h"), dict) else {}
+        analytics = usage.get("analytics_today_utc", {}) if isinstance(usage.get("analytics_today_utc"), dict) else {}
         self.cloudflare_usage_values["database_storage"].setText(
             f"{self._format_storage_bytes(database.get('storage_bytes'))} / "
             f"{self._format_storage_bytes(database.get('storage_limit_bytes'))} "
@@ -4461,8 +4461,8 @@ class MainWindow(QMainWindow):
             ("account_storage", "ACCOUNT STORAGE"),
             ("rows_read", "ROWS READ · TODAY UTC"),
             ("rows_written", "ROWS WRITTEN · TODAY UTC"),
-            ("read_queries", "READ QUERIES · 24H"),
-            ("write_queries", "WRITE QUERIES · 24H"),
+            ("read_queries", "READ QUERIES · TODAY UTC"),
+            ("write_queries", "WRITE QUERIES · TODAY UTC"),
         )):
             panel = QFrame()
             panel.setObjectName("panel")
