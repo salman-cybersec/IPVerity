@@ -5328,7 +5328,7 @@ class MainWindow(QMainWindow):
 
         self.proxy_table = QTableWidget(0, 14)
         self.proxy_table.setHorizontalHeaderLabels([
-            "Proxy", "Protocol", "Status", "Exit IP", "Proxy type", "Country",
+            "Proxy", "Protocol", "Status", "Exit IP", "Proxy Type", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
             "Rank", "Error code", "Failure reason", "Public evidence",
         ])
