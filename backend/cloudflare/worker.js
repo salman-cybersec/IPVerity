@@ -115,6 +115,12 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
 <section class="panel"><div class="top"><div><h2 style="margin:0">All licenses</h2><div class="muted">Search by customer, key ending, plan or status.</div></div><button id="refresh">Refresh list</button></div>
 <div class="toolbar"><input id="search" placeholder="Search licenses…"><select id="statusFilter"><option value="">All statuses</option><option value="unused">Unused</option><option value="active">Active</option><option value="expired">Expired</option><option value="disabled">Disabled</option></select><select id="planFilter"><option value="">All plans</option><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Trial</option></select></div>
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
+<section class="panel" id="activityPanel">
+ <div class="top"><div><h2 style="margin:0">License Activity &amp; Audit Log</h2><div class="muted">Append-only history of license and device events. Sensitive keys and full fingerprints are never displayed.</div></div><strong id="activityCount" class="muted">0 events</strong></div>
+ <div class="toolbar"><input id="activitySearch" placeholder="Search customer, key ending, action or device…"><select id="activityAction"><option value="">All activity</option><option value="license.created">Key generated</option><option value="license.imported">Key imported</option><option value="license.renamed">Customer renamed</option><option value="license.plan_upgraded">Plan upgraded</option><option value="license.disabled">License disabled</option><option value="license.key_revealed">Key revealed</option><option value="device.activated">Device activated</option><option value="device.disconnected">Device disconnected</option></select><button id="activityRefresh">Refresh activity</button></div>
+ <div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Date / time</th><th>Event</th><th>Customer</th><th>Key ending</th><th>Plan</th><th>Status</th><th>Device / details</th></tr></thead><tbody id="activityRows"><tr><td colspan="7" class="muted">Loading activity…</td></tr></tbody></table></div>
+ <div class="top" style="margin-top:12px"><span id="activityPageLabel" class="muted">Page 1 of 1</span><div class="actions"><button id="activityPrev" disabled>Previous</button><button id="activityNext" disabled>Next</button></div></div>
+</section>
 </div></main>
 <script>
 let licenses=[];
@@ -138,9 +144,28 @@ function render(){
  }).join(''):'<tr><td colspan="9" class="muted">No matching licenses.</td></tr>';
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false}
+let activityPage=1,activityTotal=0;
+function renderActivity(events){
+ const rows=events.map(x=>{
+  let label=String(x.action||'').replace('license.','').replace('device.','').replaceAll('_',' ').replaceAll('.',' ');
+  label=label.split(' ').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
+  const plan=x.plan_before&&x.plan_after&&x.plan_before!==x.plan_after?planName(x.plan_before)+' → '+planName(x.plan_after):planName(x.plan_after||x.plan_before||'');
+  const d=x.details||{}, change=x.action==='license.renamed'?(String(d.previous_name||'')+' → '+String(d.new_name||'')):(d.trial_days?'Trial: '+d.trial_days+' days':'');
+  return '<tr><td>'+date(x.created_at)+'</td><td><strong>'+escapeHtml(label)+'</strong><br><span class="muted">'+escapeHtml(x.actor||'system')+'</span></td><td>'+escapeHtml(x.customer_name||'—')+'</td><td class="key">'+(x.key_hint?'••••-'+escapeHtml(x.key_hint):'—')+'</td><td>'+escapeHtml(plan)+'</td><td>'+escapeHtml(x.status||'—')+'</td><td>'+escapeHtml(x.device_label||'—')+(x.fingerprint_hint?'<br><span class="muted">'+escapeHtml(x.fingerprint_hint)+'…</span>':'')+(change?'<br><span class="muted">'+escapeHtml(change)+'</span>':'')+'</td></tr>';
+ }).join('');
+ el('activityRows').innerHTML=rows||'<tr><td colspan="7" class="muted">No activity records found.</td></tr>';
+ el('activityCount').textContent=activityTotal+' events';el('activityPageLabel').textContent='Page '+activityPage+' of '+Math.max(1,Math.ceil(activityTotal/50));
+ el('activityPrev').disabled=activityPage<=1;el('activityNext').disabled=activityPage>=Math.max(1,Math.ceil(activityTotal/50));
+}
+async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/licenses/activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
+async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false;try{await loadActivity()}catch(e){say('Licenses loaded, but activity history could not be loaded: '+e.message,true)}}
 el('logout').onclick=async()=>{try{await fetch('/owner/logout',{method:'POST',credentials:'same-origin'});}finally{location.replace('/owner/login');}};
 el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
+el('activityRefresh').onclick=async()=>{try{await loadActivity();say('Activity history refreshed.')}catch(e){say(e.message,true)}};
+el('activitySearch').onkeydown=async e=>{if(e.key==='Enter'){activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}}};
+el('activityAction').onchange=async()=>{activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}};
+el('activityPrev').onclick=async()=>{if(activityPage>1){activityPage--;try{await loadActivity()}catch(x){say(x.message,true)}}};
+el('activityNext').onclick=async()=>{if(activityPage<Math.ceil(activityTotal/50)){activityPage++;try{await loadActivity()}catch(x){say(x.message,true)}}};
 el('plan').onchange=()=>{el('trialBox').hidden=el('plan').value!=='trial'};
 el('importPlan').onchange=()=>{el('importTrialBox').hidden=el('importPlan').value!=='trial'};
 el('importLicense').onclick=async()=>{const customer_name=el('importCustomer').value.trim(),license_key=el('importKey').value.trim(),plan=el('importPlan').value;const body={customer_name,license_key,plan};if(plan==='trial')body.trial_days=Number(el('importDays').value);if(!customer_name||!license_key){say('Enter the customer name and existing activation key.',true);return}try{el('importLicense').disabled=true;await api('/v1/admin/licenses/import',body,'POST');el('importCustomer').value='';el('importKey').value='';say('Existing activation key added to the dashboard.');await loadList()}catch(e){say(e.message,true)}finally{el('importLicense').disabled=false}};
@@ -199,6 +224,14 @@ async function decryptLicenseKey(encrypted, ivValue, secret) {
   return new TextDecoder().decode(plain);
 }
 
+async function recordLicenseActivity(db, event) {
+  await db.prepare("INSERT INTO license_activity (license_hash,key_hint,customer_name,action,actor,plan_before,plan_after,status,device_label,fingerprint_hint,details_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(
+    event.license_hash||null, safeText(event.key_hint,4)||null, safeText(event.customer_name,120),
+    safeText(event.action,64), safeText(event.actor||"owner",24), safeText(event.plan_before,24)||null,
+    safeText(event.plan_after,24)||null, safeText(event.status,24)||null, safeText(event.device_label,80)||null,
+    safeText(event.fingerprint_hint,8)||null, JSON.stringify(event.details||{}), new Date().toISOString()
+  ).run();
+}
 async function activateLicense(payload, env) {
   const key = normalizeLicenseKey(payload?.license_key);
   const fingerprint = String(payload?.device_fingerprint || "").toLowerCase();
@@ -207,7 +240,7 @@ async function activateLicense(payload, env) {
   }
   const keyHash = await sha256(key);
   const license = await env.DB.prepare(
-    "SELECT key_hash, plan, duration_days, expires_at, bound_fingerprint, status FROM licenses WHERE key_hash=?"
+    "SELECT key_hash, plan, duration_days, expires_at, bound_fingerprint, status, customer_name, key_hint FROM licenses WHERE key_hash=?"
   ).bind(keyHash).first();
   if (!license || license.status !== "active") return fail(403, "This activation key is invalid or has been disabled.");
   if (license.expires_at && Date.parse(license.expires_at) <= Date.now()) {
@@ -231,9 +264,9 @@ async function activateLicense(payload, env) {
   await env.DB.prepare("UPDATE devices SET revoked=1 WHERE license_hash=? AND revoked=0").bind(keyHash).run();
   const token = randomToken();
   const tokenHash = await sha256(token);
-  await env.DB.prepare(
-    "INSERT INTO devices (token_hash, device_label, created_at, revoked, license_hash) VALUES (?, ?, ?, 0, ?)"
-  ).bind(tokenHash, safeText(payload.device_label || "IPVerity Desktop", 80), new Date().toISOString(), keyHash).run();
+  const deviceLabel = safeText(payload.device_label || "IPVerity Desktop", 80);
+  await env.DB.prepare("INSERT INTO devices (token_hash, device_label, created_at, revoked, license_hash) VALUES (?, ?, ?, 0, ?)").bind(tokenHash, deviceLabel, new Date().toISOString(), keyHash).run();
+  await recordLicenseActivity(env.DB, { license_hash:keyHash, key_hint:license.key_hint, customer_name:license.customer_name, action:"device.activated", actor:"device", plan_after:license.plan, status:"active", device_label:deviceLabel, fingerprint_hint:fingerprint.slice(0,8) });
   return reply({
     device_token: token,
     license: { plan: license.plan, trial_days: license.duration_days || null, expires_at: expiresAt, status: "active" },
@@ -283,6 +316,9 @@ async function ensureSchema(db) {
   if (!existingLicenseColumns.has("key_hint")) await db.prepare("ALTER TABLE licenses ADD COLUMN key_hint TEXT").run();
   if (!existingLicenseColumns.has("encrypted_key")) await db.prepare("ALTER TABLE licenses ADD COLUMN encrypted_key TEXT").run();
   if (!existingLicenseColumns.has("encrypted_iv")) await db.prepare("ALTER TABLE licenses ADD COLUMN encrypted_iv TEXT").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS license_activity (event_id INTEGER PRIMARY KEY AUTOINCREMENT, license_hash TEXT, key_hint TEXT, customer_name TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'owner', plan_before TEXT, plan_after TEXT, status TEXT, device_label TEXT, fingerprint_hint TEXT, details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_license_activity_created ON license_activity(created_at DESC,event_id DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_license_activity_license ON license_activity(license_hash,created_at DESC)").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS enrollment_daily_limits (
     day TEXT PRIMARY KEY,
     count INTEGER NOT NULL
@@ -991,6 +1027,19 @@ export default {
       if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
         return fail(403, "Administrator authorization failed.");
       }
+      if (request.method === "GET" && path === "/v1/admin/licenses/activity") {
+        const page=Math.max(1,Number.parseInt(url.searchParams.get("page")||"1",10)||1), limit=50, offset=(page-1)*limit;
+        const search=safeText(url.searchParams.get("q"),120), action=safeText(url.searchParams.get("action"),64);
+        const where=[], binds=[];
+        if(search){where.push("(customer_name LIKE ? OR key_hint LIKE ? OR action LIKE ? OR device_label LIKE ?)");const p="%"+search+"%";binds.push(p,p,p,p)}
+        if(action){where.push("action=?");binds.push(action)}
+        const clause=where.length?" WHERE "+where.join(" AND "):"";
+        const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM license_activity"+clause).bind(...binds).first();
+        const rows=await env.DB.prepare("SELECT event_id,key_hint,customer_name,action,actor,plan_before,plan_after,status,device_label,fingerprint_hint,details_json,created_at FROM license_activity"+clause+" ORDER BY created_at DESC,event_id DESC LIMIT ? OFFSET ?").bind(...binds,limit,offset).all();
+        const events=(rows.results||[]).map(row=>({event_id:row.event_id,key_hint:row.key_hint||"",customer_name:row.customer_name||"",action:row.action,actor:row.actor,plan_before:row.plan_before||"",plan_after:row.plan_after||"",status:row.status||"",device_label:row.device_label||"",fingerprint_hint:row.fingerprint_hint||"",details:(()=>{try{return JSON.parse(row.details_json||"{}")}catch{return {}}})(),created_at:row.created_at}));
+        const total=Number(count?.total)||0;
+        return reply({events,total,page,page_size:limit,total_pages:Math.ceil(total/limit)});
+      }
       if (request.method === "GET" && path === "/v1/admin/licenses") {
         const rows = await env.DB.prepare(
           "SELECT key_hash, customer_name, key_hint, plan, duration_days, expires_at, status, bound_fingerprint, created_at, activated_at, encrypted_key, encrypted_iv, (SELECT d.device_label FROM devices d WHERE d.license_hash=licenses.key_hash ORDER BY d.created_at DESC LIMIT 1) AS device_label, (SELECT d.revoked FROM devices d WHERE d.license_hash=licenses.key_hash ORDER BY d.created_at DESC LIMIT 1) AS device_revoked FROM licenses ORDER BY created_at DESC LIMIT 1000"
@@ -1018,11 +1067,12 @@ export default {
         const payload = await bodyJson(request);
         const keyHash = String(payload.key_hash || "");
         if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
-        const row = await env.DB.prepare("SELECT customer_name, encrypted_key, encrypted_iv FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        const row = await env.DB.prepare("SELECT customer_name,key_hint,plan,encrypted_key,encrypted_iv FROM licenses WHERE key_hash=?").bind(keyHash).first();
         if (!row) return fail(404, "License record not found.");
         if (!row.encrypted_key || !row.encrypted_iv) return fail(410, "This older key was created before encrypted key recovery was available and cannot be revealed.");
         try {
           const licenseKey = await decryptLicenseKey(row.encrypted_key, row.encrypted_iv, String(env.IPVERITY_LICENSE_ADMIN_KEY || ""));
+          await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:row.key_hint,customer_name:row.customer_name,action:"license.key_revealed",actor:"owner",plan_after:row.plan,status:"revealed"});
           return reply({ customer_name: row.customer_name || "", license_key: licenseKey });
         } catch {
           return fail(500, "The stored key could not be decrypted. Check that the administrator secret has not changed since this key was created.");
@@ -1034,9 +1084,12 @@ export default {
         const customerName = safeText(payload.customer_name, 120);
         if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
         if (!customerName) return fail(400, "Customer or company name cannot be empty.");
-        const result = await env.DB.prepare("UPDATE licenses SET customer_name=? WHERE key_hash=?").bind(customerName, keyHash).run();
-        if (!result.meta?.changes) return fail(404, "License record not found.");
-        return reply({ status: "updated", customer_name: customerName });
+        const previous=await env.DB.prepare("SELECT customer_name,key_hint,plan,status FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        if(!previous)return fail(404,"License record not found.");
+        const result=await env.DB.prepare("UPDATE licenses SET customer_name=? WHERE key_hash=?").bind(customerName,keyHash).run();
+        if(!result.meta?.changes)return fail(404,"License record not found.");
+        await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:previous.key_hint,customer_name:customerName,action:"license.renamed",actor:"owner",plan_after:previous.plan,status:previous.status,details:{previous_name:previous.customer_name||"",new_name:customerName}});
+        return reply({status:"updated",customer_name:customerName});
       }
       if (request.method === "POST" && path === "/v1/admin/licenses/import") {
         const payload = await bodyJson(request);
@@ -1061,7 +1114,8 @@ export default {
         } catch {
           return fail(409, "This activation key is already registered.");
         }
-        return reply({ status: "imported", customer_name: customerName, plan, message: "Existing activation key imported. Its duration starts when it is first activated." }, 201);
+        await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:keyHint,customer_name:customerName,action:"license.imported",actor:"owner",plan_after:plan,status:"unused",details:{trial_days:plan==="trial"?trialDays:null}});
+        return reply({status:"imported",customer_name:customerName,plan,message:"Existing activation key imported. Its duration starts when it is first activated."},201);
       }
       if (request.method === "POST" && path === "/v1/admin/licenses/upgrade") {
         const payload = await bodyJson(request);
@@ -1071,7 +1125,7 @@ export default {
         if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
         if (!["1_month", "6_months", "1_year", "lifetime", "trial"].includes(plan)) return fail(400, "Choose a valid license plan.");
         if (plan === "trial" && (!Number.isInteger(trialDays) || trialDays < 1 || trialDays > 3650)) return fail(400, "Trial duration must be between 1 and 3650 days.");
-        const license = await env.DB.prepare("SELECT status, activated_at, expires_at FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        const license = await env.DB.prepare("SELECT status,activated_at,expires_at,plan,customer_name,key_hint FROM licenses WHERE key_hash=?").bind(keyHash).first();
         if (!license) return fail(404, "License record not found.");
         if (license.status === "disabled") return fail(409, "Disabled licenses must be reissued by the owner before upgrading.");
         let expiresAt = null;
@@ -1081,18 +1135,20 @@ export default {
           const base = Number.isNaN(previousExpiry.getTime()) || previousExpiry < now ? now : previousExpiry;
           expiresAt = licenseExpiry(plan, base, plan === "trial" ? trialDays : null);
         }
-        await env.DB.prepare("UPDATE licenses SET plan=?, duration_days=?, expires_at=?, status='active' WHERE key_hash=?")
-          .bind(plan, plan === "trial" ? trialDays : null, expiresAt, keyHash).run();
-        return reply({ status: "upgraded", plan, duration_days: plan === "trial" ? trialDays : null, expires_at: expiresAt, message: "Plan updated on the same activation key and existing PC binding retained." });
+        await env.DB.prepare("UPDATE licenses SET plan=?,duration_days=?,expires_at=?,status='active' WHERE key_hash=?").bind(plan,plan==="trial"?trialDays:null,expiresAt,keyHash).run();
+        await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:license.key_hint,customer_name:license.customer_name,action:"license.plan_upgraded",actor:"owner",plan_before:license.plan,plan_after:plan,status:"active",details:{trial_days:plan==="trial"?trialDays:null,expires_at:expiresAt}});
+        return reply({status:"upgraded",plan,duration_days:plan==="trial"?trialDays:null,expires_at:expiresAt,message:"Plan updated on the same activation key and existing PC binding retained."});
       }
       if (request.method === "POST" && path === "/v1/admin/licenses/disable") {
         const payload = await bodyJson(request);
         const keyHash = String(payload.key_hash || "");
         if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
-        const result = await env.DB.prepare("UPDATE licenses SET status='disabled' WHERE key_hash=? AND status='active'").bind(keyHash).run();
-        if (!result.meta?.changes) return fail(404, "No active license was found to disable.");
+        const license=await env.DB.prepare("SELECT customer_name,key_hint,plan FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        const result=await env.DB.prepare("UPDATE licenses SET status='disabled' WHERE key_hash=? AND status='active'").bind(keyHash).run();
+        if(!result.meta?.changes)return fail(404,"No active license was found to disable.");
         await env.DB.prepare("UPDATE devices SET revoked=1 WHERE license_hash=?").bind(keyHash).run();
-        return reply({ status: "disabled" });
+        await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:license?.key_hint,customer_name:license?.customer_name,action:"license.disabled",actor:"owner",plan_before:license?.plan,status:"disabled"});
+        return reply({status:"disabled"});
       }
       if (request.method === "POST" && path === "/v1/admin/licenses") {
         if (!(await adminAuthorized(request, env))) return fail(403, "Administrator authorization failed.");
@@ -1114,8 +1170,9 @@ export default {
         const keyHint = licenseKey.slice(-4);
         await env.DB.prepare(
           "INSERT INTO licenses (key_hash, plan, duration_days, expires_at, status, created_at, customer_name, key_hint, encrypted_key, encrypted_iv) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)"
-        ).bind(keyHash, plan, plan === "trial" ? trialDays : null, expiresAt, new Date().toISOString(), customerName, keyHint, vault.encrypted_key, vault.encrypted_iv).run();
-        return reply({ license_key: licenseKey, customer_name: customerName, plan, trial_days: plan === "trial" ? trialDays : null, expires_at: expiresAt, status: "created", message: "Key generated and stored encrypted for owner-only reveal." }, 201);
+        ).bind(keyHash,plan,plan==="trial"?trialDays:null,expiresAt,new Date().toISOString(),customerName,keyHint,vault.encrypted_key,vault.encrypted_iv).run();
+        await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:keyHint,customer_name:customerName,action:"license.created",actor:"owner",plan_after:plan,status:"unused",details:{trial_days:plan==="trial"?trialDays:null}});
+        return reply({license_key:licenseKey,customer_name:customerName,plan,trial_days:plan==="trial"?trialDays:null,expires_at:expiresAt,status:"created",message:"Key generated and stored encrypted for owner-only reveal."},201);
       }
       if (request.method === "POST" && path === "/v1/licenses/activate") {
         const payload = await bodyJson(request);
@@ -1138,8 +1195,10 @@ export default {
         return reply({ license: row });
       }
       if (request.method === "POST" && path === "/v1/licenses/deactivate") {
+        const device=await env.DB.prepare("SELECT d.license_hash,d.device_label,l.customer_name,l.key_hint,l.plan FROM devices d LEFT JOIN licenses l ON l.key_hash=d.license_hash WHERE d.token_hash=?").bind(deviceHash).first();
         await env.DB.prepare("UPDATE devices SET revoked=1 WHERE token_hash=?").bind(deviceHash).run();
-        return reply({ status: "disconnected", message: "This PC has been disconnected. The license remains bound to this PC." });
+        if(device?.license_hash)await recordLicenseActivity(env.DB,{license_hash:device.license_hash,key_hint:device.key_hint,customer_name:device.customer_name,action:"device.disconnected",actor:"device",plan_after:device.plan,status:"disconnected",device_label:device.device_label});
+        return reply({status:"disconnected",message:"This PC has been disconnected. The license remains bound to this PC."});
       }
       if (request.method === "GET" && path === "/v1/usage/ai") {
         return reply({ usage: await readAiDailyUsage(env.DB, env) });
