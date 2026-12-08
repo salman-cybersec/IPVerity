@@ -239,3 +239,16 @@ def fetch_central_security_news(*, device_token: str) -> dict:
         "checked_at": result.get("checked_at"),
         "notice": str(result.get("notice", ""))[:240],
     }
+
+
+def fetch_cloudflare_usage(*, device_token: str) -> dict:
+    """Fetch owner-approved Cloudflare D1 storage and 24-hour analytics."""
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the IPVerity private service.")
+    result = _request("GET", "/v1/usage/cloudflare", token=device_token, timeout=20.0)
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        raise PrivateServiceError("The private service returned invalid Cloudflare usage data.")
+    if usage.get("configured") is False:
+        raise PrivateServiceError(str(usage.get("detail") or "Cloudflare monitoring is not configured.")[:240])
+    return usage
