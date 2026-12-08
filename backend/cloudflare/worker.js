@@ -122,7 +122,7 @@ const el=id=>document.getElementById(id);
 function say(message,error=false){el('status').textContent=message;el('status').className='status-message'+(error?' error':'')}
 function date(value){if(!value)return '—';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString()}
 function planName(value,days){return value==='trial'?'Trial ('+(days||'?')+' days)':({'1_month':'1 Month','6_months':'6 Months','1_year':'1 Year',lifetime:'Lifetime'}[value]||value)}
-async function api(path,body,method){let response;try{response=await fetch(path,{method:method||'GET',cache:'no-store',credentials:'same-origin',headers:{...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(error){throw new Error('Server se connection nahi ho saka. Internet check karke dobara try karein.')}let data;try{data=await response.json()}catch{throw new Error('Server ne readable response nahi diya. Page refresh karke dobara login karein.')}if(!response.ok)throw new Error(data.detail||('Request failed ('+response.status+')'));return data}
+async function api(path,body,method){let response;try{response=await fetch(path,{method:method||'GET',cache:'no-store',credentials:'same-origin',headers:{...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(error){throw new Error('Unable to connect to the server. Check your internet connection and try again.')}let data;try{data=await response.json()}catch{throw new Error('The server returned an unreadable response. Refresh the page and sign in again.')}if(!response.ok)throw new Error(data.detail||('Request failed ('+response.status+')'));return data}
 function render(){
  const q=el('search').value.trim().toLowerCase(),sf=el('statusFilter').value,pf=el('planFilter').value;
  const filtered=licenses.filter(x=>(!q||[x.customer_name,x.key_hint,x.plan,x.status].join(' ').toLowerCase().includes(q))&&(!sf||x.display_status===sf)&&(!pf||x.plan===pf));
@@ -156,7 +156,7 @@ async function adminAuthorized(request, env) {
   const expected = String(env.IPVERITY_LICENSE_ADMIN_KEY || "");
   const supplied = String(request.headers.get("x-ipverity-admin-key") || "");
   if (expected.length >= 32 && supplied.length >= 32 && (await sha256(supplied)) === (await sha256(expected))) return true;
-  const match = (request.headers.get("cookie") || "").match(/(?:^|;\\s*)ipverity_owner_session=([^;]+)/);
+  const match = (request.headers.get("cookie") || "").match(/(?:^|;\s*)ipverity_owner_session=([^;]+)/);
   if (!match || expected.length < 32) return false;
   const [expiryText, signature] = decodeURIComponent(match[1]).split(".");
   const expiry = Number(expiryText);
