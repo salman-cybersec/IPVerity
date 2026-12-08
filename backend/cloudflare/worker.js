@@ -60,35 +60,73 @@ function licenseExpiry(plan, now = new Date(), durationDays = null) {
 function ownerLicensePage() {
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IPVerity License Manager</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172033;font:15px Segoe UI,Arial,sans-serif}
-main{max-width:620px;margin:7vh auto;padding:28px;background:#fff;border:1px solid #dce2ec;border-radius:16px;box-shadow:0 12px 36px #15223b12}
-h1{margin:0 0 8px;font-size:25px}p{color:#596579;line-height:1.55}label{display:block;margin:18px 0 7px;font-weight:600}
-input,select,button{width:100%;padding:12px;border:1px solid #cbd4e1;border-radius:8px;font:inherit}
-button{margin-top:20px;background:#1e5db7;color:#fff;border:0;font-weight:700;cursor:pointer}button:disabled{opacity:.6;cursor:wait}
-#result{display:none;margin-top:20px;padding:16px;background:#f0f7ff;border:1px solid #b9d7ff;border-radius:10px}
-#key{font:700 15px Consolas,monospace;overflow-wrap:anywhere;color:#123d79}
-small{color:#64748b}.warn{color:#9a3412}
-</style></head><body><main><h1>IPVerity License Manager</h1>
-<p>Owner-only page. Generate a single-PC activation key from any browser. The administrator secret is used for this session only and is never saved by this page.</p>
-<label for="admin">Administrator secret</label><input id="admin" type="password" autocomplete="off" placeholder="Enter Worker admin secret">
-<label for="plan">License duration</label><select id="plan">
-<option value="1_month">1 month</option><option value="6_months">6 months</option><option value="1_year">1 year</option><option value="lifetime">Lifetime</option><option value="trial">Free trial (owner only)</option></select>
-<div id="trialBox" hidden><label for="days">Trial duration in days</label><input id="days" type="number" min="1" max="3650" value="3"></div>
-<button id="generate">Generate activation key</button><p id="status" role="status"></p>
-<section id="result"><strong>New activation key</strong><p id="key"></p><button type="button" id="copy">Copy key</button><p class="warn"><small>Copy and deliver this key securely. It is shown only once and cannot be recovered later.</small></p></section>
-</main><script>
-const plan=document.getElementById('plan'),trial=document.getElementById('trialBox'),btn=document.getElementById('generate'),status=document.getElementById('status'),result=document.getElementById('result'),key=document.getElementById('key');
-plan.addEventListener('change',()=>trial.hidden=plan.value!=='trial');
-btn.addEventListener('click',async()=>{const secret=document.getElementById('admin').value.trim();if(secret.length<32){status.textContent='Enter the administrator secret (at least 32 characters).';return}
-const body={plan:plan.value};if(plan.value==='trial')body.trial_days=Number(document.getElementById('days').value);
-if(plan.value==='trial'&&(!Number.isInteger(body.trial_days)||body.trial_days<1||body.trial_days>3650)){status.textContent='Choose a trial from 1 to 3650 days.';return}
-btn.disabled=true;status.textContent='Generating key…';result.style.display='none';
-try{const response=await fetch('/v1/admin/licenses',{method:'POST',headers:{'content-type':'application/json','x-ipverity-admin-key':secret},body:JSON.stringify(body)});
-const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not generate the key.');
-key.textContent=data.license_key;result.style.display='block';status.textContent='Key generated. Copy it now; it will not be displayed again.';document.getElementById('admin').value='';
-}catch(error){status.textContent=error.message||'Request failed.'}finally{btn.disabled=false}});
-document.getElementById('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(key.textContent);status.textContent='Activation key copied.'}catch{status.textContent='Select and copy the key manually.'}});
+<title>IPVerity License Dashboard</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#182235;font:14px Segoe UI,Arial,sans-serif}
+main{max-width:1180px;margin:32px auto;padding:0 20px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{font-size:27px;margin:0 0 6px}.muted{color:#657187}.panel{background:#fff;border:1px solid #dce2eb;border-radius:13px;padding:20px;margin:18px 0;box-shadow:0 5px 18px #17243a08}
+label{display:block;font-weight:650;margin:12px 0 6px}input,select,button{font:inherit;border:1px solid #cbd4df;border-radius:8px;padding:11px;background:#fff;color:#172033}
+input,select{width:100%}button{cursor:pointer;font-weight:650}button.primary{background:#245db5;color:white;border-color:#245db5}button:disabled{opacity:.55;cursor:wait}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stat{background:#f8faff;border:1px solid #e2e9f3;padding:14px;border-radius:10px}.stat strong{display:block;font-size:24px;margin-top:5px}
+.formgrid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;align-items:end}.formgrid button{width:100%}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.toolbar input{max-width:340px}.toolbar select{max-width:190px}
+.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:850px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #e8edf3;vertical-align:middle}th{font-size:12px;color:#66748a;background:#f8faff}
+.key{font:12px Consolas,monospace;white-space:nowrap}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#edf2f8;font-size:12px}.active{background:#e7f7ee;color:#17643b}.disabled,.expired{background:#fff0ef;color:#a22b2b}.unused{background:#eaf2ff;color:#2456a2}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:12px}.danger{color:#a22b2b;border-color:#efc8c8}
+#status{min-height:20px;margin:12px 0 0;color:#536176}.error{color:#b42318!important}.trialbox[hidden]{display:none}
+@media(max-width:760px){main{margin:18px auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr}.top{align-items:flex-start}}
+</style></head><body><main>
+<div class="top"><div><h1>IPVerity License Dashboard</h1><div class="muted">Owner control center · customer keys, plans, activations and expiry</div></div><div class="muted">Private owner access</div></div>
+<section class="panel"><label for="admin">Administrator secret</label><div style="display:flex;gap:9px;flex-wrap:wrap"><input id="admin" type="password" autocomplete="off" placeholder="Enter IPVERITY_LICENSE_ADMIN_KEY" style="flex:1;min-width:240px"><button id="load" class="primary">Unlock dashboard</button></div><div class="muted" style="margin-top:8px">Secret is kept only in this page's memory and is not saved in browser storage.</div><div id="status" role="status"></div></section>
+<div id="workspace" hidden>
+<div class="grid">
+<div class="stat"><span class="muted">Total keys</span><strong id="total">0</strong></div>
+<div class="stat"><span class="muted">Unused</span><strong id="unusedCount">0</strong></div>
+<div class="stat"><span class="muted">Active / bound</span><strong id="activeCount">0</strong></div>
+<div class="stat"><span class="muted">Expired / disabled</span><strong id="inactiveCount">0</strong></div>
+</div>
+<section class="panel"><h2 style="margin:0 0 4px">Generate activation key</h2><div class="muted">Add a customer name so every license is easy to identify later.</div>
+<div class="formgrid">
+<div><label for="customer">Customer / company name</label><input id="customer" maxlength="120" placeholder="e.g. Customer name or company"></div>
+<div><label for="plan">Plan</label><select id="plan"><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Free Trial</option></select></div>
+<div id="trialBox" class="trialbox" hidden><label for="days">Trial days</label><input id="days" type="number" min="1" max="3650" value="3"></div>
+<div><button id="generate" class="primary">Generate key</button></div>
+</div><div id="newKeyBox" hidden style="margin-top:14px;padding:14px;background:#f0f6ff;border:1px solid #cbdcf8;border-radius:9px"><strong>New activation key</strong><div id="newKey" class="key" style="margin:10px 0;overflow-wrap:anywhere"></div><div class="actions"><button id="copyNew">Copy key</button><button id="hideNew">Hide key</button></div><div class="muted" style="margin-top:8px">This key is encrypted for owner-only reveal in this dashboard. Keep the administrator secret private.</div></div>
+</section>
+<section class="panel"><div class="top"><div><h2 style="margin:0">All licenses</h2><div class="muted">Search by customer, key ending, plan or status.</div></div><button id="refresh">Refresh list</button></div>
+<div class="toolbar"><input id="search" placeholder="Search licenses…"><select id="statusFilter"><option value="">All statuses</option><option value="unused">Unused</option><option value="active">Active</option><option value="expired">Expired</option><option value="disabled">Disabled</option></select><select id="planFilter"><option value="">All plans</option><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Trial</option></select></div>
+<div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
+</div></main>
+<script>
+let adminKey='',licenses=[];
+const el=id=>document.getElementById(id);
+function say(message,error=false){el('status').textContent=message;el('status').className=error?'error':''}
+function date(value){if(!value)return '—';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString()}
+function planName(value,days){return value==='trial'?'Trial ('+(days||'?')+' days)':({1_month:'1 Month',6_months:'6 Months',1_year:'1 Year',lifetime:'Lifetime'}[value]||value)}
+async function api(path,body,method){const response=await fetch(path,{method:method||'GET',headers:{'x-ipverity-admin-key':adminKey,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Request failed');return data}
+function render(){
+ const q=el('search').value.trim().toLowerCase(),sf=el('statusFilter').value,pf=el('planFilter').value;
+ const filtered=licenses.filter(x=>(!q||[x.customer_name,x.key_hint,x.plan,x.status].join(' ').toLowerCase().includes(q))&&(!sf||x.display_status===sf)&&(!pf||x.plan===pf));
+ el('total').textContent=licenses.length;
+ el('unusedCount').textContent=licenses.filter(x=>x.display_status==='unused').length;
+ el('activeCount').textContent=licenses.filter(x=>x.display_status==='active').length;
+ el('inactiveCount').textContent=licenses.filter(x=>['expired','disabled'].includes(x.display_status)).length;
+ el('rows').innerHTML=filtered.length?filtered.map(x=>{
+ const status=x.display_status,label=status==='unused'?'Unused':status.charAt(0).toUpperCase()+status.slice(1);
+ const masked=x.key_hint?'IPV-••••-••••-'+x.key_hint:'IPV-•••••••• (legacy)';
+ const device=x.bound_fingerprint?'Bound · '+x.bound_fingerprint.slice(0,8)+'…':'Not activated';
+ return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+'<button data-rename="'+x.key_hash+'" data-current-name="'+escapeHtml(x.customer_name||'')+'">Edit name</button>'+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
+ }).join(''):'<tr><td colspan="9" class="muted">No matching licenses.</td></tr>';
+}
+function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false}
+el('load').onclick=async()=>{adminKey=el('admin').value.trim();if(adminKey.length<32){say('Administrator secret must be at least 32 characters.',true);return}try{await loadList();say('Dashboard unlocked. License records loaded.')}catch(e){say(e.message,true);adminKey=''}};
+el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
+el('plan').onchange=()=>{el('trialBox').hidden=el('plan').value!=='trial'};
+el('generate').onclick=async()=>{const customer_name=el('customer').value.trim();if(!customer_name){say('Enter a customer or company name first.',true);return}const body={customer_name,plan:el('plan').value};if(body.plan==='trial')body.trial_days=Number(el('days').value);try{el('generate').disabled=true;const data=await api('/v1/admin/licenses',body,'POST');el('newKey').textContent=data.license_key;el('newKeyBox').hidden=false;el('customer').value='';say('Key generated and saved. You can reveal it later from this dashboard.');await loadList()}catch(e){say(e.message,true)}finally{el('generate').disabled=false}};
+el('copyNew').onclick=async()=>{try{await navigator.clipboard.writeText(el('newKey').textContent);say('Activation key copied.')}catch{say('Clipboard unavailable. Select and copy the key manually.',true)}};
+el('hideNew').onclick=()=>{el('newKey').textContent='';el('newKeyBox').hidden=true};
+el('search').oninput=render;el('statusFilter').onchange=render;el('planFilter').onchange=render;
+el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal]'),disable=event.target.closest('[data-disable]'),rename=event.target.closest('[data-rename]');if(rename){const name=prompt('Customer or company name:',rename.dataset.currentName||'');if(name===null)return;try{await api('/v1/admin/licenses/rename',{key_hash:rename.dataset.rename,customer_name:name},'POST');say('Customer name updated.');await loadList()}catch(e){say(e.message,true)}}if(reveal){try{const data=await api('/v1/admin/licenses/reveal',{key_hash:reveal.dataset.reveal},'POST');const value=prompt('Activation key for '+(data.customer_name||'customer')+'. Copy it securely:',data.license_key);if(value!==null)say('Key revealed. Keep it private.')}catch(e){say(e.message,true)}}if(disable){if(!confirm('Disable this activation key? It will no longer activate or use protected services.'))return;try{await api('/v1/admin/licenses/disable',{key_hash:disable.dataset.disable},'POST');say('License disabled.');await loadList()}catch(e){say(e.message,true)}}};
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
 }
 async function adminAuthorized(request, env) {
@@ -97,6 +135,26 @@ async function adminAuthorized(request, env) {
   if (expected.length < 32 || supplied.length < 32) return false;
   return (await sha256(supplied)) === (await sha256(expected));
 }
+async function licenseVaultKey(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("IPVerity license vault v1:" + secret));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function encryptLicenseKey(value, secret) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await licenseVaultKey(secret);
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  return {
+    encrypted_key: btoa(String.fromCharCode(...new Uint8Array(encrypted))),
+    encrypted_iv: btoa(String.fromCharCode(...iv)),
+  };
+}
+async function decryptLicenseKey(encrypted, ivValue, secret) {
+  const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  const key = await licenseVaultKey(secret);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(ivValue) }, key, decode(encrypted));
+  return new TextDecoder().decode(plain);
+}
+
 async function activateLicense(payload, env) {
   const key = normalizeLicenseKey(payload?.license_key);
   const fingerprint = String(payload?.device_fingerprint || "").toLowerCase();
@@ -175,6 +233,12 @@ async function ensureSchema(db) {
     created_at TEXT NOT NULL,
     activated_at TEXT
   )`).run();
+  const licenseColumns = await db.prepare("PRAGMA table_info(licenses)").all();
+  const existingLicenseColumns = new Set((licenseColumns.results || []).map((column) => column.name));
+  if (!existingLicenseColumns.has("customer_name")) await db.prepare("ALTER TABLE licenses ADD COLUMN customer_name TEXT NOT NULL DEFAULT ''").run();
+  if (!existingLicenseColumns.has("key_hint")) await db.prepare("ALTER TABLE licenses ADD COLUMN key_hint TEXT").run();
+  if (!existingLicenseColumns.has("encrypted_key")) await db.prepare("ALTER TABLE licenses ADD COLUMN encrypted_key TEXT").run();
+  if (!existingLicenseColumns.has("encrypted_iv")) await db.prepare("ALTER TABLE licenses ADD COLUMN encrypted_iv TEXT").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS enrollment_daily_limits (
     day TEXT PRIMARY KEY,
     count INTEGER NOT NULL
@@ -869,9 +933,69 @@ export default {
       }
       await ensureSchema(env.DB);
       await cleanupExpiredOperationalData(env.DB);
+      if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
+        return fail(403, "Administrator authorization failed.");
+      }
+      if (request.method === "GET" && path === "/v1/admin/licenses") {
+        const rows = await env.DB.prepare(
+          "SELECT key_hash, customer_name, key_hint, plan, duration_days, expires_at, status, bound_fingerprint, created_at, activated_at, encrypted_key, encrypted_iv FROM licenses ORDER BY created_at DESC LIMIT 1000"
+        ).all();
+        const now = Date.now();
+        const licenses = [];
+        for (const row of rows.results || []) {
+          let status = row.status;
+          if (status === "active" && row.expires_at && Date.parse(row.expires_at) <= now) {
+            status = "expired";
+            await env.DB.prepare("UPDATE licenses SET status='expired' WHERE key_hash=? AND status='active'").bind(row.key_hash).run();
+          }
+          licenses.push({
+            key_hash: row.key_hash, customer_name: row.customer_name || "", key_hint: row.key_hint || "",
+            plan: row.plan, duration_days: row.duration_days, expires_at: row.expires_at,
+            status, display_status: status === "active" ? (row.activated_at ? "active" : "unused") : status,
+            bound_fingerprint: row.bound_fingerprint, created_at: row.created_at, activated_at: row.activated_at,
+            has_recoverable_key: Boolean(row.encrypted_key && row.encrypted_iv),
+          });
+        }
+        return reply({ licenses, total: licenses.length });
+      }
+      if (request.method === "POST" && path === "/v1/admin/licenses/reveal") {
+        const payload = await bodyJson(request);
+        const keyHash = String(payload.key_hash || "");
+        if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
+        const row = await env.DB.prepare("SELECT customer_name, encrypted_key, encrypted_iv FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        if (!row) return fail(404, "License record not found.");
+        if (!row.encrypted_key || !row.encrypted_iv) return fail(410, "This older key was created before encrypted key recovery was available and cannot be revealed.");
+        try {
+          const licenseKey = await decryptLicenseKey(row.encrypted_key, row.encrypted_iv, String(env.IPVERITY_LICENSE_ADMIN_KEY || ""));
+          return reply({ customer_name: row.customer_name || "", license_key: licenseKey });
+        } catch {
+          return fail(500, "The stored key could not be decrypted. Check that the administrator secret has not changed since this key was created.");
+        }
+      }
+      if (request.method === "POST" && path === "/v1/admin/licenses/rename") {
+        const payload = await bodyJson(request);
+        const keyHash = String(payload.key_hash || "");
+        const customerName = safeText(payload.customer_name, 120);
+        if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
+        if (!customerName) return fail(400, "Customer or company name cannot be empty.");
+        const result = await env.DB.prepare("UPDATE licenses SET customer_name=? WHERE key_hash=?").bind(customerName, keyHash).run();
+        if (!result.meta?.changes) return fail(404, "License record not found.");
+        return reply({ status: "updated", customer_name: customerName });
+      }
+      if (request.method === "POST" && path === "/v1/admin/licenses/disable") {
+        const payload = await bodyJson(request);
+        const keyHash = String(payload.key_hash || "");
+        if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
+        const result = await env.DB.prepare("UPDATE licenses SET status='disabled' WHERE key_hash=? AND status='active'").bind(keyHash).run();
+        if (!result.meta?.changes) return fail(404, "No active license was found to disable.");
+        await env.DB.prepare("UPDATE devices SET revoked=1 WHERE license_hash=?").bind(keyHash).run();
+        return reply({ status: "disabled" });
+      }
       if (request.method === "POST" && path === "/v1/admin/licenses") {
         if (!(await adminAuthorized(request, env))) return fail(403, "Administrator authorization failed.");
         const payload = await bodyJson(request);
+        const customerName = safeText(payload.customer_name, 120);
+        if (!customerName) return fail(400, "Enter a customer or company name.");
         const plan = String(payload.plan || "");
         const trialDays = Number(payload.trial_days);
         if (!["1_month", "6_months", "1_year", "lifetime", "trial"].includes(plan)) {
@@ -883,10 +1007,12 @@ export default {
         const expiresAt = null; // The license clock starts on first activation.
         const licenseKey = randomLicenseKey();
         const keyHash = await sha256(normalizeLicenseKey(licenseKey));
+        const vault = await encryptLicenseKey(licenseKey, String(env.IPVERITY_LICENSE_ADMIN_KEY || ""));
+        const keyHint = licenseKey.slice(-4);
         await env.DB.prepare(
-          "INSERT INTO licenses (key_hash, plan, duration_days, expires_at, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)"
-        ).bind(keyHash, plan, plan === "trial" ? trialDays : null, expiresAt, new Date().toISOString()).run();
-        return reply({ license_key: licenseKey, plan, trial_days: plan === "trial" ? trialDays : null, expires_at: expiresAt, status: "created", message: "Copy this key now. It is displayed only once." }, 201);
+          "INSERT INTO licenses (key_hash, plan, duration_days, expires_at, status, created_at, customer_name, key_hint, encrypted_key, encrypted_iv) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)"
+        ).bind(keyHash, plan, plan === "trial" ? trialDays : null, expiresAt, new Date().toISOString(), customerName, keyHint, vault.encrypted_key, vault.encrypted_iv).run();
+        return reply({ license_key: licenseKey, customer_name: customerName, plan, trial_days: plan === "trial" ? trialDays : null, expires_at: expiresAt, status: "created", message: "Key generated and stored encrypted for owner-only reveal." }, 201);
       }
       if (request.method === "POST" && path === "/v1/licenses/activate") {
         const payload = await bodyJson(request);
