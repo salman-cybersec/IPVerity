@@ -19,9 +19,12 @@ ArchitecturesAllowed=x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\\packaging\\ipverity.ico
+SetupIconFile=..\packaging\ipverity.ico
 UninstallDisplayName={#MyAppName}
+Uninstallable=yes
+UsePreviousAppDir=yes
 CloseApplications=yes
+CloseApplicationsFilter=IPVerity.exe
 RestartApplications=no
 
 [Tasks]
@@ -29,6 +32,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\dist\IPVerity\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Dirs]
+; Keep the user's SQLite history, preferences and other local application data on uninstall.
+Name: "{localappdata}\IPVerity"; Flags: uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
