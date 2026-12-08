@@ -23,7 +23,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinea
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
-    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -1664,7 +1664,7 @@ class MainWindow(QMainWindow):
         self.support_idle_notice.setWordWrap(True)
         self.support_idle_notice.hide()
         layout.addWidget(self.support_idle_notice)
-        description = QLabel("Ask about IPVerity scans, IP intelligence, reports, settings, installation, and troubleshooting. This built-in assistant does not use a paid AI service.")
+        description = QLabel("Ask about IPVerity scans, IP intelligence, reports, settings, installation, and troubleshooting. Messages are handled by the online IPVerity Support service.")
         description.setWordWrap(True)
         description.setObjectName("muted")
         layout.addWidget(description)
@@ -1707,11 +1707,26 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setReadOnly(True)
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
+        self.support_typing_indicator = QLabel("")
+        self.support_typing_indicator.setObjectName("muted")
+        self.support_typing_indicator.hide()
+        layout.addWidget(self.support_typing_indicator)
+        self.support_typing_timer = QTimer(self)
+        self.support_typing_timer.setInterval(420)
+        self.support_typing_timer.timeout.connect(self._animate_support_typing)
+        self._support_typing_frame = 0
         composer = QHBoxLayout()
         self.support_input = QLineEdit()
         self.support_input.setPlaceholderText("Ask an IPVerity support question…")
         self.support_input.setMaxLength(2000)
         self.support_input.returnPressed.connect(self.send_support_message)
+        self.support_emoji_button = QPushButton("☺")
+        self.support_emoji_button.setToolTip("Insert emoji")
+        emoji_menu = QMenu(self.support_emoji_button)
+        for emoji in ("🙂", "😊", "👍", "🙏", "❤️", "🎉", "😕", "😢", "😂", "😉", "💡", "🔒"):
+            emoji_menu.addAction(emoji, lambda value=emoji: self.support_input.insert(value))
+        self.support_emoji_button.setMenu(emoji_menu)
+        composer.addWidget(self.support_emoji_button)
         self.support_input.textEdited.connect(self._reset_support_idle_timers)
         self.support_idle_prompt_timer = QTimer(self)
         self.support_idle_prompt_timer.setSingleShot(True)
@@ -2219,6 +2234,28 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error, ValueError, CredentialStoreError) as exc:
             QMessageBox.critical(self, "Support error", f"The support message could not be saved: {exc}")
 
+    def _set_support_typing(self, active: bool) -> None:
+        """Show animated three-dot feedback only while the online request is running."""
+        indicator = getattr(self, "support_typing_indicator", None)
+        timer = getattr(self, "support_typing_timer", None)
+        if indicator is None or timer is None:
+            return
+        if active:
+            self._support_typing_frame = 0
+            indicator.setText("Assistant is typing")
+            indicator.show()
+            timer.start()
+        else:
+            timer.stop()
+            indicator.hide()
+
+    def _animate_support_typing(self) -> None:
+        indicator = getattr(self, "support_typing_indicator", None)
+        if indicator is None or not indicator.isVisible():
+            return
+        self._support_typing_frame = (self._support_typing_frame + 1) % 4
+        indicator.setText("Assistant is typing" + "." * self._support_typing_frame)
+
     def retry_support_message(self) -> None:
         """Retry the last unanswered message against the online assistant."""
         if getattr(self, "_support_ticket_closed", False):
@@ -2248,6 +2285,7 @@ class MainWindow(QMainWindow):
             self.support_retry_button.hide()
             self.support_idle_notice.setText("Connecting to the online IPVerity Assistant…")
             self.support_idle_notice.show()
+            self._set_support_typing(True)
             worker = _SupportChatWorker(messages, token, self)
             self._support_chat_worker = worker
             worker.succeeded.connect(self._handle_online_support_reply)
@@ -2257,6 +2295,7 @@ class MainWindow(QMainWindow):
             self._handle_online_support_error(str(exc))
 
     def _handle_online_support_reply(self, result: dict) -> None:
+        self._set_support_typing(False)
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
             return
@@ -2292,6 +2331,7 @@ class MainWindow(QMainWindow):
 
     def _handle_online_support_error(self, message: str) -> None:
         """Show a clear online connection error; never answer from the local KB."""
+        self._set_support_typing(False)
         self.support_input.setEnabled(True)
         self.support_send_button.setEnabled(True)
         self.support_retry_button.show()
