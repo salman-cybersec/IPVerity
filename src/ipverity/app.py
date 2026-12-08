@@ -4143,55 +4143,6 @@ class MainWindow(QMainWindow):
         self.report_status.setObjectName("muted")
         layout.addWidget(self.report_status)
 
-        monitor_heading = QLabel("Cloudflare Infrastructure Monitor")
-        monitor_heading.setObjectName("sectionTitle")
-        layout.addWidget(monitor_heading)
-        monitor_description = QLabel(
-            "Live D1 storage and account usage, plus Cloudflare-reported rows read and written over the last 24 hours. "
-            "Monitoring credentials stay on the Worker and are never stored in this desktop app."
-        )
-        monitor_description.setWordWrap(True)
-        monitor_description.setObjectName("muted")
-        layout.addWidget(monitor_description)
-        monitor_controls = QHBoxLayout()
-        self.cloudflare_usage_status = QLabel("Cloudflare monitoring has not been checked yet.")
-        self.cloudflare_usage_status.setObjectName("muted")
-        monitor_controls.addWidget(self.cloudflare_usage_status, 1)
-        self.cloudflare_usage_refresh = QPushButton("Refresh Cloudflare usage")
-        self.cloudflare_usage_refresh.clicked.connect(self.start_cloudflare_usage_refresh)
-        monitor_controls.addWidget(self.cloudflare_usage_refresh)
-        layout.addLayout(monitor_controls)
-        monitor_grid = QGridLayout()
-        self.cloudflare_usage_values = {}
-        for index, (key, title) in enumerate((
-            ("database_storage", "DATABASE STORAGE"),
-            ("account_storage", "ACCOUNT STORAGE"),
-            ("rows_read", "ROWS READ · 24H"),
-            ("rows_written", "ROWS WRITTEN · 24H"),
-            ("read_queries", "READ QUERIES · 24H"),
-            ("write_queries", "WRITE QUERIES · 24H"),
-        )):
-            panel = QFrame()
-            panel.setObjectName("panel")
-            panel_layout = QVBoxLayout(panel)
-            panel_layout.setContentsMargins(14, 12, 14, 12)
-            value = QLabel("—")
-            value.setObjectName("metricValue")
-            caption = QLabel(title)
-            caption.setObjectName("muted")
-            panel_layout.addWidget(value)
-            panel_layout.addWidget(caption)
-            monitor_grid.addWidget(panel, index // 3, index % 3)
-            self.cloudflare_usage_values[key] = value
-        layout.addLayout(monitor_grid)
-        monitor_note = QLabel(
-            "Warnings appear at the configured threshold (default 80%); critical status begins at 90%. "
-            "D1 does not impose a fixed row-count ceiling per table: storage and daily read/write quotas are the relevant limits. "
-            "No customer, device, or support records are automatically deleted by this monitor."
-        )
-        monitor_note.setWordWrap(True)
-        monitor_note.setObjectName("muted")
-        layout.addWidget(monitor_note)
         layout.addStretch()
         return tab
 
@@ -4481,6 +4432,55 @@ class MainWindow(QMainWindow):
         local_note.setWordWrap(True)
         local_note.setObjectName("muted")
         layout.addWidget(local_note)
+        monitor_heading = QLabel("Cloudflare Infrastructure Monitor")
+        monitor_heading.setObjectName("sectionTitle")
+        layout.addWidget(monitor_heading)
+        monitor_description = QLabel(
+            "Live D1 storage and account usage, plus Cloudflare-reported rows read and written over the last 24 hours. "
+            "Monitoring credentials stay on the Worker and are never stored in this desktop app."
+        )
+        monitor_description.setWordWrap(True)
+        monitor_description.setObjectName("muted")
+        layout.addWidget(monitor_description)
+        monitor_controls = QHBoxLayout()
+        self.cloudflare_usage_status = QLabel("Cloudflare monitoring has not been checked yet.")
+        self.cloudflare_usage_status.setObjectName("muted")
+        monitor_controls.addWidget(self.cloudflare_usage_status, 1)
+        self.cloudflare_usage_refresh = QPushButton("Refresh Cloudflare usage")
+        self.cloudflare_usage_refresh.clicked.connect(self.start_cloudflare_usage_refresh)
+        monitor_controls.addWidget(self.cloudflare_usage_refresh)
+        layout.addLayout(monitor_controls)
+        monitor_grid = QGridLayout()
+        self.cloudflare_usage_values = {}
+        for index, (key, title) in enumerate((
+            ("database_storage", "DATABASE STORAGE"),
+            ("account_storage", "ACCOUNT STORAGE"),
+            ("rows_read", "ROWS READ · 24H"),
+            ("rows_written", "ROWS WRITTEN · 24H"),
+            ("read_queries", "READ QUERIES · 24H"),
+            ("write_queries", "WRITE QUERIES · 24H"),
+        )):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            panel_layout.setContentsMargins(14, 12, 14, 12)
+            value = QLabel("—")
+            value.setObjectName("metricValue")
+            caption = QLabel(title)
+            caption.setObjectName("muted")
+            panel_layout.addWidget(value)
+            panel_layout.addWidget(caption)
+            monitor_grid.addWidget(panel, index // 3, index % 3)
+            self.cloudflare_usage_values[key] = value
+        layout.addLayout(monitor_grid)
+        monitor_note = QLabel(
+            "Warnings appear at the configured threshold (default 80%); critical status begins at 90%. "
+            "D1 does not impose a fixed row-count ceiling per table: storage and daily read/write quotas are the relevant limits. "
+            "No customer, device, or support records are automatically deleted by this monitor."
+        )
+        monitor_note.setWordWrap(True)
+        monitor_note.setObjectName("muted")
+        layout.addWidget(monitor_note)
         layout.addStretch()
         return tab
 
