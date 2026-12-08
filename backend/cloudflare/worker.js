@@ -117,7 +117,7 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
 <section class="panel" id="activityPanel">
  <div class="top"><div><h2 style="margin:0">License Activity &amp; Audit Log</h2><div class="muted">Append-only history of license and device events. Sensitive keys and full fingerprints are never displayed.</div></div><strong id="activityCount" class="muted">0 events</strong></div>
- <div class="toolbar"><input id="activitySearch" placeholder="Search customer, key ending, action or device…"><select id="activityAction"><option value="">All activity</option><option value="license.created">Key generated</option><option value="license.imported">Key imported</option><option value="license.renamed">Customer renamed</option><option value="license.plan_upgraded">Plan upgraded</option><option value="license.disabled">License disabled</option><option value="license.key_revealed">Key revealed</option><option value="device.activated">Device activated</option><option value="device.disconnected">Device disconnected</option></select><button id="activityRefresh">Refresh activity</button></div>
+ <div class="toolbar"><input id="activitySearch" placeholder="Search customer, key ending, action or device…"><select id="activityAction"><option value="">All activity</option><option value="license.created">Key generated</option><option value="license.imported">Key imported</option><option value="license.renamed">Customer renamed</option><option value="license.plan_upgraded">Plan upgraded</option><option value="license.disabled">License disabled</option><option value="license.key_revealed">Key revealed</option><option value="device.activated">Device activated</option><option value="device.disconnected">Device disconnected</option></select><button id="activityRefresh">Refresh activity</button><button id="activityExport">Export CSV</button></div>
  <div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Date / time</th><th>Event</th><th>Customer</th><th>Key ending</th><th>Plan</th><th>Status</th><th>Device / details</th></tr></thead><tbody id="activityRows"><tr><td colspan="7" class="muted">Loading activity…</td></tr></tbody></table></div>
  <div class="top" style="margin-top:12px"><span id="activityPageLabel" class="muted">Page 1 of 1</span><div class="actions"><button id="activityPrev" disabled>Previous</button><button id="activityNext" disabled>Next</button></div></div>
 </section>
@@ -158,10 +158,37 @@ function renderActivity(events){
  el('activityPrev').disabled=activityPage<=1;el('activityNext').disabled=activityPage>=Math.max(1,Math.ceil(activityTotal/50));
 }
 async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/licenses/activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
+ function csvCell(value){let s=String(value??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+async function exportActivityCsv(){
+ const button=el('activityExport'),q=el('activitySearch').value.trim(),action=el('activityAction').value;
+ button.disabled=true;button.textContent='Preparing CSV…';
+ try{
+  const firstParams=new URLSearchParams({page:'1'});if(q)firstParams.set('q',q);if(action)firstParams.set('action',action);
+  const first=await api('/v1/admin/licenses/activity?'+firstParams.toString()),total=Number(first.total)||0;
+  const limit=Math.min(total,5000),events=[...(first.events||[])];
+  const pages=Math.ceil(limit/50);
+  for(let page=2;page<=pages;page++){
+   const params=new URLSearchParams({page:String(page)});if(q)params.set('q',q);if(action)params.set('action',action);
+   const data=await api('/v1/admin/licenses/activity?'+params.toString());events.push(...(data.events||[]));
+  }
+  const headers=['Date / time','Event','Actor','Customer','Key ending','Plan','Status','Device','Details'];
+  const rows=events.slice(0,5000).map(x=>{
+   const d=x.details||{},plan=x.plan_before&&x.plan_after&&x.plan_before!==x.plan_after?planName(x.plan_before)+' -> '+planName(x.plan_after):planName(x.plan_after||x.plan_before||'');
+   const details=x.action==='license.renamed'?[d.previous_name,d.new_name].filter(Boolean).join(' -> '):(d.trial_days?'Trial: '+d.trial_days+' days':'');
+   return [x.created_at||'',x.action||'',x.actor||'',x.customer_name||'',x.key_hint||'',plan,x.status||'',x.device_label||'',details];
+  });
+   const csv='\uFEFF'+[headers,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
+  a.href=url;a.download='ipverity-license-activity-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  say('Exported '+rows.length+' activity events to CSV.'+(total>5000?' The export is limited to the latest 5,000 matching events.':''));
+ }catch(error){say('Unable to export activity history: '+error.message,true)}
+ finally{button.disabled=false;button.textContent='Export CSV'}
+}
 async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false;try{await loadActivity()}catch(e){say('Licenses loaded, but activity history could not be loaded: '+e.message,true)}}
 el('logout').onclick=async()=>{try{await fetch('/owner/logout',{method:'POST',credentials:'same-origin'});}finally{location.replace('/owner/login');}};
 el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
 el('activityRefresh').onclick=async()=>{try{await loadActivity();say('Activity history refreshed.')}catch(e){say(e.message,true)}};
+el('activityExport').onclick=exportActivityCsv;
 el('activitySearch').onkeydown=async e=>{if(e.key==='Enter'){activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}}};
 el('activityAction').onchange=async()=>{activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}};
 el('activityPrev').onclick=async()=>{if(activityPage>1){activityPage--;try{await loadActivity()}catch(x){say(x.message,true)}}};
