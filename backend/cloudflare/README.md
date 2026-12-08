@@ -115,7 +115,7 @@ The authenticated `GET /v1/usage/ai` endpoint returns today's request counts, re
 
 ## 3D. Cloudflare D1 storage and usage monitoring
 
-IPVerity includes a **Cloudflare Infrastructure Monitor** section in Settings. It reads the current D1 database size and account-wide D1 storage from the Cloudflare API, and requests the previous 24 hours of D1 rows-read, rows-written, and query counts from Cloudflare Analytics. The desktop app never receives or stores the Cloudflare API token.
+IPVerity includes a **Cloudflare Infrastructure Monitor** section in Settings. It reads the current D1 database size and account-wide D1 storage from the Cloudflare API, and requests today's UTC D1 rows-read, rows-written, and query counts from Cloudflare Analytics. The desktop app never receives or stores the Cloudflare API token.
 
 ### One-time Worker secrets
 
@@ -135,10 +135,12 @@ Optional Worker variables:
 - `IPVERITY_D1_DATABASE_LIMIT_BYTES` — per-database threshold (default 500 MiB for the Free-plan configuration).
 - `IPVERITY_D1_ACCOUNT_LIMIT_BYTES` — account-wide threshold (default 5 GiB for the Free-plan configuration).
 - `IPVERITY_D1_WARNING_PERCENT` — warning threshold from 50 to 95 (default 80%; critical at 90%).
+- `IPVERITY_D1_DAILY_ROWS_READ_LIMIT` — daily rows-read quota (default 5,000,000 for Free).
+- `IPVERITY_D1_DAILY_ROWS_WRITTEN_LIMIT` — daily rows-written quota (default 100,000 for Free).
 
 These defaults reflect the documented D1 Free limits at the time this feature was added. If your Cloudflare plan changes, update the two storage-limit variables. The monitor reports the configured thresholds; it does not discover your billing plan automatically.
 
-**Important:** D1 does not have a fixed maximum row count per table. Storage limits and daily rows-read/rows-written quotas matter. Analytics rows read/written are daily workload metrics, not a count of all rows currently stored in the database. Analytics may be unavailable temporarily while the current storage-size result remains available.
+**Important:** D1 does not have a fixed maximum row count per table. Storage limits and daily rows-read/rows-written quotas matter. Analytics rows read/written are today's UTC workload metrics compared with the configured daily quotas, not a count of all rows currently stored in the database. Free daily quotas reset at 00:00 UTC. Analytics may be unavailable temporarily while the current storage-size result remains available.
 
 The monitor is read-only. It does not delete customer records, enrolled devices, support delivery records, or other application data. Existing retention cleanup remains limited to transient operational counters.
 
