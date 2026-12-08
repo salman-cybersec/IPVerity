@@ -219,7 +219,7 @@ def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -
         raise ProviderConnectionError(str(payload.get("message") or "ProxyCheck.io did not verify this API key.")[:180])
     if provider_id == "abuseipdb" and not isinstance(payload.get("data"), dict):
         raise ProviderConnectionError(str((payload.get("errors") or [{}])[0].get("detail") or "AbuseIPDB did not return an authenticated check response.")[:180])
-    if provider_id == "vpndetection" and not (payload.get("ip") or payload.get("status") or payload.get("error") is not None):
+    if provider_id == "vpndetection" and payload.get("ip") != TEST_IP:
         raise ProviderConnectionError("VPNDetection returned an unexpected response.")
     if provider_id == "maxmind" and not (payload.get("country") or payload.get("traits") or payload.get("continent")):
         raise ProviderConnectionError("MaxMind returned no GeoIP country data.")
@@ -308,4 +308,9 @@ def test_custom_provider_key(
         raise ProviderConnectionError("The custom API did not return JSON; provide a JSON validation endpoint.") from exc
     if not isinstance(payload, (dict, list)):
         raise ProviderConnectionError("The custom API returned an unexpected response.")
+    if isinstance(payload, dict) and (
+        payload.get("error") or payload.get("success") is False
+        or str(payload.get("status", "")).casefold() in {"error", "unauthorized", "invalid"}
+    ):
+        raise ProviderConnectionError("The custom API response indicates that authentication failed.")
     return {"provider": "Custom API", "status": "connected", "message": "Custom API key authenticated successfully."}
