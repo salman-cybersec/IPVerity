@@ -66,7 +66,7 @@ from ipverity.services.support_history import (
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
-    ask_news_assistant,
+    ask_news_assistant, fetch_cloudflare_usage,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key, test_custom_provider_key
@@ -100,6 +100,24 @@ class _SupportChatWorker(QThread):
             self.succeeded.emit(chat_with_support_assistant(self.messages, device_token=self.device_token))
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+
+class _CloudflareUsageWorker(QThread):
+    """Fetch Cloudflare D1 storage and analytics without blocking the UI."""
+
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(fetch_cloudflare_usage(device_token=self.device_token))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
 
 
 class _NewsChatWorker(QThread):
@@ -1660,6 +1678,7 @@ class MainWindow(QMainWindow):
         self._last_lookup_result: dict[str, Any] | None = None
         self._news_thread: QThread | None = None
         self._news_worker: NewsFeedWorker | None = None
+        self._cloudflare_usage_worker: _CloudflareUsageWorker | None = None
         self._support_email_thread: QThread | None = None
         self._support_email_worker: SupportEmailWorker | None = None
         self.preferences = load_preferences()
@@ -4123,6 +4142,56 @@ class MainWindow(QMainWindow):
         self.report_status = QLabel("No lookup report available yet.")
         self.report_status.setObjectName("muted")
         layout.addWidget(self.report_status)
+
+        monitor_heading = QLabel("Cloudflare Infrastructure Monitor")
+        monitor_heading.setObjectName("sectionTitle")
+        layout.addWidget(monitor_heading)
+        monitor_description = QLabel(
+            "Live D1 storage and account usage, plus Cloudflare-reported rows read and written over the last 24 hours. "
+            "Monitoring credentials stay on the Worker and are never stored in this desktop app."
+        )
+        monitor_description.setWordWrap(True)
+        monitor_description.setObjectName("muted")
+        layout.addWidget(monitor_description)
+        monitor_controls = QHBoxLayout()
+        self.cloudflare_usage_status = QLabel("Cloudflare monitoring has not been checked yet.")
+        self.cloudflare_usage_status.setObjectName("muted")
+        monitor_controls.addWidget(self.cloudflare_usage_status, 1)
+        self.cloudflare_usage_refresh = QPushButton("Refresh Cloudflare usage")
+        self.cloudflare_usage_refresh.clicked.connect(self.start_cloudflare_usage_refresh)
+        monitor_controls.addWidget(self.cloudflare_usage_refresh)
+        layout.addLayout(monitor_controls)
+        monitor_grid = QGridLayout()
+        self.cloudflare_usage_values = {}
+        for index, (key, title) in enumerate((
+            ("database_storage", "DATABASE STORAGE"),
+            ("account_storage", "ACCOUNT STORAGE"),
+            ("rows_read", "ROWS READ · 24H"),
+            ("rows_written", "ROWS WRITTEN · 24H"),
+            ("read_queries", "READ QUERIES · 24H"),
+            ("write_queries", "WRITE QUERIES · 24H"),
+        )):
+            panel = QFrame()
+            panel.setObjectName("panel")
+            panel_layout = QVBoxLayout(panel)
+            panel_layout.setContentsMargins(14, 12, 14, 12)
+            value = QLabel("—")
+            value.setObjectName("metricValue")
+            caption = QLabel(title)
+            caption.setObjectName("muted")
+            panel_layout.addWidget(value)
+            panel_layout.addWidget(caption)
+            monitor_grid.addWidget(panel, index // 3, index % 3)
+            self.cloudflare_usage_values[key] = value
+        layout.addLayout(monitor_grid)
+        monitor_note = QLabel(
+            "Warnings appear at the configured threshold (default 80%); critical status begins at 90%. "
+            "D1 does not impose a fixed row-count ceiling per table: storage and daily read/write quotas are the relevant limits. "
+            "No customer, device, or support records are automatically deleted by this monitor."
+        )
+        monitor_note.setWordWrap(True)
+        monitor_note.setObjectName("muted")
+        layout.addWidget(monitor_note)
         layout.addStretch()
         return tab
 
@@ -4235,6 +4304,75 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Proxy quality PDF exported: {count} analytics records")
         except (OSError, ImportError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Analytics PDF export failed", str(exc))
+
+
+    def start_cloudflare_usage_refresh(self) -> None:
+        worker = getattr(self, "_cloudflare_usage_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        token = get_private_device_token()
+        if not token:
+            self.cloudflare_usage_status.setText("Enroll this PC in the private service before checking Cloudflare usage.")
+            return
+        self.cloudflare_usage_refresh.setEnabled(False)
+        self.cloudflare_usage_status.setText("Retrieving Cloudflare D1 usage…")
+        worker = _CloudflareUsageWorker(token, self)
+        self._cloudflare_usage_worker = worker
+        worker.succeeded.connect(self.show_cloudflare_usage)
+        worker.failed.connect(self.show_cloudflare_usage_error)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(self._cloudflare_usage_finished)
+        worker.start()
+
+    def _cloudflare_usage_finished(self) -> None:
+        self._cloudflare_usage_worker = None
+        self.cloudflare_usage_refresh.setEnabled(True)
+
+    @staticmethod
+    def _format_storage_bytes(value: Any) -> str:
+        try:
+            amount = max(0, float(value))
+        except (TypeError, ValueError):
+            return "Unavailable"
+        units = ("B", "KB", "MB", "GB", "TB")
+        for unit in units:
+            if amount < 1024 or unit == units[-1]:
+                return f"{amount:.1f} {unit}" if unit != "B" else f"{int(amount)} B"
+            amount /= 1024
+        return "Unavailable"
+
+    def show_cloudflare_usage(self, usage: dict) -> None:
+        database = usage.get("database", {}) if isinstance(usage.get("database"), dict) else {}
+        account = usage.get("account", {}) if isinstance(usage.get("account"), dict) else {}
+        analytics = usage.get("analytics_24h", {}) if isinstance(usage.get("analytics_24h"), dict) else {}
+        self.cloudflare_usage_values["database_storage"].setText(
+            f"{self._format_storage_bytes(database.get('storage_bytes'))} / "
+            f"{self._format_storage_bytes(database.get('storage_limit_bytes'))} "
+            f"({database.get('storage_percent', 0)}%)"
+        )
+        self.cloudflare_usage_values["account_storage"].setText(
+            f"{self._format_storage_bytes(account.get('storage_bytes'))} / "
+            f"{self._format_storage_bytes(account.get('storage_limit_bytes'))} "
+            f"({account.get('storage_percent', 0)}%)"
+        )
+        for key, field in (("rows_read", "rows_read"), ("rows_written", "rows_written"),
+                           ("read_queries", "read_queries"), ("write_queries", "write_queries")):
+            value = analytics.get(field)
+            self.cloudflare_usage_values[key].setText(f"{int(value):,}" if isinstance(value, (int, float)) else "Unavailable")
+        alerts = []
+        if database.get("critical") or account.get("critical"):
+            alerts.append("CRITICAL: Cloudflare D1 storage has reached 90% or more of its configured limit.")
+        elif database.get("warning") or account.get("warning"):
+            alerts.append("WARNING: Cloudflare D1 storage has reached its configured warning threshold.")
+        if not analytics.get("available"):
+            alerts.append("Analytics data is temporarily unavailable; storage size is still current.")
+        if not alerts:
+            alerts.append("Storage is below the warning threshold.")
+        checked = str(usage.get("checked_at", ""))[:19].replace("T", " ")
+        self.cloudflare_usage_status.setText("  ".join(alerts) + (f"  Last checked: {checked} UTC" if checked else ""))
+
+    def show_cloudflare_usage_error(self, message: str) -> None:
+        self.cloudflare_usage_status.setText("Cloudflare usage check failed: " + str(message)[:220])
 
     def _build_settings_tab(self) -> QWidget:
         """Build the provider-only settings page with a three-column integration grid."""
