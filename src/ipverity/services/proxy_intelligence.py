@@ -109,18 +109,20 @@ def _lookup_iplogs_batch(
         if cancel_event is None or not cancel_event.is_set()
     }
     try:
-        for future in futures:
-            if cancel_event is not None and cancel_event.is_set():
-                break
+        # Do not let a slow public feed stall a 5,000-entry batch. Collect
+        # responses that finish promptly and leave the rest explicitly unknown.
+        done, pending = wait(futures, timeout=3.0)
+        for future in done:
             try:
                 address, data = future.result()
             except Exception:
                 continue
             if data and data.get("status") == "available":
                 found[address] = data
+        for future in pending:
+            future.cancel()
     finally:
-        pool.shutdown(wait=not (cancel_event is not None and cancel_event.is_set()),
-                      cancel_futures=True)
+        pool.shutdown(wait=False, cancel_futures=True)
     return found
 
 
