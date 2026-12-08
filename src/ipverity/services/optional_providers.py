@@ -43,8 +43,8 @@ PROVIDERS = {
         "name": "IPinfo",
         "docs": "https://ipinfo.io/developers",
         "url": "https://api.ipinfo.io/lite/8.8.8.8",
-        "headers": lambda key: {"Accept": "application/json"},
-        "params": {"token": "{KEY}"},
+        "headers": lambda key: {"Authorization": "Bearer " + key, "Accept": "application/json"},
+        "params": {},
     },
     "ipdata": {
         "name": "ipdata",
@@ -71,8 +71,8 @@ PROVIDERS = {
         "name": "IP2Location.io",
         "docs": "https://www.ip2location.io/ip2location-documentation",
         "url": "https://api.ip2location.io/",
-        "headers": lambda key: {"Accept": "application/json"},
-        "params": {"key": "{KEY}", "ip": TEST_IP},
+        "headers": lambda key: {"Authorization": "Bearer " + key, "Accept": "application/json"},
+        "params": {"ip": TEST_IP},
     },
     "ip2proxy": {
         "name": "IP2Proxy",
