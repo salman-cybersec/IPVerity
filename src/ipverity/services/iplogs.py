@@ -38,7 +38,7 @@ def lookup_iplogs(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
             raise ValueError("IPLogs returned an invalid or mismatched IP address.") from exc
 
     normalized = {"ip": str(address), "provider": "iplogs.com", "status": "available"}
-    for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting", "is_crawler", "is_satellite"):
+    for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting", "is_crawler", "is_satellite", "is_residential_proxy"):
         value_flag = payload.get(field)
         normalized[field] = value_flag if isinstance(value_flag, bool) else None
     normalized.update({
@@ -68,4 +68,30 @@ def lookup_iplogs(value: str, *, timeout: float = 10.0) -> dict[str, Any]:
                 "last_seen": signal.get("last_seen"),
             })
     normalized["signals"] = normalized_signals
+
+    # Some network registries identify residential proxy infrastructure through
+    # a matched ASN/ISP override signal instead of a dedicated boolean field.
+    # Normalize that evidence into the same proxy classification used by every
+    # other IPVerity lookup surface; never expose the raw signal identifier.
+    signal_types = [
+        str(signal.get("type") or "").casefold()
+        for signal in normalized_signals
+    ]
+    residential_signal = any(
+        "residential" in signal_type
+        and (
+            "proxy" in signal_type
+            or "isp_override" in signal_type
+            or "asn_registry" in signal_type
+        )
+        for signal_type in signal_types
+    )
+    proxy_type = str(normalized.get("proxy_type") or "").strip().casefold()
+    residential_type = "residential" in proxy_type and "proxy" in proxy_type
+    if normalized.get("is_residential_proxy") is True or residential_signal or residential_type:
+        normalized["is_residential_proxy"] = True
+        normalized["is_proxy"] = True
+        normalized["proxy_type"] = "Residential proxy"
+    elif normalized.get("is_proxy") is True and normalized.get("proxy_type"):
+        normalized["proxy_type"] = str(normalized["proxy_type"]).replace("_", " ").strip().title()
     return normalized
