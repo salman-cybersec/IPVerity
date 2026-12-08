@@ -1120,3 +1120,16 @@ def test_visible_copy_and_reports_do_not_expose_provider_branding():
     assert "FFraud's documented email intelligence endpoint" not in source
     assert "INDEPENDENT FRAUD INTELLIGENCE" not in source
     assert "free FFraud key" not in source
+
+ 
+ 
+def test_ip_lookup_tab_is_named_and_residential_proxy_is_merged_into_shared_detection():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'tabs.addTab(self._scroll_page(self._build_lookup_tab()), "IP Lookup")' in source
+    worker = source.split("class LookupWorker", 1)[1].split("class IPQualityScoreTestWorker", 1)[0]
+    assert '"is_residential_proxy"' in worker
+    assert 'result["is_proxy"] = True' in worker
+    assert 'result["proxy_type"] = iplogs.get("proxy_type")' in worker
+    detector = source.split("def show_proxy_detector_result", 1)[1].split("def _build_history_tab", 1)[0]
+    assert "Matched signal" not in detector
+    assert "iplogs.com" not in detector
