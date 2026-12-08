@@ -1,7 +1,17 @@
+import pytest
+
+import ipverity.services.proxy_intelligence as intelligence
 from ipverity.services.proxy_intelligence import (
     _classify_proxy_type,
     enrich_proxy_results,
 )
+
+
+@pytest.fixture(autouse=True)
+def clear_intelligence_cache():
+    intelligence._intelligence_cache.clear()
+    yield
+    intelligence._intelligence_cache.clear()
 
 
 def test_bulk_proxy_type_classification_prioritizes_residential_proxy():
@@ -21,8 +31,6 @@ def test_bulk_proxy_type_classification_distinguishes_network_types():
 
 
 def test_bulk_enrichment_uses_iplogs_residential_signal_and_scores_it(monkeypatch):
-    import ipverity.services.proxy_intelligence as intelligence
-
     monkeypatch.setattr(
         intelligence, "lookup_ip_multi_source",
         lambda address, *, timeout: {
