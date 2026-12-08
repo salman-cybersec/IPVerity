@@ -1179,3 +1179,27 @@ def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
     status = source.split("def _refresh_support_connection_status", 1)[1].split("def _close_support_ticket_as_resolved", 1)[0]
     assert "enroll_private_device(" not in status
     assert "Enter an owner-issued activation key" in source
+
+
+def test_license_revalidation_is_scheduled_for_next_utc_midnight_not_every_minute():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "self._license_check_timer.setSingleShot(True)" in source
+    assert "self._schedule_daily_license_check()" in source
+    assert "def _run_daily_license_check(self)" in source
+    assert "datetime.now(timezone.utc)" in source
+    assert "hour=0, minute=0, second=0, microsecond=0" in source
+    assert "self._license_check_timer.setInterval(60 * 1000)" not in source
+
+
+def test_owner_license_manager_supports_browser_generation_and_custom_trials():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    schema = Path("backend/cloudflare/schema.sql").read_text(encoding="utf-8")
+    readme = Path("backend/cloudflare/README.md").read_text(encoding="utf-8")
+    assert 'path === "/owner/licenses"' in worker
+    assert 'path === "/v1/admin/licenses"' in worker
+    assert 'plan === "trial"' in worker
+    assert "trial_days" in worker
+    assert "duration_days INTEGER" in worker
+    assert "'trial'" in schema
+    assert "any browser" in readme
+    assert "no PowerShell required" in readme
