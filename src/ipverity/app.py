@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices, QImage
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
@@ -860,9 +860,13 @@ class LookupWorker(QObject):
                 except Exception:
                     iplogs = {"provider": "iplogs.com", "status": "unavailable"}
                 result["iplogs"] = iplogs
-                for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting"):
+                for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting", "is_residential_proxy"):
                     if iplogs.get(field) is True:
                         result[field] = True
+                if iplogs.get("proxy_type") not in (None, ""):
+                    result["proxy_type"] = iplogs.get("proxy_type")
+                if result.get("is_residential_proxy") is True:
+                    result["is_proxy"] = True
                 iplogs_evidence = []
                 for field, category in (("is_vpn", "VPN"), ("is_proxy", "Proxy"), ("is_tor", "Tor")):
                     if iplogs.get(field) is True:
@@ -881,7 +885,7 @@ class LookupWorker(QObject):
                     if isinstance(provider_results, dict):
                         provider_results["iplogs.com"] = {
                             field: iplogs.get(field)
-                            for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting")
+                            for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting", "is_residential_proxy")
                         }
                 if vpn_sources.get("is_vpn") is True:
                     result["is_vpn"] = True
@@ -1508,7 +1512,7 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
         tabs.addTab(self._scroll_page(self._build_news_tab()), "Security News")
-        tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
+        tabs.addTab(self._scroll_page(self._build_lookup_tab()), "IP Lookup")
         tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")
         tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
         tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")
@@ -4741,7 +4745,7 @@ class MainWindow(QMainWindow):
 
         self.proxy_detector_table = QTableWidget(0, 3)
         self.proxy_detector_table.setHorizontalHeaderLabels([
-            "DETECTION", "OBSERVED RESULT", "PUBLIC EVIDENCE",
+            "DETECTION", "RESULT", "PROXY TYPE",
         ])
         self.proxy_detector_table.verticalHeader().setVisible(False)
         self.proxy_detector_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
