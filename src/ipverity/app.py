@@ -4037,6 +4037,7 @@ class MainWindow(QMainWindow):
         other_name = QLabel("Other API")
         other_name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
         other_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.custom_provider_tile_name = other_name
         other_top.addWidget(other_name, 1)
         other_layout.addLayout(other_top)
         self.custom_provider_tile_status = QLabel()
@@ -4102,7 +4103,7 @@ class MainWindow(QMainWindow):
             return
         provider = PROVIDER_SETTINGS[provider_id]
         try:
-            connected = bool(self._provider_credential(provider_id))
+            connected = bool(self._provider_credential(provider_id)) and bool(get_provider_key("verified_" + provider_id))
         except CredentialStoreError:
             connected = False
             status.setText("● Credential store unavailable")
@@ -4120,9 +4121,12 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "custom_provider_tile_status"):
             return
         try:
-            connected = bool(get_provider_key("custom"))
+            connected = bool(get_provider_key("custom")) and bool(get_provider_key("verified_custom"))
         except CredentialStoreError:
             connected = False
+        custom_name = str(self.preferences.get("custom_provider_name") or "").strip()
+        if hasattr(self, "custom_provider_tile_name"):
+            self.custom_provider_tile_name.setText(custom_name or "Other API")
         if connected:
             self.custom_provider_tile_status.setText("● Connected")
             self.custom_provider_tile_status.setStyleSheet("color:#15803d; font-weight:600; font-size:11px;")
@@ -4176,6 +4180,13 @@ class MainWindow(QMainWindow):
 
         try:
             saved = self._provider_credential(provider_id)
+            if saved:
+                if username_field is not None and "|" in saved:
+                    saved_username, saved_secret = saved.split("|", 1)
+                    username_field.setText(saved_username)
+                    key_field.setText(saved_secret)
+                else:
+                    key_field.setText(saved)
         except CredentialStoreError as exc:
             saved = None
             store_note = QLabel(str(exc))
@@ -4246,6 +4257,7 @@ class MainWindow(QMainWindow):
         try:
             if credential:
                 self._save_provider_credential(provider_id, credential)
+                save_provider_key("verified_" + provider_id, "1")
         except (CredentialStoreError, ValueError) as exc:
             self.show_api_provider_test_error("Key validated, but secure save failed: " + str(exc))
             return
@@ -4276,6 +4288,7 @@ class MainWindow(QMainWindow):
     def disconnect_api_provider(self, provider_id: str, dialog: QDialog, status_label: QLabel) -> None:
         try:
             self._delete_provider_credential(provider_id)
+            delete_provider_key("verified_" + provider_id)
         except CredentialStoreError as exc:
             status_label.setText("Disconnect failed: " + str(exc))
             return
@@ -4318,6 +4331,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(form)
         try:
             saved = get_provider_key("custom")
+            if saved:
+                key_field.setText(saved)
         except CredentialStoreError:
             saved = None
         saved_label = QLabel("Saved key: " + self._mask_provider_credential(saved))
@@ -4376,6 +4391,7 @@ class MainWindow(QMainWindow):
         name, endpoint, key, auth = pending
         try:
             save_provider_key("custom", key)
+            save_provider_key("verified_custom", "1")
             self.preferences = save_preferences({
                 **self.preferences, "custom_provider_name": name,
                 "custom_provider_url": endpoint, "custom_provider_auth": auth,
@@ -4407,6 +4423,7 @@ class MainWindow(QMainWindow):
     def disconnect_custom_provider(self, dialog: QDialog, status: QLabel) -> None:
         try:
             delete_provider_key("custom")
+            delete_provider_key("verified_custom")
             self.preferences = save_preferences({
                 **self.preferences, "custom_provider_name": "",
                 "custom_provider_url": "", "custom_provider_auth": "Bearer",
