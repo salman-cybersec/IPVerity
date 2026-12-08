@@ -15,7 +15,11 @@ CREATE TABLE IF NOT EXISTS licenses (
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled', 'expired')),
   bound_fingerprint TEXT,
   created_at TEXT NOT NULL,
-  activated_at TEXT
+  activated_at TEXT,
+  customer_name TEXT NOT NULL DEFAULT '',
+  key_hint TEXT,
+  encrypted_key TEXT,
+  encrypted_iv TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_devices_revoked ON devices(revoked);
 
