@@ -3715,7 +3715,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Email Intelligence")
         title.setObjectName("pageTitle")
         subtitle = QLabel(
-            "Check email address quality and risk signals using FFraud's documented email intelligence endpoint."
+            "Check email address quality and risk signals using the configured email-intelligence service."
         )
         subtitle.setObjectName("muted")
         subtitle.setWordWrap(True)
@@ -3736,7 +3736,7 @@ class MainWindow(QMainWindow):
         panel_layout.addWidget(self.ffraud_email_check_button)
 
         self.ffraud_email_status = QLabel(
-            "Public checks can work without an API key. If an FFraud key is saved in Settings, "
+            "Available public checks run automatically. Additional intelligence may be available when a provider is connected."
             "IPVerity will use the authenticated endpoint."
         )
         self.ffraud_email_status.setObjectName("muted")
@@ -3745,7 +3745,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(panel)
 
         privacy_note = QLabel(
-            "Privacy notice: the email address you submit is sent to FFraud for analysis. "
+            "Privacy notice: the email address you submit is sent to an external email-intelligence service for analysis. "
             "Only check addresses you are authorized to assess. Results are provider signals, "
             "not proof of identity, ownership, or wrongdoing."
         )
@@ -3805,7 +3805,7 @@ class MainWindow(QMainWindow):
             empty = QLabel("The provider returned no displayable email intelligence fields.")
             empty.setObjectName("muted")
             self.ffraud_email_result_layout.addWidget(empty)
-        source = QLabel("Source: FFraud email intelligence")
+        source = QLabel("Source: IPVerity email intelligence")
         source.setObjectName("muted")
         self.ffraud_email_result_layout.addWidget(source)
 
