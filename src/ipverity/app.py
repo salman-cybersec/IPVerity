@@ -2002,6 +2002,9 @@ class MainWindow(QMainWindow):
         if not self.main_tabs.isEnabled():
             self.statusBar().showMessage("Please accept Privacy & Terms before using support.", 6000)
             return
+        if not self._license_active:
+            self.statusBar().showMessage("Activate IPVerity with a valid key before using Support.", 6000)
+            return
         self.support_dialog.show()
         self.support_dialog.raise_()
         self.support_dialog.activateWindow()
