@@ -3736,8 +3736,7 @@ class MainWindow(QMainWindow):
         panel_layout.addWidget(self.ffraud_email_check_button)
 
         self.ffraud_email_status = QLabel(
-            "Available public checks run automatically. Additional intelligence may be available when a provider is connected."
-            "IPVerity will use the authenticated endpoint."
+            "Available public checks run automatically. Additional intelligence may be available when a provider is connected. "
         )
         self.ffraud_email_status.setObjectName("muted")
         self.ffraud_email_status.setWordWrap(True)
@@ -5108,7 +5107,7 @@ class MainWindow(QMainWindow):
         self.proxy_retry_attempts.setRange(0, 2)
         self.proxy_retry_attempts.setValue(1)
         self.proxy_retry_attempts.setToolTip(
-            "Retry temporary timeouts and connection failures. Authentication and invalid-response failures are not retried."
+            "Retry temporary connection failures. Slow timeouts are not repeatedly retried; authentication and invalid-response failures are not retried."
         )
         self.proxy_retry_attempts.hide()
         # Default to the speed-first profile; analysts can switch to Balanced
@@ -7107,7 +7106,7 @@ class MainWindow(QMainWindow):
             return
         QApplication.clipboard().setText("\n".join(copied))
         self.proxy_status.setText(
-            f"Copied {len(copied):,} working proxies in original format."
+            f"Copied {len(copied):,} working proxies in {self.proxy_output_format.currentText()}."
         )
 
     def export_working_proxies_adspower(self) -> None:
@@ -7131,7 +7130,7 @@ class MainWindow(QMainWindow):
             with open(path, "w", encoding="utf-8", newline="\n") as output:
                 output.write("\n".join(copied) + "\n")
             self.proxy_status.setText(
-                f"Working proxy TXT exported: {len(copied):,} entries."
+                f"Working proxy TXT exported: {len(copied):,} entries in {self.proxy_output_format.currentText()}."
             )
         except OSError as exc:
             QMessageBox.critical(self, "Proxy TXT export failed", str(exc))
