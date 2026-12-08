@@ -266,7 +266,7 @@ def test_batch_retries_transient_failure_and_records_retry_count(monkeypatch):
         nonlocal calls
         calls += 1
         if calls == 1:
-            return {"status": "failed", "error_code": "timeout", "latency_ms": 5}
+            return {"status": "failed", "error_code": "connection_error", "latency_ms": 5}
         return {"status": "working", "exit_ip": "8.8.8.8", "latency_ms": 10}
 
     monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", flaky_check)
@@ -274,6 +274,22 @@ def test_batch_retries_transient_failure_and_records_retry_count(monkeypatch):
     assert calls == 2
     assert result["status"] == "working"
     assert result["retry_count"] == 1
+
+
+def test_batch_does_not_retry_timeout_results(monkeypatch):
+    endpoint = parse_proxy("192.0.2.10:8080")
+    calls = 0
+
+    async def timeout_check(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return {"status": "slow", "error_code": "timeout", "latency_ms": 1000}
+
+    monkeypatch.setattr("ipverity.services.proxy_checker.check_proxy", timeout_check)
+    result = asyncio.run(check_proxy_batch([endpoint], retry_attempts=2))[0]
+    assert calls == 1
+    assert result["status"] == "slow"
+    assert result["retry_count"] == 0
 
 
 def test_batch_retries_http_429_rate_limit(monkeypatch):
