@@ -63,15 +63,49 @@ async function ensureSchema(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_delivery_device ON support_email_deliveries(device_hash)").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS rate_limits (
     id TEXT PRIMARY KEY,
-    hits INTEGER NOT NULL
+    hits INTEGER NOT NULL,
+    created_at TEXT
   )`).run();
+  // Migrate databases created by Worker v0.2.0 without resetting active devices.
+  const rateLimitColumns = await db.prepare("PRAGMA table_info(rate_limits)").all();
+  if (!(rateLimitColumns.results || []).some((column) => column.name === "created_at")) {
+    await db.prepare("ALTER TABLE rate_limits ADD COLUMN created_at TEXT").run();
+  }
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_rate_limits_created_at ON rate_limits(created_at)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS maintenance_runs (
+    task TEXT PRIMARY KEY,
+    last_run_at TEXT NOT NULL
+  )`).run();
+}
+async function cleanupExpiredOperationalData(db) {
+  // Run cleanup at most once per UTC day. Only transient counters are eligible.
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const previous = await db.prepare(
+    "SELECT last_run_at FROM maintenance_runs WHERE task='operational-retention'"
+  ).first();
+  if (previous?.last_run_at?.slice(0, 10) === today) return;
+  const rateLimitCutoff = new Date(now.getTime() - 48 * 60 * 60 * 1000).toISOString();
+  const enrollmentCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // Legacy rate-limit rows have no timestamp; they are transient and safe to discard once.
+  await db.prepare(
+    "DELETE FROM rate_limits WHERE created_at IS NULL OR created_at < ?"
+  ).bind(rateLimitCutoff).run();
+  await db.prepare(
+    "DELETE FROM enrollment_daily_limits WHERE day < ?"
+  ).bind(enrollmentCutoff).run();
+  await db.prepare(
+    "INSERT INTO maintenance_runs (task, last_run_at) VALUES ('operational-retention', ?) " +
+    "ON CONFLICT(task) DO UPDATE SET last_run_at=excluded.last_run_at"
+  ).bind(now.toISOString()).run();
 }
 async function rateLimit(db, key, maximum, windowSeconds) {
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
   const id = `${key}:${bucket}`;
   await db.prepare(
-    "INSERT INTO rate_limits (id, hits) VALUES (?, 1) ON CONFLICT(id) DO UPDATE SET hits = hits + 1"
-  ).bind(id).run();
+    "INSERT INTO rate_limits (id, hits, created_at) VALUES (?, 1, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET hits = hits + 1"
+  ).bind(id, new Date().toISOString()).run();
   const row = await db.prepare("SELECT hits FROM rate_limits WHERE id=?").bind(id).first();
   if (!row || row.hits > maximum) throw new Error("RATE_LIMIT");
 }
@@ -497,6 +531,7 @@ export default {
         return reply({ status: "ok", service: "ipverity-private-service", version: "0.2.0" });
       }
       await ensureSchema(env.DB);
+      await cleanupExpiredOperationalData(env.DB);
       if (request.method === "POST" && path === "/v1/devices/enroll") {
         const payload = await bodyJson(request);
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
