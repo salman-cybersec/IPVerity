@@ -2,7 +2,19 @@ CREATE TABLE IF NOT EXISTS devices (
   token_hash TEXT PRIMARY KEY,
   device_label TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
+  revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),
+  license_hash TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_devices_license_hash ON devices(license_hash);
+
+CREATE TABLE IF NOT EXISTS licenses (
+  key_hash TEXT PRIMARY KEY,
+  plan TEXT NOT NULL CHECK (plan IN ('1_month', '6_months', '1_year', 'lifetime')),
+  expires_at TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled', 'expired')),
+  bound_fingerprint TEXT,
+  created_at TEXT NOT NULL,
+  activated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_devices_revoked ON devices(revoked);
 
