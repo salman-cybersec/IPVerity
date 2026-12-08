@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.parse import urlparse
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
@@ -65,6 +66,7 @@ from ipverity.services.support_history import (
 from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
+    ask_news_assistant,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key, test_custom_provider_key
@@ -98,6 +100,157 @@ class _SupportChatWorker(QThread):
             self.succeeded.emit(chat_with_support_assistant(self.messages, device_token=self.device_token))
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+class _NewsChatWorker(QThread):
+    """Run an article-specific AI question away from the Qt UI thread."""
+
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, article: dict, messages: list[dict], device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.article = dict(article)
+        self.messages = list(messages)
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(
+                ask_news_assistant(self.article, self.messages, device_token=self.device_token)
+            )
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
+class NewsArticleDialog(QDialog):
+    """In-app news detail page with an official-source link and contextual AI chat."""
+
+    def __init__(self, article: dict, device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.article = dict(article)
+        self.device_token = device_token
+        self.messages: list[dict[str, str]] = []
+        self._chat_worker: _NewsChatWorker | None = None
+        self.setWindowTitle("IPVerity News")
+        self.setWindowIcon(parent.windowIcon() if parent is not None else QIcon())
+        self.resize(760, 680)
+        self.setMinimumSize(520, 480)
+
+        layout = QVBoxLayout(self)
+        heading = QLabel(str(self.article.get("title", "News article"))[:180])
+        heading.setObjectName("pageTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+
+        metadata = QLabel(
+            str(self.article.get("source", "News feed"))[:100]
+            + "  ·  " + str(self.article.get("published", "Date not provided"))[:32]
+        )
+        metadata.setObjectName("muted")
+        metadata.setWordWrap(True)
+        layout.addWidget(metadata)
+
+        summary_heading = QLabel("Story overview")
+        summary_heading.setObjectName("sectionTitle")
+        layout.addWidget(summary_heading)
+        summary = QTextEdit()
+        summary.setReadOnly(True)
+        summary.setMaximumHeight(150)
+        summary.setPlainText(
+            str(self.article.get("summary", "")).strip()
+            or "The news feed did not provide a summary for this article."
+        )
+        layout.addWidget(summary)
+
+        actions = QHBoxLayout()
+        actions.addStretch()
+        self.official_button = QPushButton("Open Official Website")
+        self.official_button.clicked.connect(self._open_official_article)
+        actions.addWidget(self.official_button)
+        layout.addLayout(actions)
+
+        divider = QFrame()
+        divider.setFrameShape(QFrame.Shape.HLine)
+        divider.setObjectName("separator")
+        layout.addWidget(divider)
+
+        ai_heading = QLabel("Ask IPVerity AI about this news")
+        ai_heading.setObjectName("sectionTitle")
+        layout.addWidget(ai_heading)
+        ai_caption = QLabel(
+            "Ask what happened, why it matters, or who may be affected. "
+            "AI replies in the language of your question and uses the available story summary."
+        )
+        ai_caption.setObjectName("muted")
+        ai_caption.setWordWrap(True)
+        layout.addWidget(ai_caption)
+
+        self.chat_history = QTextEdit()
+        self.chat_history.setReadOnly(True)
+        self.chat_history.setPlaceholderText("Your questions and AI explanations will appear here.")
+        layout.addWidget(self.chat_history, 1)
+
+        composer = QHBoxLayout()
+        self.question_input = QLineEdit()
+        self.question_input.setPlaceholderText("Ask a question about this news…")
+        self.question_input.returnPressed.connect(self._send_question)
+        composer.addWidget(self.question_input, 1)
+        self.ask_button = QPushButton("Ask AI")
+        self.ask_button.clicked.connect(self._send_question)
+        composer.addWidget(self.ask_button)
+        layout.addLayout(composer)
+
+    def _open_official_article(self) -> None:
+        url = str(self.article.get("url", "")).strip()
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and parsed.netloc:
+            QDesktopServices.openUrl(QUrl(url))
+        else:
+            QMessageBox.warning(self, "Invalid article link", "This news item does not contain a valid HTTPS publisher link.")
+
+    def _append_chat(self, speaker: str, message: str) -> None:
+        self.chat_history.append(
+            "<b>" + html.escape(speaker) + ":</b> " + html.escape(str(message))
+        )
+
+    def _send_question(self) -> None:
+        question = self.question_input.text().strip()
+        if not question or self._chat_worker is not None:
+            return
+        if not self.device_token:
+            self._append_chat("IPVerity AI", "Online News AI is unavailable because this PC is not enrolled in the IPVerity service.")
+            return
+        self.messages.append({"role": "user", "content": question[:1200]})
+        self.messages = self.messages[-8:]
+        self._append_chat("You", question)
+        self.question_input.clear()
+        self.ask_button.setEnabled(False)
+        self.question_input.setEnabled(False)
+        self._append_chat("IPVerity AI", "Thinking…")
+        worker = _NewsChatWorker(self.article, self.messages, self.device_token, self)
+        self._chat_worker = worker
+        worker.succeeded.connect(self._receive_answer)
+        worker.failed.connect(self._receive_error)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(self._chat_finished)
+        worker.start()
+
+    def _receive_answer(self, result: dict) -> None:
+        answer = str(result.get("answer", "")).strip()
+        if answer:
+            self.messages.append({"role": "assistant", "content": answer[:1200]})
+            self.messages = self.messages[-8:]
+            self._append_chat("IPVerity AI", answer)
+
+    def _receive_error(self, message: str) -> None:
+        self._append_chat("IPVerity AI", "I could not answer right now: " + str(message)[:220])
+
+    def _chat_finished(self) -> None:
+        self._chat_worker = None
+        self.ask_button.setEnabled(True)
+        self.question_input.setEnabled(True)
+        self.question_input.setFocus()
 
 
 class _DraggableAssistantButton(QPushButton):
@@ -2756,20 +2909,30 @@ class MainWindow(QMainWindow):
             category_label = QLabel(("BREAKING  ·  " if is_breaking else "") + category.upper())
             category_label.setObjectName("tagline")
             card_layout.addWidget(category_label)
-            link = QLabel(
-                '<a href="' + html.escape(url, quote=True) + '">'
-                + html.escape(str(entry.get("title", "Untitled story"))) + "</a>"
+            headline = QPushButton(str(entry.get("title", "Untitled story")))
+            headline.setCursor(Qt.CursorShape.PointingHandCursor)
+            headline.setStyleSheet(
+                "QPushButton { text-align: left; background: transparent; border: none; "
+                "color: #2563eb; font-size: 14px; font-weight: 700; padding: 2px 0; } "
+                "QPushButton:hover { text-decoration: underline; }"
             )
-            link.setOpenExternalLinks(True)
-            link.setTextFormat(Qt.TextFormat.RichText)
-            link.setWordWrap(True)
-            link.setStyleSheet("font-size: 14px; font-weight: 700;")
-            card_layout.addWidget(link)
+            headline.setToolTip("Open the story inside IPVerity")
+            headline.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story))
+            card_layout.addWidget(headline)
             summary = QLabel(html.escape(str(entry.get("summary", ""))))
             summary.setTextFormat(Qt.TextFormat.PlainText)
             summary.setWordWrap(True)
             summary.setObjectName("muted")
             card_layout.addWidget(summary)
+            actions = QHBoxLayout()
+            details_button = QPushButton("Open News")
+            details_button.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story))
+            actions.addWidget(details_button)
+            ask_button = QPushButton("Ask AI")
+            ask_button.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story, ask_ai=True))
+            actions.addWidget(ask_button)
+            actions.addStretch()
+            card_layout.addLayout(actions)
             metadata = QLabel(
                 html.escape(str(entry.get("source", "News feed")))
                 + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
@@ -2787,6 +2950,18 @@ class MainWindow(QMainWindow):
             source_label.setObjectName("muted")
             source_label.setWordWrap(True)
             self.news_cards_layout.addWidget(source_label)
+
+    def _open_news_article(self, article: dict, *, ask_ai: bool = False) -> None:
+        """Open the selected story inside IPVerity; the publisher link is a separate action."""
+        dialog = NewsArticleDialog(
+            article, device_token=get_private_device_token(), parent=self
+        )
+        dialog.setModal(True)
+        dialog.show()
+        if ask_ai:
+            dialog.question_input.setFocus()
+        self._news_article_dialog = dialog
+
 
     def show_security_news_error(self, message: str) -> None:
         self.news_status.setText(message)

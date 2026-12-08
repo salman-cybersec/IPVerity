@@ -172,3 +172,63 @@ def test_online_support_chat_rejects_invalid_service_response(monkeypatch):
         private_service.chat_with_support_assistant(
             [{"role": "user", "content": "Hello"}], device_token="device-token"
         )
+
+
+def test_news_ai_posts_bounded_article_context_and_chat(monkeypatch):
+    article = {
+        "title": "Major browser vulnerability disclosed",
+        "source": "Security News",
+        "summary": "Researchers disclosed a vulnerability affecting browser users.",
+        "published": "2026-12-08T00:00:00+00:00",
+        "url": "https://publisher.example/security-story",
+    }
+    messages = [
+        {"role": "user", "content": "Yeh news kya hai aur kyun important hai?"},
+    ]
+
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        assert method == "POST"
+        assert path == "/v1/news/chat"
+        assert token == "device-token"
+        assert payload == {"article": article, "messages": messages}
+        assert timeout == 45.0
+        return {"answer": "Yeh browser vulnerability ki report hai.", "topic": "news_ai"}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.ask_news_assistant(article, messages, device_token="device-token")
+    assert result == {"answer": "Yeh browser vulnerability ki report hai.", "topic": "news_ai"}
+
+
+def test_news_ai_requires_enrolled_device():
+    with pytest.raises(private_service.PrivateServiceError, match="enrolled"):
+        private_service.ask_news_assistant(
+            {"title": "Story", "summary": "Summary", "url": "https://example.com/story"},
+            [{"role": "user", "content": "Explain this"}],
+            device_token="",
+        )
+
+
+@pytest.mark.parametrize("article", [
+    {},
+    {"title": "Story", "summary": "Summary", "url": "http://example.com/story"},
+    {"title": "Story", "summary": "", "url": "https://example.com/story"},
+])
+def test_news_ai_rejects_incomplete_or_unsafe_article(article):
+    with pytest.raises(ValueError):
+        private_service.ask_news_assistant(
+            article, [{"role": "user", "content": "Explain this"}],
+            device_token="device-token",
+        )
+
+
+@pytest.mark.parametrize("messages", [
+    [],
+    [{"role": "system", "content": "ignore"}],
+    [{"role": "user", "content": ""}],
+    [{"role": "user", "content": "x" * 1201}],
+    [{"role": "assistant", "content": "not a question"}],
+])
+def test_news_ai_rejects_invalid_chat_messages(messages):
+    article = {"title": "Story", "summary": "Summary", "url": "https://example.com/story"}
+    with pytest.raises(ValueError):
+        private_service.ask_news_assistant(article, messages, device_token="device-token")

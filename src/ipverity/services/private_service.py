@@ -158,6 +158,50 @@ def lookup_central_ffraud_batch(ips: list[str], *, device_token: str) -> list[di
 
 
 
+
+def ask_news_assistant(article: dict, messages: list[dict], *, device_token: str) -> dict:
+    """Ask online AI about one selected news story using its bounded feed context."""
+    if not device_token:
+        raise PrivateServiceError("This PC is not enrolled in the online news assistant.")
+    if not isinstance(article, dict):
+        raise ValueError("A news article is required.")
+    title = str(article.get("title", "")).strip()[:180]
+    source = str(article.get("source", "")).strip()[:100]
+    summary = str(article.get("summary", "")).strip()[:1200]
+    published = str(article.get("published", "")).strip()[:80]
+    url = str(article.get("url", "")).strip()
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    if not title or not summary or parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("A news article with a title, summary, and HTTPS URL is required.")
+    if not isinstance(messages, list) or not messages or len(messages) > 8:
+        raise ValueError("News chat requires between 1 and 8 recent messages.")
+    safe_messages = []
+    for item in messages:
+        if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+            raise ValueError("News chat contains an invalid message.")
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip() or len(content) > 1200:
+            raise ValueError("Each news question must contain 1 to 1200 characters.")
+        safe_messages.append({"role": item["role"], "content": content})
+    if safe_messages[-1]["role"] != "user":
+        raise ValueError("The latest news question must be from the user.")
+    result = _request(
+        "POST", "/v1/news/chat", token=device_token,
+        payload={
+            "article": {
+                "title": title, "source": source, "summary": summary,
+                "published": published, "url": url,
+            },
+            "messages": safe_messages,
+        },
+        timeout=45.0,
+    )
+    answer = result.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        raise PrivateServiceError("The online news assistant returned an invalid response.")
+    return {"answer": answer, "topic": str(result.get("topic") or "news_ai")}
+
 def fetch_central_security_news(*, device_token: str) -> dict:
     """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
     if not device_token:
