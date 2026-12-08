@@ -57,3 +57,17 @@ def test_support_email_consent_is_persisted_and_defaults_off(tmp_path):
     saved = save_preferences({"support_email_consent": True}, path)
     assert saved["support_email_consent"] is True
     assert load_preferences(path)["support_email_consent"] is True
+
+
+def test_custom_provider_metadata_persists_without_any_api_secret(tmp_path):
+    path = tmp_path / "preferences.json"
+    saved = save_preferences({
+        "custom_provider_name": "Threat API",
+        "custom_provider_url": "https://api.example.test/health",
+        "custom_provider_auth": "x-api-key",
+        "custom_api_key": "must-not-persist",
+    }, path)
+    assert saved["custom_provider_name"] == "Threat API"
+    assert saved["custom_provider_url"] == "https://api.example.test/health"
+    assert saved["custom_provider_auth"] == "x-api-key"
+    assert "must-not-persist" not in path.read_text(encoding="utf-8")
