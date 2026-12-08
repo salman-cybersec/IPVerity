@@ -243,3 +243,38 @@ def delete_provider_key(provider_id: str) -> None:
         return
     except (KeyringError, RuntimeError, OSError) as exc:
         raise CredentialStoreError("The provider API key could not be removed from this PC's OS credential store.") from exc
+
+
+LICENSE_DEVICE_TOKEN_ACCOUNT = "license-device-token"
+
+
+def save_license_device_token(value: str) -> None:
+    """Save the activated license's device token in the OS credential manager."""
+    secret = value.strip()
+    if len(secret) < 40:
+        raise ValueError("The license service returned an invalid device token.")
+    _ensure_backend()
+    try:
+        keyring.set_password(SERVICE_NAME, LICENSE_DEVICE_TOKEN_ACCOUNT, secret)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The license device token could not be saved securely.") from exc
+
+
+def get_license_device_token() -> str | None:
+    """Return the active license device token, if this PC has been activated."""
+    _ensure_backend()
+    try:
+        return keyring.get_password(SERVICE_NAME, LICENSE_DEVICE_TOKEN_ACCOUNT)
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The license device token could not be read securely.") from exc
+
+
+def delete_license_device_token() -> None:
+    """Remove the active license device token from the OS credential manager."""
+    _ensure_backend()
+    try:
+        keyring.delete_password(SERVICE_NAME, LICENSE_DEVICE_TOKEN_ACCOUNT)
+    except keyring.errors.PasswordDeleteError:
+        return
+    except (KeyringError, RuntimeError, OSError) as exc:
+        raise CredentialStoreError("The license device token could not be removed securely.") from exc
