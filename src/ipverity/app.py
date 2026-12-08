@@ -2418,6 +2418,7 @@ class MainWindow(QMainWindow):
             self._handle_online_support_error(str(exc))
 
     def _handle_online_support_reply(self, result: dict) -> None:
+        """Queue a brief presentation pause after the real online reply arrives."""
         self._set_support_typing(False)
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
@@ -2426,6 +2427,24 @@ class MainWindow(QMainWindow):
         if not answer:
             self._handle_online_support_error("The online assistant returned an empty reply. Please retry.")
             return
+        delay_ms = 7000 if len(answer) > 50 else 4500
+        QTimer.singleShot(
+            delay_ms,
+            lambda reply=result, expected_ticket=ticket_id: self._display_online_support_reply(
+                reply, expected_ticket
+            ),
+        )
+
+    def _display_online_support_reply(self, result: dict, expected_ticket_id: str) -> None:
+        """Display a completed online reply after its short presentation delay."""
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if (
+            not ticket_id
+            or ticket_id != expected_ticket_id
+            or getattr(self, "_support_ticket_closed", False)
+        ):
+            return
+        answer = str(result.get("answer") or "").strip()
         last_question = str(getattr(self, "_support_last_question", ""))
         try:
             save_support_message("assistant", answer, topic=str(result.get("topic") or "online_ai"), ticket_id=ticket_id)
