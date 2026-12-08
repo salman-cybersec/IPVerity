@@ -112,7 +112,37 @@ The authenticated `GET /v1/usage/ai` endpoint returns today's request counts, re
 - https://developers.cloudflare.com/workers-ai/platform/pricing/
 - https://developers.cloudflare.com/workers-ai/configuration/bindings/
 
-## 3D. Deploy the Worker from GitHub Actions (optional)
+
+## 3D. Cloudflare D1 storage and usage monitoring
+
+IPVerity includes a **Cloudflare Infrastructure Monitor** section in Settings. It reads the current D1 database size and account-wide D1 storage from the Cloudflare API, and requests the previous 24 hours of D1 rows-read, rows-written, and query counts from Cloudflare Analytics. The desktop app never receives or stores the Cloudflare API token.
+
+### One-time Worker secrets
+
+Create a dedicated Cloudflare API token for monitoring (do not reuse or expose a global API key). Grant only:
+- **D1: Read** (to list D1 databases and read their metadata).
+- **Account Analytics: Read** (to read D1 analytics through GraphQL).
+
+Then add these as **Worker Secrets** under **Settings → Variables and Secrets**:
+
+| Secret | Value |
+|---|---|
+| `IPVERITY_CLOUDFLARE_API_TOKEN` | The dedicated API token |
+| `IPVERITY_CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID |
+| `IPVERITY_CLOUDFLARE_D1_DATABASE_ID` | The UUID of `ipverity_private_service` |
+
+Optional Worker variables:
+- `IPVERITY_D1_DATABASE_LIMIT_BYTES` — per-database threshold (default 500 MiB for the Free-plan configuration).
+- `IPVERITY_D1_ACCOUNT_LIMIT_BYTES` — account-wide threshold (default 5 GiB for the Free-plan configuration).
+- `IPVERITY_D1_WARNING_PERCENT` — warning threshold from 50 to 95 (default 80%; critical at 90%).
+
+These defaults reflect the documented D1 Free limits at the time this feature was added. If your Cloudflare plan changes, update the two storage-limit variables. The monitor reports the configured thresholds; it does not discover your billing plan automatically.
+
+**Important:** D1 does not have a fixed maximum row count per table. Storage limits and daily rows-read/rows-written quotas matter. Analytics rows read/written are daily workload metrics, not a count of all rows currently stored in the database. Analytics may be unavailable temporarily while the current storage-size result remains available.
+
+The monitor is read-only. It does not delete customer records, enrolled devices, support delivery records, or other application data. Existing retention cleanup remains limited to transient operational counters.
+
+## 3E. Deploy the Worker from GitHub Actions (optional)
 
 The repository includes a manual **Deploy Cloudflare Worker** workflow. To enable it:
 
