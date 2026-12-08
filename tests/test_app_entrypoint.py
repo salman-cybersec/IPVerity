@@ -776,14 +776,32 @@ def test_community_report_table_does_not_claim_unavailable_reporter_identity():
     assert "Not configured — API key required" not in renderer
 
 
-def test_windows_zip_includes_one_time_desktop_installer():
+def test_windows_workflow_builds_a_real_installer_not_a_portable_zip():
     workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
-    assert "Install-IPVerity.bat" in workflow
-    assert "Install-IPVerity.ps1" in workflow
-    installer = Path("scripts/Install-IPVerity.ps1").read_text(encoding="utf-8")
-    assert "Programs\\IPVerity" in installer
-    assert "IPVerity.lnk" in installer
-    assert "$Shortcut.TargetPath = $Executable" in installer
+    installer = Path("installer/IPVerity.iss").read_text(encoding="utf-8")
+    assert "Install Inno Setup" in workflow
+    assert "Build Windows installer" in workflow
+    assert "IPVerity-Setup-Windows-x64.exe" in workflow
+    assert "IPVerity-Windows-Installer-x64" in workflow
+    assert "IPVerity-Windows-x64.zip" not in workflow
+    assert "{autoprograms}" in installer
+    assert "{autodesktop}" in installer
+    assert "uninsneveruninstall" in installer
+
+
+def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
+    assert "self._timer.setInterval(120)" in globe
+    assert "self._rotation_y = (self._rotation_y + 0.009)" in globe
+    assert "def _rotate_by_drag(self, delta_x: int, delta_y: int)" in globe
+    assert "delta_x * 0.009" in globe
+    assert "delta_y * 0.009" in globe
+    assert "mousePressEvent" in globe
+    assert "mouseMoveEvent" in globe
+    assert "mouseReleaseEvent" in globe
+    assert 'QColor("#9aa8b5")' in globe
+    assert "application.setQuitOnLastWindowClosed(True)" in source
 
 
 def test_proxy_history_search_filters_and_full_export_are_connected():
