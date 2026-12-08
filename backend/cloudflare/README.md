@@ -48,7 +48,7 @@ Do not send the administrator key or any API/password secret in chat. Customers 
 ## 5. Important sharing and security facts
 
 - You can share the same installer with multiple people. Each PC needs its own unused license key. A license can bind to only one PC.
-- Do not embed a universal enrollment code or FFraud/Gmail credentials in the EXE. A person can extract them and spend your FFraud quota or send mail as your account.
+- Do not embed the license administrator secret or FFraud/Gmail credentials in the EXE. A person can extract them and spend your FFraud quota or send mail as your account.
 - License keys are single-PC. Removing a key from the app disconnects that installation but does not release the license to another PC. You can disable a license by changing its `status` to `disabled` in D1.
 - GitHub Actions secrets are not runtime secrets for downloaded apps. Cloudflare Worker Secrets are the runtime secrets.
 - Support transcript emails are sent only when the customer explicitly checks the consent box and closes the ticket. A successful ticket ID is recorded to prevent repeat delivery. Failed attempts release the reservation so the desktop's durable outbox can retry; a rare network failure after Gmail accepted a message may still require checking the mailbox before retrying.
@@ -154,7 +154,7 @@ The repository includes a manual **Deploy Cloudflare Worker** workflow. To enabl
 4. Open **Actions → Deploy Cloudflare Worker → Run workflow** and run it from `main`.
 5. After deployment, open `https://YOUR-WORKER-URL/health`; it should return `{"status":"ok"}`.
 
-Never paste Cloudflare tokens, account credentials, D1 secrets, or enrollment codes into chat or source files. The deployment workflow reads the credentials only from GitHub Actions secrets.
+Never paste Cloudflare tokens, account credentials, D1 secrets, or the license administrator secret into chat or source files. The deployment workflow reads the credentials only from GitHub Actions secrets.
 
 
 ## 3F. Generate and manage customer activation keys
