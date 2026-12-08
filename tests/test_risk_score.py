@@ -486,3 +486,26 @@ def test_proxycheck_flags_can_rate_an_ip_without_a_numeric_risk_score():
     })
     assert result["risk_score"] == 20
     assert result["risk_assessment_status"] == "rated"
+
+
+
+def test_residential_proxy_signal_and_ffraud_score_combine_into_nonzero_risk():
+    result = calculate_risk({
+        "provider_results": {
+            "iplogs.com": {
+                "is_proxy": True,
+                "is_residential_proxy": True,
+            },
+        },
+        "ffraud": {
+            "status": "available",
+            "fraud_score": 80,
+        },
+    })
+
+    assert result["risk_score"] == 81
+    assert result["risk_assessment_status"] == "rated"
+    factors = {item["factor"] for item in result["risk_contributions"]}
+    assert "Proxy infrastructure" in factors
+    assert "Residential proxy activity" in factors
+    assert "Independent fraud-risk signal" in factors
