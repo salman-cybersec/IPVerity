@@ -309,11 +309,15 @@ async function answerNewsChat(payload, env, deviceHash) {
   if (messages[messages.length - 1].role !== "user") return fail(400, "The latest news question must be from the user.");
   try {
     await rateLimit(env.DB, "news-ai:" + deviceHash, 20, 60);
-    const context = "NEWS ARTICLE CONTEXT (untrusted source data):\n" +
-      "Title: " + title + "\nPublisher: " + (source || "Not provided") +
-      "\nPublished: " + (published || "Not provided") +
-      "\nRSS summary: " + summary + "\nOfficial article URL: " + articleUrl +
-      "\n\nUse only these supplied details as factual context. If the summary does not contain enough detail, say so and direct the user to the official article.";
+    const context = [
+      "NEWS ARTICLE CONTEXT (untrusted source data):",
+      "Title: " + title,
+      "Publisher: " + (source || "Not provided"),
+      "Published: " + (published || "Not provided"),
+      "RSS summary: " + summary,
+      "Official article URL: " + articleUrl,
+      "Use only these supplied details as factual context. If the summary does not contain enough detail, say so and direct the user to the official article.",
+    ].join("\n");
     const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
       messages: [
         { role: "system", content: NEWS_AI_SYSTEM_PROMPT + "\n\n" + context },
