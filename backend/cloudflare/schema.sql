@@ -23,6 +23,24 @@ CREATE TABLE IF NOT EXISTS licenses (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_revoked ON devices(revoked);
 
+CREATE TABLE IF NOT EXISTS license_activity (
+  event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  license_hash TEXT,
+  key_hint TEXT,
+  customer_name TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  actor TEXT NOT NULL DEFAULT 'owner',
+  plan_before TEXT,
+  plan_after TEXT,
+  status TEXT,
+  device_label TEXT,
+  fingerprint_hint TEXT,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_license_activity_created ON license_activity(created_at DESC, event_id DESC);
+CREATE INDEX IF NOT EXISTS idx_license_activity_license ON license_activity(license_hash, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS support_email_deliveries (
   ticket_id TEXT PRIMARY KEY,
   device_hash TEXT NOT NULL,
