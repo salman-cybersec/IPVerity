@@ -242,6 +242,17 @@ class NewsArticleDialog(QDialog):
             self.messages.append({"role": "assistant", "content": answer[:1200]})
             self.messages = self.messages[-8:]
             self._append_chat("IPVerity AI", answer)
+            usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+            feature_usage = usage.get("features", {}).get("news", {}) if isinstance(usage.get("features"), dict) else {}
+            if usage.get("warning") or feature_usage.get("warning"):
+                used = usage.get("total_requests", "?")
+                limit = usage.get("global_limit", "?")
+                remaining = feature_usage.get("remaining", "?")
+                self._append_chat(
+                    "Usage notice",
+                    f"Daily AI usage is nearing its limit: {used}/{limit} total requests used. "
+                    f"News AI requests remaining today: {remaining}. Limits reset at 00:00 UTC."
+                )
 
     def _receive_error(self, message: str) -> None:
         self._append_chat("IPVerity AI", "I could not answer right now: " + str(message)[:220])
@@ -2720,6 +2731,16 @@ class MainWindow(QMainWindow):
             self.support_input.setFocus()
             self._support_last_question = ""
             self._reset_support_idle_timers()
+            usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+            feature_usage = usage.get("features", {}).get("support", {}) if isinstance(usage.get("features"), dict) else {}
+            if usage.get("warning") or feature_usage.get("warning"):
+                self.statusBar().showMessage(
+                    f"AI daily usage warning: {usage.get('total_requests', '?')}/"
+                    f"{usage.get('global_limit', '?')} requests used; "
+                    f"Support AI remaining today: {feature_usage.get('remaining', '?')}. "
+                    "Limits reset at 00:00 UTC.",
+                    15000,
+                )
             if customer_says_issue_resolved(last_question):
                 self._close_support_ticket_as_resolved(ticket_id)
             else:
