@@ -104,6 +104,8 @@ async function cleanupExpiredOperationalData(db) {
   await db.prepare(
     "DELETE FROM enrollment_daily_limits WHERE day < ?"
   ).bind(enrollmentCutoff).run();
+  const aiUsageCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await db.prepare("DELETE FROM ai_usage_daily WHERE day < ?").bind(aiUsageCutoff).run();
   await db.prepare(
     "INSERT INTO maintenance_runs (task, last_run_at) VALUES ('operational-retention', ?) " +
     "ON CONFLICT(task) DO UPDATE SET last_run_at=excluded.last_run_at"
@@ -153,8 +155,8 @@ async function readAiDailyUsage(db, env) {
     warning: percent >= limits.warningPercent && total < limits.global,
     blocked: total >= limits.global,
     features: {
-      news: { ...usage.news, daily_limit: limits.news, remaining: Math.max(0, limits.news - usage.news.requests), blocked: usage.news.requests >= limits.news },
-      support: { ...usage.support, daily_limit: limits.support, remaining: Math.max(0, limits.support - usage.support.requests), blocked: usage.support.requests >= limits.support },
+      news: { ...usage.news, daily_limit: limits.news, remaining: Math.max(0, limits.news - usage.news.requests), warning: usage.news.requests / limits.news * 100 >= limits.warningPercent, blocked: usage.news.requests >= limits.news },
+      support: { ...usage.support, daily_limit: limits.support, remaining: Math.max(0, limits.support - usage.support.requests), warning: usage.support.requests / limits.support * 100 >= limits.warningPercent, blocked: usage.support.requests >= limits.support },
     },
   };
 }
