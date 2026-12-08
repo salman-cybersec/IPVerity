@@ -65,7 +65,7 @@ from ipverity.services.support_history import (
     queue_support_email_delivery, pending_support_email_deliveries, mark_support_email_delivery,
 )
 from ipverity.services.private_service import (
-    enroll_device as enroll_private_device, send_support_email as deliver_support_email,
+    send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
     ask_news_assistant, fetch_cloudflare_usage,
     activate_license as activate_private_license,
