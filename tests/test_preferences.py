@@ -4,9 +4,9 @@ from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, 
 
 def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False}
-    saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False}, path)
-    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
+    saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}, path)
+    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
     assert load_preferences(path) == saved
 
 
@@ -15,7 +15,7 @@ def test_preferences_are_bounded_and_ignore_unknown_fields():
         "lookup_timeout": 999,
         "proxy_concurrency": 0,
         "api_key": "must-not-persist",
-    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": "", "support_email_consent": False}
+    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
 
 
 def test_proxy_concurrency_can_use_full_checker_limit():
@@ -26,7 +26,7 @@ def test_proxy_concurrency_can_use_full_checker_limit():
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
 
 
 def test_clear_history_preserves_empty_dashboard(tmp_path):
@@ -57,3 +57,17 @@ def test_support_email_consent_is_persisted_and_defaults_off(tmp_path):
     saved = save_preferences({"support_email_consent": True}, path)
     assert saved["support_email_consent"] is True
     assert load_preferences(path)["support_email_consent"] is True
+
+
+def test_custom_provider_metadata_persists_without_any_api_secret(tmp_path):
+    path = tmp_path / "preferences.json"
+    saved = save_preferences({
+        "custom_provider_name": "Threat API",
+        "custom_provider_url": "https://api.example.test/health",
+        "custom_provider_auth": "x-api-key",
+        "custom_api_key": "must-not-persist",
+    }, path)
+    assert saved["custom_provider_name"] == "Threat API"
+    assert saved["custom_provider_url"] == "https://api.example.test/health"
+    assert saved["custom_provider_auth"] == "x-api-key"
+    assert "must-not-persist" not in path.read_text(encoding="utf-8")

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False}
+DEFAULT_PREFERENCES = {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
 
 
 def preferences_path() -> Path:
@@ -35,6 +35,9 @@ def validate_preferences(value: dict[str, Any] | None) -> dict[str, Any]:
         "theme": theme,
         "private_service_url": str(source.get("private_service_url", "")).strip().rstrip("/")[:240],
         "support_email_consent": bool(source.get("support_email_consent", False)),
+        "custom_provider_name": str(source.get("custom_provider_name", "")).strip()[:80],
+        "custom_provider_url": str(source.get("custom_provider_url", "")).strip()[:500],
+        "custom_provider_auth": source.get("custom_provider_auth") if source.get("custom_provider_auth") in {"Bearer", "x-api-key", "Key", "Query parameter"} else "Bearer",
     }
 
 

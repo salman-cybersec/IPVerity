@@ -1,66 +1,45 @@
-# Optional API providers
+# API integrations
 
-IPVerity's optional provider credentials are stored in the current Windows user's OS credential manager. They are not written to preferences, sent to the private backend, or synchronized to other IPVerity installations. Removing a key from one PC does not affect another PC.
+IPVerity presents 15 built-in provider integrations in a three-column tile layout, plus one **Other API** tile for a user-defined service.
 
-## Existing scan integrations
+## Built-in providers
 
-These providers already have scan integrations in IPVerity:
-
-- AbuseIPDB
-- IPQualityScore
-- ProxyCheck.io
-
-FFraud is separate: the centrally configured FFraud service key is held server-side and is shared only through the enrolled private service. Do not put the central FFraud key in the optional provider list.
-
-## Additional provider connection settings
-
-The following providers have local Save, Test, and Remove controls. Test uses a fixed public test IP (8.8.8.8) and verifies API authentication/response shape. A successful test means the key can access that provider endpoint; it does **not** mean the provider's data is already included in IPVerity's scan result or risk score.
-
-| Provider | Credential entry | API documentation |
+| Provider | Credential fields | Setup / API documentation |
 |---|---|---|
+| IPQualityScore | API key | https://www.ipqualityscore.com/documentation/proxy-detection-api/overview |
+| ProxyCheck.io | API key | https://proxycheck.io/api/ |
+| AbuseIPDB | API key | https://docs.abuseipdb.com/ |
 | BigDataCloud | API key | https://www.bigdatacloud.com/docs/authentication |
+| VPNDetection | API key | https://docs.vpndetection.io/get-started/first-lookup |
+| Scamalytics | Username + API key | https://docs.scamalytics.com/ip-fraud-risk-api/v3/ |
+| IP2Proxy | API key | https://www.ip2location.com/web-service/ip2proxy |
+| IP2Location.io | API key | https://www.ip2location.io/ip2location-documentation |
+| IPinfo | API token | https://ipinfo.io/developers |
+| MaxMind | Account ID + license key | https://dev.maxmind.com/geoip/docs/web-services/requests/ |
+| DB-IP | API key | https://db-ip.com/api/doc.php |
 | GreyNoise | API key | https://docs.greynoise.io/reference/v3ip |
 | VirusTotal | API key | https://docs.virustotal.com/reference/ip-info |
-| LevelBlue OTX | API key | https://otx.alienvault.com/api |
-| IP-DB.com | API key | https://ip-db.com/en/api-docs |
-| IPinfo | API token | https://ipinfo.io/developers |
-| ipdata | API key | https://docs.ipdata.co/docs/getting-started |
-| IPregistry | API key | https://ipregistry.co/docs/authentication |
-| IPGeolocation.io | API key | https://ipgeolocation.io/documentation/ip-geolocation-api.html |
-| IP2Location.io | API key | https://www.ip2location.io/ip2location-documentation |
-| IP2Proxy | API key | https://www.ip2proxy.com/development |
-| ipstack | Access key | https://ipstack.com/documentation |
-| Scamalytics | username, then `|`, then API key | https://docs.scamalytics.com/ip-fraud-risk-api/v3/ |
+| AlienVault OTX | API key | https://otx.alienvault.com/api |
+| CrowdSec CTI | API key | https://docs.crowdsec.net/u/cti_api/enrichment_api/ |
 
-The existing AbuseIPDB, IPQualityScore, and ProxyCheck.io controls remain available, giving 16 optional provider credential entries in total. Provider access, free quotas, and returned fields depend on the provider's current account tier. IPVerity does not advertise a paid endpoint as free.
+Each provider tile opens a dedicated setup guide with numbered steps and clickable account/API-documentation links. The dialog accepts that provider's credential format, validates it against the provider's documented HTTPS API, and saves it only after successful validation. Connected tiles show a green status dot. The provider detail page shows a masked saved credential, Change API Key, and red Disconnect action.
 
-## Important provider-specific notes
+Scamalytics requires both username and API key. MaxMind requires account ID and license key. Scamalytics validation uses the provider's documented test mode. GreyNoise access may require an active subscription or trial. IP2Proxy's provider page currently notes that new web-service registrations may be unavailable; existing keys can still be tested.
 
-- GreyNoise's current v3 API documentation says API access requires an active subscription or Enterprise Trial.
-- BigDataCloud's API-key endpoints have monthly volume limits; its free client-side endpoints are separate and are not used for this key test.
-- Scamalytics requires both a username and API key. IPVerity's Test action uses the documented `test=1` mode to avoid consuming a live lookup credit, subject to Scamalytics' test-mode fair-use limit.
-- VirusTotal notes that queried IoCs may be scanned and added to its community dataset. Do not test confidential or sensitive IP indicators.
-- IP-DB.com currently documents a free daily allowance, but the applicable quota is controlled by IP-DB.com and can change.
+## Other API
 
-## Providers not represented as connected
+The custom tile accepts a service name, HTTPS validation endpoint, API key, and one of four generic authentication styles: Bearer, x-api-key, Key, or query parameter key. The endpoint must return JSON and accept a GET request. The user-defined name and endpoint are stored in local preferences; the API key is stored separately in the OS credential manager.
 
-IPVoid, WHOX, and Maskbreak are not marked as API-connected in this build because a verified, documented public API authentication endpoint has not been established for each one. A website lookup page is not treated as an API integration. No fake Connected state is shown for them.
+## Local security and connection semantics
 
+Provider credentials are stored in the current Windows user's OS credential manager. They are not written to preferences, sent to IPVerity's private backend, or synchronized to other IPVerity installations. Custom provider metadata contains no API key.
 
-## Scan enrichment status
+A tile is marked **Connected** only after the provider-specific authentication check succeeds and the key is saved securely. Existing credentials from older builds must be revalidated before they receive the Connected state. Disconnect removes the saved credential from this PC.
 
-The following optional credentials now have best-effort scan adapters for globally
-routable proxy exit IPs: GreyNoise, VirusTotal, LevelBlue OTX, IP2Proxy, and
-Scamalytics. Their returned evidence is retained with provider attribution in
-the consolidated proxy result. IP2Proxy positive proxy classification can
-contribute a proxy signal; other provider-specific counters and scores are
-exposed as evidence and are not converted into an invented universal score.
+The connection check makes a single low-volume test request using the public test IP 8.8.8.8 (or the provider's documented test mode). This may count against the provider's quota unless its API explicitly provides a free test mode. A successful connection confirms authentication and a valid response; it does not by itself mean that the provider's data is included in IPVerity's consolidated risk score.
 
-The remaining newly listed providers currently support local credential
-Save/Test/Remove only. Authentication success does not mean their data is used
-in scans. Optional-provider outages, invalid responses, and quota errors do
-not change proxy connectivity status. Private, loopback, and non-global IP
-addresses are not sent to these optional scan adapters.
+## Scan enrichment
 
-VirusTotal lookups send the queried public IP to VirusTotal under its API
-terms; do not configure this provider if that disclosure is not acceptable.
+Existing scan adapters continue to use their current dedicated credentials and enrichment logic. Newly configurable providers are not silently added to scoring merely because their API key validates. Provider outages, invalid responses, and quota errors must not be converted into fabricated reputation or risk values.
+
+VirusTotal states that queried IP indicators may be scanned and added to its community dataset. Do not connect it if disclosure of queried IP indicators to VirusTotal is not acceptable.
