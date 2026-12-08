@@ -28,7 +28,9 @@ CloseApplicationsFilter=IPVerity.exe
 RestartApplications=no
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checked
+; Tasks are checked by default. Use the "unchecked" flag only when the option
+; should start disabled in the installer wizard.
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Files]
 Source: "..\dist\IPVerity\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
