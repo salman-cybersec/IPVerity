@@ -1064,10 +1064,12 @@ def test_lookup_report_explains_ip_location_is_not_live_gps():
 
 def test_proxycheck_provider_is_integrated_with_secure_settings_and_lookup():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    catalogue = Path("src/ipverity/provider_settings.py").read_text(encoding="utf-8")
     assert "get_proxycheck_key()" in source
     assert "save_proxycheck_key(" in source
     assert "delete_proxycheck_key()" in source
     assert "verify_proxycheck_api_key(" in source
     assert "lookup_proxycheck_ip" in source
-    assert "ProxyCheck.io — Proxy, VPN & Network Intelligence" in source
-    assert "100 queries per day" in source
+    assert '"proxycheck": {' in catalogue
+    assert '"name": "ProxyCheck.io"' in catalogue
+    assert "https://proxycheck.io/api/" in catalogue
