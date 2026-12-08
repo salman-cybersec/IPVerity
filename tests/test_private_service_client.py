@@ -123,7 +123,7 @@ def test_online_support_chat_posts_bounded_messages(monkeypatch):
             ]
         }
         assert timeout == 45.0
-        return {"answer": "Please test one proxy.", "topic": "online_ai"}
+        return {"answer": "Please test one proxy.", "topic": "online_ai", "usage": {"warning": True, "total_requests": 81, "global_limit": 100}}
 
     monkeypatch.setattr(private_service, "_request", fake_request)
     result = private_service.chat_with_support_assistant(
@@ -134,7 +134,11 @@ def test_online_support_chat_posts_bounded_messages(monkeypatch):
         ],
         device_token="device-token",
     )
-    assert result == {"answer": "Please test one proxy.", "topic": "online_ai"}
+    assert result == {
+        "answer": "Please test one proxy.",
+        "topic": "online_ai",
+        "usage": {"warning": True, "total_requests": 81, "global_limit": 100},
+    }
 
 
 def test_online_support_chat_requires_device_token():
@@ -192,11 +196,15 @@ def test_news_ai_posts_bounded_article_context_and_chat(monkeypatch):
         assert token == "device-token"
         assert payload == {"article": article, "messages": messages}
         assert timeout == 45.0
-        return {"answer": "Yeh browser vulnerability ki report hai.", "topic": "news_ai"}
+        return {"answer": "Yeh browser vulnerability ki report hai.", "topic": "news_ai", "usage": {"warning": True, "features": {"news": {"remaining": 8}}}}
 
     monkeypatch.setattr(private_service, "_request", fake_request)
     result = private_service.ask_news_assistant(article, messages, device_token="device-token")
-    assert result == {"answer": "Yeh browser vulnerability ki report hai.", "topic": "news_ai"}
+    assert result == {
+        "answer": "Yeh browser vulnerability ki report hai.",
+        "topic": "news_ai",
+        "usage": {"warning": True, "features": {"news": {"remaining": 8}}},
+    }
 
 
 def test_news_ai_requires_enrolled_device():
