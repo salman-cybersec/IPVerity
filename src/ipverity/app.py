@@ -4309,12 +4309,16 @@ class MainWindow(QMainWindow):
         for key, field in (("rows_read", "rows_read"), ("rows_written", "rows_written"),
                            ("read_queries", "read_queries"), ("write_queries", "write_queries")):
             value = analytics.get(field)
-            self.cloudflare_usage_values[key].setText(f"{int(value):,}" if isinstance(value, (int, float)) else "Unavailable")
+            shown = f"{int(value):,}" if isinstance(value, (int, float)) else "Unavailable"
+            if key in {"rows_read", "rows_written"} and isinstance(value, (int, float)):
+                percent = analytics.get("rows_read_percent" if key == "rows_read" else "rows_written_percent", 0)
+                shown += f" ({percent}% of daily limit)"
+            self.cloudflare_usage_values[key].setText(shown)
         alerts = []
-        if database.get("critical") or account.get("critical"):
-            alerts.append("CRITICAL: Cloudflare D1 storage has reached 90% or more of its configured limit.")
-        elif database.get("warning") or account.get("warning"):
-            alerts.append("WARNING: Cloudflare D1 storage has reached its configured warning threshold.")
+        if database.get("critical") or account.get("critical") or analytics.get("rows_read_critical") or analytics.get("rows_written_critical"):
+            alerts.append("CRITICAL: A configured D1 storage or daily read/write limit has reached 90% or more.")
+        elif database.get("warning") or account.get("warning") or analytics.get("rows_read_warning") or analytics.get("rows_written_warning"):
+            alerts.append("WARNING: Cloudflare D1 storage or daily read/write usage has reached its warning threshold.")
         if not analytics.get("available"):
             alerts.append("Analytics data is temporarily unavailable; storage size is still current.")
         if not alerts:
@@ -4436,7 +4440,7 @@ class MainWindow(QMainWindow):
         monitor_heading.setObjectName("sectionTitle")
         layout.addWidget(monitor_heading)
         monitor_description = QLabel(
-            "Live D1 storage and account usage, plus Cloudflare-reported rows read and written over the last 24 hours. "
+            "Live D1 storage and account usage, plus Cloudflare-reported rows read and written today (UTC). "
             "Monitoring credentials stay on the Worker and are never stored in this desktop app."
         )
         monitor_description.setWordWrap(True)
@@ -4455,8 +4459,8 @@ class MainWindow(QMainWindow):
         for index, (key, title) in enumerate((
             ("database_storage", "DATABASE STORAGE"),
             ("account_storage", "ACCOUNT STORAGE"),
-            ("rows_read", "ROWS READ · 24H"),
-            ("rows_written", "ROWS WRITTEN · 24H"),
+            ("rows_read", "ROWS READ · TODAY UTC"),
+            ("rows_written", "ROWS WRITTEN · TODAY UTC"),
             ("read_queries", "READ QUERIES · 24H"),
             ("write_queries", "WRITE QUERIES · 24H"),
         )):
