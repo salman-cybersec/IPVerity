@@ -190,6 +190,100 @@ async function recordAiTokenUsage(db, feature, usage) {
   ).run();
 }
 
+
+async function fetchCloudflareD1Usage(env) {
+  const token = String(env.IPVERITY_CLOUDFLARE_API_TOKEN || "").trim();
+  const accountId = String(env.IPVERITY_CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const databaseId = String(env.IPVERITY_CLOUDFLARE_D1_DATABASE_ID || "").trim();
+  if (!token || !/^[a-f0-9]{32}$/i.test(accountId) || !/^[a-f0-9-]{36}$/i.test(databaseId)) {
+    return { configured: false, detail: "Cloudflare monitoring credentials are not configured on the service." };
+  }
+  const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
+  const databaseResponse = await fetch(
+    "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(accountId) +
+    "/d1/database?per_page=100",
+    { headers, signal: AbortSignal.timeout(10000) }
+  );
+  if (!databaseResponse.ok) throw new Error("CLOUDFLARE_METADATA_UNAVAILABLE");
+  const databasePayload = await databaseResponse.json();
+  if (databasePayload?.success !== true || !Array.isArray(databasePayload.result)) {
+    throw new Error("CLOUDFLARE_METADATA_UNAVAILABLE");
+  }
+  const databases = databasePayload.result;
+  const selected = databases.find((item) => item.uuid === databaseId);
+  if (!selected) throw new Error("CLOUDFLARE_DATABASE_NOT_FOUND");
+  const databaseLimit = boundedPositiveInteger(env.IPVERITY_D1_DATABASE_LIMIT_BYTES, 500 * 1024 * 1024, 10 * 1024 * 1024 * 1024);
+  const accountLimit = boundedPositiveInteger(env.IPVERITY_D1_ACCOUNT_LIMIT_BYTES, 5 * 1024 * 1024 * 1024, 1024 * 1024 * 1024 * 1024);
+  const bytes = Math.max(0, Number(selected.file_size) || 0);
+  const accountBytes = databases.reduce((sum, item) => sum + Math.max(0, Number(item.file_size) || 0), 0);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  let analytics = { available: false, rows_read: null, rows_written: null, read_queries: null, write_queries: null };
+  const query = `query D1Usage($accountTag: string!, $start: Date, $end: Date, $databaseId: string) {
+    viewer {
+      accounts(filter: { accountTag: $accountTag }) {
+        d1AnalyticsAdaptiveGroups(
+          limit: 10000
+          filter: { date_geq: $start, date_leq: $end, databaseId: $databaseId }
+        ) {
+          sum { rowsRead rowsWritten readQueries writeQueries }
+        }
+      }
+    }
+  }`;
+  try {
+    const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ query, variables: { accountTag: accountId, start: yesterday, end: today, databaseId } }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.ok) {
+      const payload = await response.json();
+      const groups = payload?.data?.viewer?.accounts?.[0]?.d1AnalyticsAdaptiveGroups || [];
+      const totals = groups.reduce((sum, group) => {
+        const row = group?.sum || {};
+        sum.rows_read += Number(row.rowsRead) || 0;
+        sum.rows_written += Number(row.rowsWritten) || 0;
+        sum.read_queries += Number(row.readQueries) || 0;
+        sum.write_queries += Number(row.writeQueries) || 0;
+        return sum;
+      }, { rows_read: 0, rows_written: 0, read_queries: 0, write_queries: 0 });
+      analytics = { available: !payload.errors, ...totals };
+    }
+  } catch {
+    // Storage metadata remains useful when Analytics is temporarily unavailable.
+  }
+  const dbPercent = databaseLimit ? bytes / databaseLimit * 100 : 0;
+  const accountPercent = accountLimit ? accountBytes / accountLimit * 100 : 0;
+  const warningPercent = Math.min(95, Math.max(50, boundedPositiveInteger(env.IPVERITY_D1_WARNING_PERCENT, 80, 95)));
+  return {
+    configured: true,
+    checked_at: now.toISOString(),
+    database: {
+      id: selected.uuid,
+      name: safeText(selected.name, 100),
+      storage_bytes: bytes,
+      storage_limit_bytes: databaseLimit,
+      storage_percent: Math.min(100, Math.round(dbPercent * 100) / 100),
+      warning: dbPercent >= warningPercent,
+      critical: dbPercent >= 90,
+    },
+    account: {
+      database_count: databases.length,
+      storage_bytes: accountBytes,
+      storage_limit_bytes: accountLimit,
+      storage_percent: Math.min(100, Math.round(accountPercent * 100) / 100),
+      warning: accountPercent >= warningPercent,
+      critical: accountPercent >= 90,
+    },
+    analytics_24h: analytics,
+    warning_threshold_percent: warningPercent,
+    limits_source: "configurable_defaults",
+  };
+}
+
 async function rateLimit(db, key, maximum, windowSeconds) {
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
   const id = `${key}:${bucket}`;
@@ -658,6 +752,16 @@ export default {
 
       if (request.method === "GET" && path === "/v1/usage/ai") {
         return reply({ usage: await readAiDailyUsage(env.DB, env) });
+      }
+      if (request.method === "GET" && path === "/v1/usage/cloudflare") {
+        try {
+          return reply({ usage: await fetchCloudflareD1Usage(env) });
+        } catch (error) {
+          const detail = error?.message === "CLOUDFLARE_DATABASE_NOT_FOUND"
+            ? "The configured D1 database could not be found."
+            : "Cloudflare D1 usage could not be retrieved. Check monitoring token permissions.";
+          return fail(503, detail);
+        }
       }
       if (request.method === "POST" && path === "/v1/news/chat") {
         const payload = await bodyJson(request);
