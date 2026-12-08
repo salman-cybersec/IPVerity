@@ -79,9 +79,8 @@ input,select{width:100%}button{cursor:pointer;font-weight:650}button.primary{bac
 .login-heading{display:flex;align-items:center;gap:16px;margin-bottom:24px}.login-mark{width:58px;height:58px;display:grid;place-items:center;flex:0 0 58px;border-radius:16px;background:#fff;overflow:hidden}.eyebrow{font-size:10px;letter-spacing:1.8px;font-weight:800;color:#64748b;margin-bottom:5px}.login-heading h2{margin:0 0 5px;font-size:22px;color:#172b49}.login-heading p{margin:0;color:#64748b;line-height:1.5}.secret-row{display:flex;gap:10px;align-items:stretch}.secret-row input{min-width:0;flex:1;height:50px;padding:0 15px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px}.secret-row input:focus{outline:3px solid #dbeafe;border-color:#3975c6}.secret-row button{min-width:78px}.unlock-button{width:100%;height:50px;margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:10px;background:#245db5;color:#fff;font-weight:750;font-size:15px;box-shadow:0 6px 14px rgba(36,93,181,.2)}.unlock-button:hover{background:#194d9b}.unlock-button:focus-visible,.secondary:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}.secondary{background:#f8fafc;border:1px solid #cbd5e1;color:#334155}.unlock-button:disabled{opacity:.7;cursor:wait}.security-note{display:flex;align-items:center;gap:8px;margin-top:16px;color:#64748b;font-size:12px}.secure-dot{width:8px;height:8px;border-radius:50%;background:#16a36a}.status-message{min-height:24px;margin-top:14px;padding:0;color:#475569;font-weight:600;line-height:1.5}.status-message.error{color:#b42318!important}.status-message.success{color:#137547!important}.spinner{width:16px;height:16px;border:2px solid #ffffff66;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}[hidden]{display:none!important}
 @media(max-width:600px){.login-card{margin:24px 0;padding:20px}.login-heading{align-items:flex-start}.login-heading h2{font-size:19px}.secret-row{flex-direction:column}.secret-row button{height:42px}}
 </style></head><body><main>
-<div class="top"><div><h1>IPVerity License Dashboard</h1><div class="muted">Owner control center · customer keys, plans, activations and expiry</div></div><div class="muted">Private owner access</div></div>
-<section class="login-card"><div class="login-heading"><div class="login-mark" role="img" aria-label="IPVerity red location pin logo"><svg viewBox="0 0 128 128" width="58" height="58" aria-hidden="true"><rect x="2" y="2" width="124" height="124" rx="24" fill="#fff"/><path d="M64 17C39 17 24 35 24 57c0 25 40 55 40 55s40-30 40-55c0-22-15-40-40-40Z" fill="#dc2626"/><circle cx="64" cy="57" r="15" fill="#fff"/></svg></div><div><div class="eyebrow">OWNER AUTHENTICATION</div><h2>Unlock your license workspace</h2><p>Enter the Cloudflare Worker administrator secret to manage customer licenses.</p></div></div><label for="admin">Administrator secret</label><div class="secret-row"><input id="admin" type="password" autocomplete="off" spellcheck="false" placeholder="Paste IPVERITY_LICENSE_ADMIN_KEY"><button id="toggleSecret" type="button" class="secondary">Show</button></div><button id="load" type="button" class="primary unlock-button"><span id="loadText">Unlock dashboard</span><span id="loadSpinner" class="spinner" hidden></span></button><div class="security-note"><span class="secure-dot"></span> Secret stays in this page's memory only. It is never saved in browser storage.</div><div id="status" class="status-message" role="status" aria-live="polite"></div></section>
-<div id="workspace" hidden>
+<div class="top"><div><h1>IPVerity License Dashboard</h1><div class="muted">Owner control center · customer keys, plans, activations and expiry</div></div><button id="logout">Sign out</button></div>
+<div id="status" class="status-message" role="status" aria-live="polite"></div>\n<div id="workspace">
 <div class="grid">
 <div class="stat"><span class="muted">Total keys</span><strong id="total">0</strong></div>
 <div class="stat"><span class="muted">Unused</span><strong id="unusedCount">0</strong></div>
@@ -109,12 +108,12 @@ input,select{width:100%}button{cursor:pointer;font-weight:650}button.primary{bac
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
 </div></main>
 <script>
-let adminKey='',licenses=[];
+let licenses=[];
 const el=id=>document.getElementById(id);
 function say(message,error=false){el('status').textContent=message;el('status').className='status-message'+(error?' error':'')}
 function date(value){if(!value)return '—';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString()}
 function planName(value,days){return value==='trial'?'Trial ('+(days||'?')+' days)':({'1_month':'1 Month','6_months':'6 Months','1_year':'1 Year',lifetime:'Lifetime'}[value]||value)}
-async function api(path,body,method){let response;try{response=await fetch(path,{method:method||'GET',cache:'no-store',headers:{'x-ipverity-admin-key':adminKey,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(error){throw new Error('Server se connection nahi ho saka. Internet check karke dobara try karein.')}let data;try{data=await response.json()}catch{throw new Error('Server ne readable response nahi diya. Page refresh karke dobara login karein.')}if(!response.ok)throw new Error(data.detail||('Request failed ('+response.status+')'));return data}
+async function api(path,body,method){let response;try{response=await fetch(path,{method:method||'GET',cache:'no-store',credentials:'same-origin',headers:{...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(error){throw new Error('Server se connection nahi ho saka. Internet check karke dobara try karein.')}let data;try{data=await response.json()}catch{throw new Error('Server ne readable response nahi diya. Page refresh karke dobara login karein.')}if(!response.ok)throw new Error(data.detail||('Request failed ('+response.status+')'));return data}
 function render(){
  const q=el('search').value.trim().toLowerCase(),sf=el('statusFilter').value,pf=el('planFilter').value;
  const filtered=licenses.filter(x=>(!q||[x.customer_name,x.key_hint,x.plan,x.status].join(' ').toLowerCase().includes(q))&&(!sf||x.display_status===sf)&&(!pf||x.plan===pf));
@@ -131,8 +130,7 @@ function render(){
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false}
-async function unlockDashboard(){if(el('load').disabled)return;adminKey=el('admin').value.trim();if(adminKey.length<32){say('Administrator secret kam az kam 32 characters ka hona chahiye.',true);el('admin').focus();return}el('load').disabled=true;el('loadText').textContent='Verifying access…';el('loadSpinner').hidden=false;say('Administrator access verify ho raha hai…');try{await loadList();say('Access verified. License dashboard ready.');el('status').className='status-message success';el('workspace').hidden=false}catch(e){adminKey='';el('workspace').hidden=true;say(e.message||'Login failed. Please try again.',true)}finally{el('load').disabled=false;el('loadText').textContent='Unlock dashboard';el('loadSpinner').hidden=true}}el('load').addEventListener('click',unlockDashboard);el('admin').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();unlockDashboard()}});el('toggleSecret').addEventListener('click',()=>{const visible=el('admin').type==='text';el('admin').type=visible?'password':'text';el('toggleSecret').textContent=visible?'Show':'Hide';el('admin').focus()});
-el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
+el('logout').onclick=async()=>{try{await fetch('/owner/logout',{method:'POST',credentials:'same-origin'});}finally{location.replace('/owner/login');}};\nel('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
 el('plan').onchange=()=>{el('trialBox').hidden=el('plan').value!=='trial'};
 el('importPlan').onchange=()=>{el('importTrialBox').hidden=el('importPlan').value!=='trial'};
 el('importLicense').onclick=async()=>{const customer_name=el('importCustomer').value.trim(),license_key=el('importKey').value.trim(),plan=el('importPlan').value;const body={customer_name,license_key,plan};if(plan==='trial')body.trial_days=Number(el('importDays').value);if(!customer_name||!license_key){say('Enter the customer name and existing activation key.',true);return}try{el('importLicense').disabled=true;await api('/v1/admin/licenses/import',body,'POST');el('importCustomer').value='';el('importKey').value='';say('Existing activation key added to the dashboard.');await loadList()}catch(e){say(e.message,true)}finally{el('importLicense').disabled=false}};
@@ -147,8 +145,29 @@ el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal
 async function adminAuthorized(request, env) {
   const expected = String(env.IPVERITY_LICENSE_ADMIN_KEY || "");
   const supplied = String(request.headers.get("x-ipverity-admin-key") || "");
-  if (expected.length < 32 || supplied.length < 32) return false;
-  return (await sha256(supplied)) === (await sha256(expected));
+  if (expected.length >= 32 && supplied.length >= 32 && (await sha256(supplied)) === (await sha256(expected))) return true;
+  const match = (request.headers.get("cookie") || "").match(/(?:^|;\\s*)ipverity_owner_session=([^;]+)/);
+  if (!match || expected.length < 32) return false;
+  const [expiryText, signature] = decodeURIComponent(match[1]).split(".");
+  const expiry = Number(expiryText);
+  if (!Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now()/1000) || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
+  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== new URL(request.url).origin) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(expected), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
+  const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
+  return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode("IPVerity owner session v1:"+expiryText));
+}
+async function createOwnerSession(secret) {
+  const expiry = String(Math.floor(Date.now()/1000)+8*60*60);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("IPVerity owner session v1:"+expiry)));
+  return expiry+"."+[...bytes].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+function ownerSessionCookie(value,age=28800) { return "ipverity_owner_session="+value+"; Max-Age="+age+"; Path=/; HttpOnly; Secure; SameSite=Strict"; }
+function ownerLoginPage() {
+ return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity Owner Sign In</title><style>
+ *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f9;color:#182235;font:14px Segoe UI,Arial,sans-serif}.card{width:min(520px,calc(100% - 32px));background:#fff;border:1px solid #dce2eb;border-radius:18px;padding:30px;box-shadow:0 18px 55px #152b4d17}.brand{display:flex;align-items:center;gap:14px;margin-bottom:24px}.brand svg{width:58px;height:58px;flex:none}h1{font-size:24px;margin:0 0 6px}.muted{color:#657187;line-height:1.5}label{display:block;font-weight:700;margin:18px 0 7px}input,button{font:inherit;border:1px solid #cbd4df;border-radius:9px;padding:13px;color:#172033}input{width:100%}.row{display:flex;gap:9px}.row input{min-width:0;flex:1}button{cursor:pointer;font-weight:700}.row button{background:#f8fafc}.submit{width:100%;margin-top:14px;background:#245db5;color:#fff;border-color:#245db5}.submit:disabled{opacity:.6;cursor:wait}#msg{min-height:24px;margin-top:14px;font-weight:650;color:#b42318}</style></head><body><main class="card"><div class="brand"><svg viewBox="0 0 128 128" aria-label="IPVerity location pin"><rect x="2" y="2" width="124" height="124" rx="24" fill="#fff"/><path d="M64 17C39 17 24 35 24 57c0 25 40 55 40 55s40-30 40-55c0-22-15-40-40-40Z" fill="#dc2626"/><circle cx="64" cy="57" r="15" fill="#fff"/></svg><div><h1>IPVerity Owner Access</h1><div class="muted">Sign in to manage activation licenses.</div></div></div><form id="login"><label for="secret">Administrator access key</label><div class="row"><input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Enter access key" required><button id="show" type="button">Show</button></div><button class="submit" id="submit" type="submit">Sign in</button><div id="msg" role="status" aria-live="polite"></div></form></main><script>
+ const f=document.getElementById('login'),s=document.getElementById('secret'),b=document.getElementById('submit'),m=document.getElementById('msg');document.getElementById('show').onclick=()=>{s.type=s.type==='password'?'text':'password';document.getElementById('show').textContent=s.type==='password'?'Show':'Hide';};f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;b.textContent='Verifying…';m.textContent='';try{const r=await fetch('/owner/session',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({secret:s.value})});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Access denied.');location.replace('/owner/licenses');}catch(err){m.textContent=err.message||'Sign in failed.';s.focus();}finally{b.disabled=false;b.textContent='Sign in';}};
+ </script></body></html>`,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
 async function licenseVaultKey(secret) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("IPVerity license vault v1:" + secret));
@@ -943,7 +962,18 @@ export default {
       if (request.method === "GET" && path === "/health") {
         return reply({ status: "ok", service: "ipverity-private-service", version: "0.2.0" });
       }
+      if (request.method === "GET" && path === "/owner/login") return ownerLoginPage();
+      if (request.method === "POST" && path === "/owner/session") {
+        await ensureSchema(env.DB);
+        const ip=request.headers.get("cf-connecting-ip")||"unknown";
+        try { await rateLimit(env.DB,"owner-login:"+ip,8,300); } catch(error) { if(error?.message==="RATE_LIMIT") return fail(429,"Too many sign-in attempts. Wait a few minutes and retry."); throw error; }
+        const payload=await bodyJson(request), expected=String(env.IPVERITY_LICENSE_ADMIN_KEY||""), supplied=String(payload.secret||"");
+        if(expected.length<32||supplied.length<32||(await sha256(expected))!==(await sha256(supplied))) return fail(401,"Access key was not accepted.");
+        return new Response(JSON.stringify({status:"ok"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":ownerSessionCookie(await createOwnerSession(expected))}});
+      }
+      if (request.method === "POST" && path === "/owner/logout") return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":ownerSessionCookie("",0)}});
       if (request.method === "GET" && path === "/owner/licenses") {
+        if (!(await adminAuthorized(request,env))) return Response.redirect(new URL("/owner/login",request.url),303);
         return ownerLicensePage();
       }
       await ensureSchema(env.DB);
