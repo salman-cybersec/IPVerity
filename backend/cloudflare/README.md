@@ -189,7 +189,7 @@ Change the plan value to exactly one of:
 ### Customer activation
 
 1. Install and open IPVerity.
-2. Open **Settings** and scroll to the final **Activation Key** section (or use the activation prompt on first launch).
+2. Open **Settings** and scroll to the final **Activation Key** section.
 3. Paste the key you generated.
 4. Select **Connect**. The app displays Valid, the plan, and the expiry date after the server confirms activation.
 5. The license binds to that PC's machine fingerprint. The same key cannot activate another PC.
@@ -203,4 +203,4 @@ The **Remove** action disconnects the current PC and locks the application until
 - Generate keys only through the authenticated `POST /v1/admin/licenses` endpoint above.
 - Disable a key in D1 by setting `licenses.status='disabled'` for its row. The stored key hash is the row's identifier.
 - Do not share the admin secret with customers. Do not send it in support tickets, email, screenshots, or chat.
-- The server checks license status and expiry on every authenticated private-service request. A missing, revoked, disabled, or expired license cannot use protected backend features.
+- The desktop rechecks license status every 60 seconds. The server also checks license status and expiry on every authenticated private-service request. A missing, revoked, disabled, or expired license cannot use protected backend features.
