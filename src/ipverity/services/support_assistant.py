@@ -315,6 +315,8 @@ _HUMAN_SUPPORT_PHRASES = (
     "insan se baat", "kisi insan", "human se baat", "banday se baat",
     "support team se", "mujhe human", "agent se baat", "real banda",
     "mujhe kisi insan se baat karni hai", "insani agent",
+    "mujhe human contact", "human contact do", "human contact chahiye",
+    "human se contact", "human support do", "mujhe agent chahiye",
     "contact details", "contact information", "contact info", "give me contact",
     "share your contact", "your whatsapp", "whatsapp number", "phone number",
     "support number", "email address", "call me", "call support",
@@ -328,6 +330,31 @@ def requires_human_support(question: str, result: dict[str, Any] | None = None) 
     explicit_request = any(f" {_normalize(phrase)} " in normalized for phrase in _HUMAN_SUPPORT_PHRASES)
     verified_escalation = isinstance(result, dict) and result.get("escalation_required") is True
     return explicit_request or verified_escalation
+
+
+def human_contact_message(language: str) -> str:
+    """Give the customer direct human-contact details without closing their ticket."""
+    messages = {
+        "roman_urdu": (
+            "Bilkul. Aap hamari human support team se abhi rabta kar sakte hain:\\n"
+            "WhatsApp: +923393817860\\n"
+            "Email: cypherXSamii@gmail.com\\n"
+            "Aap isi ticket mein bhi apna masla share kar sakte hain. Main ticket open rakhunga."
+        ),
+        "urdu": (
+            "بالکل۔ آپ ہماری human support team سے ابھی رابطہ کر سکتے ہیں:\\n"
+            "WhatsApp: +923393817860\\n"
+            "Email: cypherXSamii@gmail.com\\n"
+            "آپ اسی ticket میں بھی اپنا مسئلہ بتا سکتے ہیں۔ میں ticket کھلا رکھوں گا۔"
+        ),
+        "english": (
+            "Certainly. You can contact our human support team directly:\\n"
+            "WhatsApp: +923393817860\\n"
+            "Email: cypherXSamii@gmail.com\\n"
+            "You can also continue sharing details in this ticket. I will keep it open."
+        ),
+    }
+    return messages.get(language, messages["english"])
 
 
 
