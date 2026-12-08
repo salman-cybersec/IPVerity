@@ -219,6 +219,93 @@ def coordinate_map_url(latitude: Any, longitude: Any) -> str | None:
     return f"https://www.google.com/maps?q={latitude:.6f},{longitude:.6f}"
 
 
+class _ClickableMapLabel(QLabel):
+    """Clickable map preview that opens the exact marked coordinates."""
+
+    def __init__(self, map_url: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._map_url = map_url
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_map_image(self, image: QImage) -> None:
+        if image.isNull():
+            self.setText("Map preview unavailable. Click here to open the location map.")
+            return
+        self.setPixmap(QPixmap.fromImage(image).scaled(
+            self.width() or 760, self.height() or 340,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ))
+
+    def mouseReleaseEvent(self, event: Any) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            QDesktopServices.openUrl(QUrl(self._map_url))
+        super().mouseReleaseEvent(event)
+
+
+class LocationMapWorker(QThread):
+    """Load OpenStreetMap tiles and mark the IP's reported coordinates."""
+
+    loaded = Signal(QImage)
+    failed = Signal(str)
+
+    def __init__(self, latitude: float, longitude: float) -> None:
+        super().__init__()
+        self.latitude = latitude
+        self.longitude = longitude
+
+    def run(self) -> None:
+        try:
+            zoom = 5
+            world_tiles = 1 << zoom
+            latitude = max(-85.05112878, min(85.05112878, self.latitude))
+            longitude = max(-180.0, min(180.0, self.longitude))
+            x_float = (longitude + 180.0) / 360.0 * world_tiles
+            latitude_radians = math.radians(latitude)
+            y_float = (
+                1.0 - math.asinh(math.tan(latitude_radians)) / math.pi
+            ) / 2.0 * world_tiles
+            center_x, center_y = math.floor(x_float), math.floor(y_float)
+            fraction_x, fraction_y = x_float - center_x, y_float - center_y
+            canvas = QImage(768, 512, QImage.Format.Format_RGB32)
+            canvas.fill(QColor("#e8eef3"))
+            painter = QPainter(canvas)
+            loaded_tiles = 0
+            for dy in (-1, 0, 1):
+                tile_y = center_y + dy
+                if not 0 <= tile_y < world_tiles:
+                    continue
+                for dx in (-1, 0, 1):
+                    tile_x = (center_x + dx) % world_tiles
+                    request = Request(
+                        f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png",
+                        headers={"User-Agent": "IPVerity/0.1.0 (IP geolocation map preview)"},
+                    )
+                    with urlopen(request, timeout=5) as response:
+                        tile_data = response.read(2_000_000)
+                    tile = QImage()
+                    if tile.loadFromData(tile_data):
+                        left = round(384 + (dx - fraction_x) * 256)
+                        top = round(256 + (dy - fraction_y) * 256)
+                        painter.drawImage(left, top, tile)
+                        loaded_tiles += 1
+            if loaded_tiles == 0:
+                painter.end()
+                self.failed.emit("No map tiles were available.")
+                return
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor("#ffffff"), 3))
+            painter.setBrush(QColor("#dc2626"))
+            painter.drawEllipse(374, 246, 20, 20)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#ffffff"))
+            painter.drawEllipse(381, 253, 6, 6)
+            painter.end()
+            self.loaded.emit(canvas)
+        except Exception:
+            self.failed.emit("The map tiles could not be loaded.")
+
+
 def filter_lookup_history(
     rows: list[dict[str, Any]],
     query: str = "",
