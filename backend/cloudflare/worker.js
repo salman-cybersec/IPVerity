@@ -92,6 +92,14 @@ input,select{width:100%}button{cursor:pointer;font-weight:650}button.primary{bac
 <div><button id="generate" class="primary">Generate key</button></div>
 </div><div id="newKeyBox" hidden style="margin-top:14px;padding:14px;background:#f0f6ff;border:1px solid #cbdcf8;border-radius:9px"><strong>New activation key</strong><div id="newKey" class="key" style="margin:10px 0;overflow-wrap:anywhere"></div><div class="actions"><button id="copyNew">Copy key</button><button id="hideNew">Hide key</button></div><div class="muted" style="margin-top:8px">This key is encrypted for owner-only reveal in this dashboard. Keep the administrator secret private.</div></div>
 </section>
+<section class="panel"><h2 style="margin:0 0 4px">Add existing activation key</h2><div class="muted">Register a key you already have. Its plan duration begins on first activation if it has not been activated yet.</div>
+<div class="formgrid">
+<div><label for="importCustomer">Customer / company name</label><input id="importCustomer" maxlength="120" placeholder="Customer name or company"></div>
+<div><label for="importKey">Existing activation key</label><input id="importKey" autocomplete="off" placeholder="IPV-XXXX-XXXX-…"></div>
+<div><label for="importPlan">Plan duration</label><select id="importPlan"><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Free Trial</option></select></div>
+<div id="importTrialBox" class="trialbox" hidden><label for="importDays">Trial days</label><input id="importDays" type="number" min="1" max="3650" value="3"></div>
+<div><button id="importLicense" class="primary">Add existing key</button></div>
+</div></section>
 <section class="panel"><div class="top"><div><h2 style="margin:0">All licenses</h2><div class="muted">Search by customer, key ending, plan or status.</div></div><button id="refresh">Refresh list</button></div>
 <div class="toolbar"><input id="search" placeholder="Search licenses…"><select id="statusFilter"><option value="">All statuses</option><option value="unused">Unused</option><option value="active">Active</option><option value="expired">Expired</option><option value="disabled">Disabled</option></select><select id="planFilter"><option value="">All plans</option><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Trial</option></select></div>
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
@@ -114,7 +122,7 @@ function render(){
  const status=x.display_status,label=status==='unused'?'Unused':status.charAt(0).toUpperCase()+status.slice(1);
  const masked=x.key_hint?'IPV-••••-••••-'+x.key_hint:'IPV-•••••••• (legacy)';
  const device=x.bound_fingerprint?'Bound · '+x.bound_fingerprint.slice(0,8)+'…':'Not activated';
- return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+'<button data-rename="'+x.key_hash+'" data-current-name="'+escapeHtml(x.customer_name||'')+'">Edit name</button>'+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
+ return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+'<button data-rename="'+x.key_hash+'" data-current-name="'+escapeHtml(x.customer_name||'')+'">Edit name</button>'+'<button data-upgrade="'+x.key_hash+'">Upgrade plan</button>'+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
  }).join(''):'<tr><td colspan="9" class="muted">No matching licenses.</td></tr>';
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -122,11 +130,14 @@ async function loadList(){const data=await api('/v1/admin/licenses');licenses=da
 el('load').onclick=async()=>{adminKey=el('admin').value.trim();if(adminKey.length<32){say('Administrator secret must be at least 32 characters.',true);return}try{await loadList();say('Dashboard unlocked. License records loaded.')}catch(e){say(e.message,true);adminKey=''}};
 el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
 el('plan').onchange=()=>{el('trialBox').hidden=el('plan').value!=='trial'};
+el('importPlan').onchange=()=>{el('importTrialBox').hidden=el('importPlan').value!=='trial'};
+el('importLicense').onclick=async()=>{const customer_name=el('importCustomer').value.trim(),license_key=el('importKey').value.trim(),plan=el('importPlan').value;const body={customer_name,license_key,plan};if(plan==='trial')body.trial_days=Number(el('importDays').value);if(!customer_name||!license_key){say('Enter the customer name and existing activation key.',true);return}try{el('importLicense').disabled=true;await api('/v1/admin/licenses/import',body,'POST');el('importCustomer').value='';el('importKey').value='';say('Existing activation key added to the dashboard.');await loadList()}catch(e){say(e.message,true)}finally{el('importLicense').disabled=false}};
+
 el('generate').onclick=async()=>{const customer_name=el('customer').value.trim();if(!customer_name){say('Enter a customer or company name first.',true);return}const body={customer_name,plan:el('plan').value};if(body.plan==='trial')body.trial_days=Number(el('days').value);try{el('generate').disabled=true;const data=await api('/v1/admin/licenses',body,'POST');el('newKey').textContent=data.license_key;el('newKeyBox').hidden=false;el('customer').value='';say('Key generated and saved. You can reveal it later from this dashboard.');await loadList()}catch(e){say(e.message,true)}finally{el('generate').disabled=false}};
 el('copyNew').onclick=async()=>{try{await navigator.clipboard.writeText(el('newKey').textContent);say('Activation key copied.')}catch{say('Clipboard unavailable. Select and copy the key manually.',true)}};
 el('hideNew').onclick=()=>{el('newKey').textContent='';el('newKeyBox').hidden=true};
 el('search').oninput=render;el('statusFilter').onchange=render;el('planFilter').onchange=render;
-el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal]'),disable=event.target.closest('[data-disable]'),rename=event.target.closest('[data-rename]');if(rename){const name=prompt('Customer or company name:',rename.dataset.currentName||'');if(name===null)return;try{await api('/v1/admin/licenses/rename',{key_hash:rename.dataset.rename,customer_name:name},'POST');say('Customer name updated.');await loadList()}catch(e){say(e.message,true)}}if(reveal){try{const data=await api('/v1/admin/licenses/reveal',{key_hash:reveal.dataset.reveal},'POST');const value=prompt('Activation key for '+(data.customer_name||'customer')+'. Copy it securely:',data.license_key);if(value!==null)say('Key revealed. Keep it private.')}catch(e){say(e.message,true)}}if(disable){if(!confirm('Disable this activation key? It will no longer activate or use protected services.'))return;try{await api('/v1/admin/licenses/disable',{key_hash:disable.dataset.disable},'POST');say('License disabled.');await loadList()}catch(e){say(e.message,true)}}};
+el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal]'),disable=event.target.closest('[data-disable]'),rename=event.target.closest('[data-rename]'),upgrade=event.target.closest('[data-upgrade]');if(rename){const name=prompt('Customer or company name:',rename.dataset.currentName||'');if(name===null)return;try{await api('/v1/admin/licenses/rename',{key_hash:rename.dataset.rename,customer_name:name},'POST');say('Customer name updated.');await loadList()}catch(e){say(e.message,true)}}if(reveal){try{const data=await api('/v1/admin/licenses/reveal',{key_hash:reveal.dataset.reveal},'POST');const value=prompt('Activation key for '+(data.customer_name||'customer')+'. Copy it securely:',data.license_key);if(value!==null)say('Key revealed. Keep it private.')}catch(e){say(e.message,true)}}if(upgrade){const plan=prompt('Enter new plan: 1_month, 6_months, 1_year, lifetime, or trial');if(plan===null)return;const allowed=['1_month','6_months','1_year','lifetime','trial'];if(!allowed.includes(plan)){say('Invalid plan. Use one of: '+allowed.join(', '),true);return}let trial_days=null;if(plan==='trial'){const value=prompt('Enter trial duration in days (1–3650):','3');if(value===null)return;trial_days=Number(value);if(!Number.isInteger(trial_days)||trial_days<1||trial_days>3650){say('Trial days must be between 1 and 3650.',true);return}}if(!confirm('Update this same activation key to '+plan+'? Existing PC binding will remain.'))return;try{await api('/v1/admin/licenses/upgrade',{key_hash:upgrade.dataset.upgrade,plan,trial_days},'POST');say('Plan upgraded on the existing activation key.');await loadList()}catch(e){say(e.message,true)}}if(disable){if(!confirm('Disable this activation key? It will no longer activate or use protected services.'))return;try{await api('/v1/admin/licenses/disable',{key_hash:disable.dataset.disable},'POST');say('License disabled.');await loadList()}catch(e){say(e.message,true)}}};
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
 }
 async function adminAuthorized(request, env) {
@@ -981,6 +992,53 @@ export default {
         const result = await env.DB.prepare("UPDATE licenses SET customer_name=? WHERE key_hash=?").bind(customerName, keyHash).run();
         if (!result.meta?.changes) return fail(404, "License record not found.");
         return reply({ status: "updated", customer_name: customerName });
+      }
+      if (request.method === "POST" && path === "/v1/admin/licenses/import") {
+        const payload = await bodyJson(request);
+        const customerName = safeText(payload.customer_name, 120);
+        const licenseKey = String(payload.license_key || "").trim().toUpperCase();
+        const plan = String(payload.plan || "");
+        const trialDays = Number(payload.trial_days);
+        const normalizedKey = normalizeLicenseKey(licenseKey);
+        if (!customerName) return fail(400, "Enter a customer or company name.");
+        if (!/^IPV[A-F0-9]{48}$/.test(normalizedKey)) return fail(400, "Enter a valid IPVerity activation key.");
+        if (!["1_month", "6_months", "1_year", "lifetime", "trial"].includes(plan)) return fail(400, "Choose a valid license plan.");
+        if (plan === "trial" && (!Number.isInteger(trialDays) || trialDays < 1 || trialDays > 3650)) return fail(400, "Trial duration must be between 1 and 3650 days.");
+        const keyHash = await sha256(normalizedKey);
+        const existing = await env.DB.prepare("SELECT key_hash FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        if (existing) return fail(409, "This activation key is already registered. Edit its existing customer record instead.");
+        const vault = await encryptLicenseKey(licenseKey, String(env.IPVERITY_LICENSE_ADMIN_KEY || ""));
+        const keyHint = normalizedKey.slice(-4);
+        try {
+          await env.DB.prepare(
+            "INSERT INTO licenses (key_hash, plan, duration_days, expires_at, status, created_at, customer_name, key_hint, encrypted_key, encrypted_iv) VALUES (?, ?, ?, NULL, 'active', ?, ?, ?, ?, ?)"
+          ).bind(keyHash, plan, plan === "trial" ? trialDays : null, new Date().toISOString(), customerName, keyHint, vault.encrypted_key, vault.encrypted_iv).run();
+        } catch {
+          return fail(409, "This activation key is already registered.");
+        }
+        return reply({ status: "imported", customer_name: customerName, plan, message: "Existing activation key imported. Its duration starts when it is first activated." }, 201);
+      }
+      if (request.method === "POST" && path === "/v1/admin/licenses/upgrade") {
+        const payload = await bodyJson(request);
+        const keyHash = String(payload.key_hash || "");
+        const plan = String(payload.plan || "");
+        const trialDays = Number(payload.trial_days);
+        if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
+        if (!["1_month", "6_months", "1_year", "lifetime", "trial"].includes(plan)) return fail(400, "Choose a valid license plan.");
+        if (plan === "trial" && (!Number.isInteger(trialDays) || trialDays < 1 || trialDays > 3650)) return fail(400, "Trial duration must be between 1 and 3650 days.");
+        const license = await env.DB.prepare("SELECT status, activated_at, expires_at FROM licenses WHERE key_hash=?").bind(keyHash).first();
+        if (!license) return fail(404, "License record not found.");
+        if (license.status === "disabled") return fail(409, "Disabled licenses must be reissued by the owner before upgrading.");
+        let expiresAt = null;
+        if (license.activated_at && plan !== "lifetime") {
+          const now = new Date();
+          const previousExpiry = license.expires_at ? new Date(license.expires_at) : now;
+          const base = Number.isNaN(previousExpiry.getTime()) || previousExpiry < now ? now : previousExpiry;
+          expiresAt = licenseExpiry(plan, base, plan === "trial" ? trialDays : null);
+        }
+        await env.DB.prepare("UPDATE licenses SET plan=?, duration_days=?, expires_at=?, status='active' WHERE key_hash=?")
+          .bind(plan, plan === "trial" ? trialDays : null, expiresAt, keyHash).run();
+        return reply({ status: "upgraded", plan, duration_days: plan === "trial" ? trialDays : null, expires_at: expiresAt, message: "Plan updated on the same activation key and existing PC binding retained." });
       }
       if (request.method === "POST" && path === "/v1/admin/licenses/disable") {
         const payload = await bodyJson(request);
