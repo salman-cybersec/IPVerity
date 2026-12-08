@@ -165,3 +165,16 @@ def test_customer_can_request_contact_details_before_twenty_replies():
     assert requires_human_support("Can I have your WhatsApp number?")
     assert requires_human_support("Give me your email address")
     assert requires_human_support("Mujhe WhatsApp number do")
+
+
+def test_roman_urdu_request_for_human_contact_is_detected():
+    assert requires_human_support("mujhe human contact do")
+
+
+def test_human_contact_reply_contains_direct_contact_and_keeps_ticket_open():
+    from ipverity.services.support_assistant import human_contact_message
+
+    answer = human_contact_message("roman_urdu")
+    assert "+923393817860" in answer
+    assert "cypherXSamii@gmail.com" in answer
+    assert "ticket open" in answer
