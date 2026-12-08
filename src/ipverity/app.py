@@ -4914,6 +4914,22 @@ class MainWindow(QMainWindow):
         if result.get("is_residential_proxy") is True and not any(row[0] == "Proxy" for row in rows):
             rows.append(("Proxy", "Detected", "Residential proxy"))
 
+        risk = result.get("risk_score")
+        if result.get("risk_assessment_status") == "rated" and isinstance(risk, int):
+            rows.append(("IPVerity risk score", f"{risk}/100 · {result.get('risk_level', 'Rated')}", result.get("risk_summary") or "Evidence-based estimate"))
+        else:
+            rows.append(("IPVerity risk assessment", "Insufficient verified evidence", "—"))
+
+        for label, field in (
+            ("Network owner", "organization"),
+            ("Country", "country"),
+            ("City", "city"),
+            ("ASN", "asn"),
+        ):
+            value = result.get(field) or (result.get("isp") if field == "organization" else None)
+            if value not in (None, ""):
+                rows.append((label, value, "—"))
+
         self.proxy_detector_table.setRowCount(len(rows))
         for row_index, row in enumerate(rows):
             for column, value in enumerate(row):
