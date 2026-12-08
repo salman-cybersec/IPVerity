@@ -1,4 +1,4 @@
-name: Windows Portable ZIP Build
+name: Windows Installer Build
 
 on:
   push:
@@ -44,11 +44,6 @@ jobs:
         run: python scripts/create_icon.py
       - name: Build Windows application folder
         run: pyinstaller --clean --noconfirm IPVerity.spec
-      - name: Add one-time installer and desktop shortcut scripts
-        shell: powershell
-        run: |
-          Copy-Item "scripts/Install-IPVerity.bat" "dist/IPVerity/Install-IPVerity.bat" -Force
-          Copy-Item "scripts/Install-IPVerity.ps1" "dist/IPVerity/Install-IPVerity.ps1" -Force
       - name: Verify executable and embedded product metadata
         shell: powershell
         run: |
@@ -67,44 +62,25 @@ jobs:
           if ($process.HasExited) { throw "IPVerity exited during startup smoke test with code $($process.ExitCode)." }
           Stop-Process -Id $process.Id -Force
           Write-Host "IPVerity remained running during the startup smoke test."
-      - name: Add start-here instructions
+      - name: Install Inno Setup
         shell: powershell
         run: |
-          @'
-          IPVerity - Windows Portable
-          ===========================
-
-          1. Run IPVerity.exe to start the application.
-          2. Keep all files and folders together; do not move IPVerity.exe by itself.
-          3. Optional: run Install-IPVerity.bat to create a Start Menu/Desktop shortcut.
-
-          This is the portable application package. Extract the ZIP before running it.
-          '@ | Set-Content -Path "dist/IPVerity/START-HERE.txt" -Encoding UTF8
-      - name: Create portable ZIP and verify EXE at extraction root
+          choco install innosetup --yes --no-progress --limit-output
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not installed at $compiler" }
+      - name: Build Windows installer
         shell: powershell
         run: |
-          $zip = "dist/IPVerity-Windows-x64.zip"
-          if (Test-Path $zip) { Remove-Item $zip -Force }
-          Compress-Archive -Path "dist/IPVerity/*" -DestinationPath $zip -CompressionLevel Optimal
-          if (-not (Test-Path $zip)) { throw "Portable ZIP was not created." }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
-          try {
-            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
-            foreach ($required in @("IPVerity.exe", "START-HERE.txt", "Install-IPVerity.bat", "Install-IPVerity.ps1")) {
-              if ($entries -notcontains $required) { throw "Portable ZIP is missing root file: $required" }
-            }
-            foreach ($entry in $entries) {
-              if ($entry.StartsWith("IPVerity/")) { throw "Unexpected nested IPVerity folder detected: $entry" }
-            }
-            Write-Host "Verified ZIP root contains IPVerity.exe and setup instructions."
-          }
-          finally { $archive.Dispose() }
-          Write-Host "Created and verified $zip"
-      - name: Upload portable ZIP artifact
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $compiler "installer/IPVerity.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          $setup = Get-Item "dist/IPVerity-Setup-Windows-x64.exe"
+          if (-not $setup.Exists -or $setup.Length -lt 1048576) { throw "Installer is missing or unexpectedly small." }
+          Write-Host "Created $($setup.FullName) ($($setup.Length) bytes)."
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v6
         with:
-          name: IPVerity-Windows-x64
-          path: dist/IPVerity-Windows-x64.zip
+          name: IPVerity-Windows-Installer-x64
+          path: dist/IPVerity-Setup-Windows-x64.exe
           if-no-files-found: error
           retention-days: 90

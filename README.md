@@ -48,7 +48,7 @@ Bulk proxy checking automatically selects bounded concurrency, connection timeou
 - The same limitation and explanation are displayed at the bottom of Bulk Proxy Checker and in the in-app **Terms & Policy** page.
 - IP Lookup is not subject to the private-service device-enrollment limit. The five-attempts-per-minute rule applies only to PC enrollment/connection.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
-- A Windows portable application build workflow.
+- A Windows installer build workflow with Start Menu and optional Desktop shortcuts.
 
 Provider data can be incomplete, stale, or inconsistent. Risk scores are heuristic indicators, not proof of malicious activity. Missing reputation evidence is not proof that an IP is safe. Investigation exports contain saved observations and do not trigger a live recheck.
 
@@ -89,17 +89,21 @@ The **Tests** GitHub Actions workflow runs on GitHub-hosted Ubuntu with Python 3
 - Bulk ProxyCheck enrichment requires a saved API key, uses batches of up to 1,000 IPs, and is conservatively capped at 1,000 queries per UTC day in the local database. Provider usage limits still apply; reservations are not refunded after timeouts.
 - External provider risk values remain separate evidence and are not treated as proof of malicious activity. IPVerity's consolidated score is an explainable estimate, not a guarantee.
 
-## Windows portable ZIP
+## Windows installer
 
-The **Windows Portable ZIP Build** workflow uses GitHub-hosted Windows. It runs for pull requests targeting `main`, when changes are pushed to `main`, and when manually dispatched.
+The **Windows Installer Build** workflow uses GitHub-hosted Windows. It runs for pull requests targeting `main`, pushes to `main`, and manual dispatch.
 
-It creates one artifact:
+It builds and validates the packaged desktop application, performs a Windows startup smoke test, compiles the Inno Setup wizard, and uploads one installer artifact:
 
-- `IPVerity-Windows-x64` — contains `IPVerity-Windows-x64.zip`. Extract the ZIP and launch `IPVerity.exe` directly from the extracted folder. Keep the accompanying `_internal` folder and all other files together.
+- `IPVerity-Windows-Installer-x64` — contains `IPVerity-Setup-Windows-x64.exe`.
 
-The workflow validates the executable's embedded product metadata, starts the packaged application in a Windows smoke test, creates a flat ZIP with `IPVerity.exe` at the extraction root, and checks required root files before upload. Workflow artifacts are retained for **90 days**, subject to the repository's artifact-retention policy. Downloaded ZIP files saved on your own computer do not expire.
+The setup wizard lets the user choose the installation directory, creates a Start Menu shortcut, offers a checked-by-default Desktop shortcut, and can launch IPVerity after setup. Windows registers the app in Installed Apps / Apps & Features with a normal uninstaller. The installer is per-user and does not require administrator privileges by default.
 
-This project currently targets a **portable ZIP only**. The workflow does not create an installer or publish a GitHub Release. The packaged application still requires runtime verification on the target Windows computer before distribution.
+Application data is stored separately under `%LOCALAPPDATA%\\IPVerity`. The installer marks this directory to remain on uninstall, preserving local scan history and preferences across upgrades and uninstall/reinstall. API credentials remain in the Windows credential manager. Removing personal data is a separate manual action.
+
+Closing the main IPVerity window is configured to quit the application rather than leave a hidden tray process. Automatic in-app update checking and installation are a separate feature and are not included in this installer build.
+
+Workflow artifacts are retained for **90 days**, subject to the repository's artifact-retention policy. A successful CI installer build still needs a real Windows-machine installation and uninstall/upgrade check before public distribution.
 
 ## Privacy and safety
 

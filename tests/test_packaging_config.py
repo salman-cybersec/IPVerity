@@ -17,7 +17,8 @@ def test_pyinstaller_spec_and_windows_workflow_are_present():
     assert "0, 1, 0, 0" in version_info
     assert "workflow_dispatch:" in workflow
     assert "pyinstaller --clean --noconfirm IPVerity.spec" in workflow
-    assert "IPVerity-Windows-x64.zip" in workflow
+    assert "IPVerity-Setup-Windows-x64.exe" in workflow
+    assert "IPVerity-Windows-x64.zip" not in workflow
 
 
 def test_version_metadata_matches_project_version():
@@ -29,21 +30,22 @@ def test_version_metadata_matches_project_version():
     assert "ProductVersion', '0.1.0.0'" in version_info
 
 
-def test_windows_workflow_builds_and_uploads_portable_zip_only():
+def test_windows_workflow_builds_and_uploads_installer_only():
     workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+    installer = Path("installer/IPVerity.iss").read_text(encoding="utf-8")
 
-    assert "Create portable ZIP" in workflow
-    assert 'Compress-Archive -Path "dist/IPVerity/*"' in workflow
-    assert "IPVerity.exe" in workflow
-    assert "START-HERE.txt" in workflow
-    assert "Install-IPVerity.bat" in workflow
-    assert "Unexpected nested IPVerity folder" in workflow
-    assert "Upload portable ZIP artifact" in workflow
-    assert "IPVerity-Windows-x64.zip" in workflow
-    assert "actions/upload-artifact@v6" in workflow
-    assert "Install Inno Setup" not in workflow
-    assert "Build Windows installer" not in workflow
-    assert "Publish versioned GitHub release" not in workflow
+    assert "Install Inno Setup" in workflow
+    assert "Build Windows installer" in workflow
+    assert "IPVerity-Setup-Windows-x64.exe" in workflow
+    assert "IPVerity-Windows-Installer-x64" in workflow
+    assert "IPVerity-Windows-x64.zip" not in workflow
+    assert "Create portable ZIP" not in workflow
+    assert "Uninstallable=yes" in installer
+    assert "UsePreviousAppDir=yes" in installer
+    assert "uninsneveruninstall" in installer
+    assert "{autoprograms}" in installer
+    assert "{autodesktop}" in installer
+    assert "Flags: postinstall nowait skipifsilent" in installer
 
 
 
