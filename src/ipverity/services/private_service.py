@@ -64,19 +64,6 @@ def _request(method: str, path: str, *, token: str | None = None,
     return data
 
 
-def enroll_device(device_label: str = "IPVerity Desktop") -> str:
-    """Automatically enroll this installation without exposing an admin code in the UI."""
-    result = _request(
-        "POST", "/v1/devices/enroll",
-        payload={"device_label": device_label.strip()[:80] or "IPVerity Desktop"},
-    )
-    token = result.get("device_token")
-    if not isinstance(token, str) or len(token) < 40:
-        raise PrivateServiceError("The service did not return a valid device token.")
-    return token
-
-
-
 def chat_with_support_assistant(messages: list[dict], *, device_token: str) -> dict:
     """Ask the authenticated online IPVerity AI assistant; never fall back offline."""
     if not device_token:
