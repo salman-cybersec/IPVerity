@@ -1073,3 +1073,36 @@ def test_proxycheck_provider_is_integrated_with_secure_settings_and_lookup():
     assert '"proxycheck": {' in catalogue
     assert '"name": "ProxyCheck.io"' in catalogue
     assert "https://proxycheck.io/api/" in catalogue
+
+
+def test_bulk_proxy_checker_has_live_filters_and_no_provider_branding_or_plan_copy():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    bulk = source.split("def _build_proxy_tab", 1)[1].split("def _build_terms_tab", 1)[0]
+    assert 'QComboBox()' in bulk
+    assert 'self.proxy_isp_filter' in bulk
+    assert 'self.proxy_output_format' in bulk
+    assert 'self.proxy_status_filter.addItems(["All statuses", "Working", "Slow", "Failed"])' in bulk
+    assert 'self.proxy_ip_version_filter.addItems(["Any IP version", "IPv4", "IPv6"])' in bulk
+    assert 'self.proxy_risk_filter.setRange(0, 100)' in bulk
+    assert "FFraud" not in bulk
+    assert "5,000" not in bulk
+    assert "5000" not in bulk
+    assert "Use IPQualityScore API" not in bulk
+
+
+def test_bulk_proxy_result_filters_apply_country_isp_and_max_score_live():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    filters = source.split("def apply_proxy_filters", 1)[1].split("def reset_proxy_filters", 1)[0]
+    assert 'isp_filter = self.proxy_isp_filter.currentText()' in filters
+    assert 'result_isp.casefold()' in filters
+    assert 'proxy_risk_matches_filter(risk, max_risk)' in filters
+    assert 'proxy_ip_version_matches_filter(proxy_ip_version, ip_version_filter)' in filters
+    assert 'self._proxy_filtered_results = filtered' in filters
+
+
+def test_visible_copy_and_reports_do_not_expose_provider_branding():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "Source: FFraud" not in source
+    assert "FFraud's documented email intelligence endpoint" not in source
+    assert "INDEPENDENT FRAUD INTELLIGENCE" not in source
+    assert "free FFraud key" not in source
