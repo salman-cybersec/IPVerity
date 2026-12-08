@@ -100,13 +100,38 @@ class _SupportChatWorker(QThread):
 
 
 class _DraggableAssistantButton(QPushButton):
-    """Small assistant bubble that users can move anywhere inside the app window."""
+    """Draggable floating support control with a clear headset symbol."""
 
     def __init__(self, parent: QWidget) -> None:
-        super().__init__("?", parent)
+        super().__init__("", parent)
+        self.setAccessibleName("Open IPVerity Support")
         self._drag_origin: QPoint | None = None
         self._press_position: QPoint | None = None
         self._dragged = False
+
+    def paintEvent(self, event) -> None:
+        """Draw a crisp support-headset mark instead of a generic question glyph."""
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#173b70"), 3.2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        headset = QPainterPath()
+        headset.moveTo(15, 30)
+        headset.cubicTo(15, 18, 22, 11, 29, 11)
+        headset.cubicTo(36, 11, 43, 18, 43, 30)
+        painter.drawPath(headset)
+        painter.drawRoundedRect(QRectF(12, 27, 8, 14), 3, 3)
+        painter.drawRoundedRect(QRectF(38, 27, 8, 14), 3, 3)
+        microphone = QPainterPath()
+        microphone.moveTo(42, 41)
+        microphone.cubicTo(40, 47, 34, 48, 29, 45)
+        painter.drawPath(microphone)
+        painter.drawLine(26, 43, 29, 45)
+        painter.end()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1492,8 +1517,8 @@ class MainWindow(QMainWindow):
         support_quick_button.setFixedSize(58, 58)
         support_quick_button.setCursor(Qt.CursorShape.OpenHandCursor)
         support_quick_button.setStyleSheet(
-            "QPushButton#supportQuickAccessButton { border-radius: 29px; font-size: 27px; font-weight: 700; "
-            "background: #dceafe; color: #173b70; border: 2px solid #3976c8; }"
+            "QPushButton#supportQuickAccessButton { border-radius: 29px; background: #dceafe; "
+            "border: 2px solid #3976c8; }"
             "QPushButton#supportQuickAccessButton:hover { background: #c7defb; }"
         )
         support_quick_button.clicked.connect(self.open_support_dialog)
