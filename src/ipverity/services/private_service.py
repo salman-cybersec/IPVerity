@@ -271,7 +271,7 @@ def fetch_license_status(*, device_token: str) -> dict:
     result = _request("GET", "/v1/licenses/status", token=device_token, timeout=12.0)
     license_info = result.get("license")
     if not isinstance(license_info, dict) or license_info.get("status") != "active":
-        raise PrivateServiceError("This PC license is not active.")
+        raise PrivateServiceError("No active license is registered for this PC.")
     return license_info
 
 
