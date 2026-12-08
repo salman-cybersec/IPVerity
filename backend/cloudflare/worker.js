@@ -201,7 +201,7 @@ async function fetchCloudflareD1Usage(env) {
   const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
   const databaseResponse = await fetch(
     "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(accountId) +
-    "/d1/database?per_page=100",
+    "/d1/database?per_page=100&fields=name,uuid,file_size",
     { headers, signal: AbortSignal.timeout(10000) }
   );
   if (!databaseResponse.ok) throw new Error("CLOUDFLARE_METADATA_UNAVAILABLE");
@@ -212,8 +212,8 @@ async function fetchCloudflareD1Usage(env) {
   const databases = databasePayload.result;
   const selected = databases.find((item) => item.uuid === databaseId);
   if (!selected) throw new Error("CLOUDFLARE_DATABASE_NOT_FOUND");
-  const databaseLimit = boundedPositiveInteger(env.IPVERITY_D1_DATABASE_LIMIT_BYTES, 500 * 1024 * 1024, 10 * 1024 * 1024 * 1024);
-  const accountLimit = boundedPositiveInteger(env.IPVERITY_D1_ACCOUNT_LIMIT_BYTES, 5 * 1024 * 1024 * 1024, 1024 * 1024 * 1024 * 1024);
+  const databaseLimit = boundedPositiveInteger(env.IPVERITY_D1_DATABASE_LIMIT_BYTES, 500000000, 10 * 1024 * 1024 * 1024);
+  const accountLimit = boundedPositiveInteger(env.IPVERITY_D1_ACCOUNT_LIMIT_BYTES, 5000000000, 1024 * 1024 * 1024 * 1024);
   const bytes = Math.max(0, Number(selected.file_size) || 0);
   const accountBytes = databases.reduce((sum, item) => sum + Math.max(0, Number(item.file_size) || 0), 0);
   const now = new Date();
@@ -251,7 +251,7 @@ async function fetchCloudflareD1Usage(env) {
         sum.write_queries += Number(row.writeQueries) || 0;
         return sum;
       }, { rows_read: 0, rows_written: 0, read_queries: 0, write_queries: 0 });
-      analytics = { available: !payload.errors, ...totals };
+      analytics = { available: !Array.isArray(payload.errors) || payload.errors.length === 0, ...totals };
     }
   } catch {
     // Storage metadata remains useful when Analytics is temporarily unavailable.
@@ -289,7 +289,7 @@ async function fetchCloudflareD1Usage(env) {
       warning: accountPercent >= warningPercent,
       critical: accountPercent >= 90,
     },
-    analytics_24h: analytics,
+    analytics_today_utc: analytics,
     warning_threshold_percent: warningPercent,
     limits_source: "configurable_defaults",
   };
