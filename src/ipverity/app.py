@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.parse import urlparse
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
@@ -2917,7 +2918,6 @@ class MainWindow(QMainWindow):
             )
             headline.setToolTip("Open the story inside IPVerity")
             headline.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story))
-            headline.setWordWrap(True)
             card_layout.addWidget(headline)
             summary = QLabel(html.escape(str(entry.get("summary", ""))))
             summary.setTextFormat(Qt.TextFormat.PlainText)
