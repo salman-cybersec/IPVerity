@@ -30,7 +30,7 @@ Open Worker **Settings** → **Variables and Secrets** → **Add**. Add each ite
 
 | Secret name | Value |
 |---|---|
-| `ENROLLMENT_CODE` | A new random value at least 32 characters long. Keep it private. |
+| `IPVERITY_LICENSE_ADMIN_KEY` | A new random secret of at least 32 characters. Used only by you to generate customer licenses. |
 | `FFRAUD_API_KEY` | Your FFraud API key |
 | `IPVERITY_SMTP_USERNAME` | `ipverityofficial@gmail.com` |
 | `IPVERITY_SMTP_APP_PASSWORD` | Your Google App Password (not the normal Gmail password) |
@@ -43,13 +43,13 @@ The Worker uses Gmail SMTP over implicit TLS on port 465. Do not put these value
 
 Open `https://YOUR-WORKER-URL/health`. It should return JSON with `"status":"ok"`.
 
-Do not send the enrollment code or any API/password secret in this chat. The code is entered only in the app's Private Service enrollment field. Enroll only PCs you approve. Each PC receives its own device token, stored in Windows Credential Manager.
+Do not send the administrator key or any API/password secret in chat. Customers activate only with a license key you generate. Each successful activation receives a device token stored in Windows Credential Manager.
 
 ## 5. Important sharing and security facts
 
-- You can share the same ZIP with multiple people after its default service URL is built into it. Each new PC still needs one-time enrollment using your private enrollment code; the code is not embedded in the ZIP.
+- You can share the same installer with multiple people. Each PC needs its own unused license key. A license can bind to only one PC.
 - Do not embed a universal enrollment code or FFraud/Gmail credentials in the EXE. A person can extract them and spend your FFraud quota or send mail as your account.
-- Limit enrollment-code sharing to trusted people. Revoke a device by setting its `revoked` value to `1` in the D1 `devices` table.
+- License keys are single-PC. Removing a key from the app disconnects that installation but does not release the license to another PC. You can disable a license by changing its `status` to `disabled` in D1.
 - GitHub Actions secrets are not runtime secrets for downloaded apps. Cloudflare Worker Secrets are the runtime secrets.
 - Support transcript emails are sent only when the customer explicitly checks the consent box and closes the ticket. A successful ticket ID is recorded to prevent repeat delivery. Failed attempts release the reservation so the desktop's durable outbox can retry; a rare network failure after Gmail accepted a message may still require checking the mailbox before retrying.
 - This Worker currently centralizes FFraud IP single/batch requests and support transcript delivery. Public-source news remains available through the desktop fallback. Other IP providers and bulk limits continue to follow their own integration and provider quotas.
@@ -120,7 +120,7 @@ IPVerity includes a **Cloudflare Infrastructure Monitor** section in Settings. I
 ### One-time Worker secrets
 
 Create a dedicated Cloudflare API token for monitoring (do not reuse or expose a global API key). Grant only:
-- **D1: Metadata Read** (to list D1 databases and read their metadata).
+- **D1: Read** (to list D1 databases and read their metadata).
 - **Account Analytics: Read** (to read D1 analytics through GraphQL).
 
 Then add these as **Worker Secrets** under **Settings → Variables and Secrets**:
@@ -155,3 +155,52 @@ The repository includes a manual **Deploy Cloudflare Worker** workflow. To enabl
 5. After deployment, open `https://YOUR-WORKER-URL/health`; it should return `{"status":"ok"}`.
 
 Never paste Cloudflare tokens, account credentials, D1 secrets, or enrollment codes into chat or source files. The deployment workflow reads the credentials only from GitHub Actions secrets.
+
+
+## 3F. Generate and manage customer activation keys
+
+Only the owner should know `IPVERITY_LICENSE_ADMIN_KEY`. Create a random secret of at least 32 characters and add it to the Worker as a **Secret**. Never place it in the desktop app, GitHub source, or customer instructions.
+
+### Generate a key (owner only)
+
+Open PowerShell on your own PC. Set the Worker URL and enter the admin secret into the environment for this PowerShell session (do not paste the secret into chat):
+
+```powershell
+$WorkerUrl = "https://YOUR-WORKER-URL"
+$env:IPVERITY_LICENSE_ADMIN_KEY = Read-Host "Enter IPVerity license admin secret"
+```
+
+Generate a one-month key:
+
+```powershell
+$Body = @{ plan = "1_month" } | ConvertTo-Json
+$Result = Invoke-RestMethod -Method Post -Uri "$WorkerUrl/v1/admin/licenses" -Headers @{ "x-ipverity-admin-key" = $env:IPVERITY_LICENSE_ADMIN_KEY } -ContentType "application/json" -Body $Body
+$Result | Format-List
+```
+
+Change the plan value to exactly one of:
+- `1_month` — one calendar month from first activation.
+- `6_months` — six calendar months from first activation.
+- `1_year` — one calendar year from first activation.
+- `lifetime` — no expiry.
+
+**Important:** The Worker creates the expiry period when the key is first activated, not when it is generated. Copy the returned `license_key` and send it privately to the intended customer. The full key is returned only once; D1 stores only its SHA-256 hash.
+
+### Customer activation
+
+1. Install and open IPVerity.
+2. Open **Settings** and scroll to the final **Activation Key** section (or use the activation prompt on first launch).
+3. Paste the key you generated.
+4. Select **Connect**. The app displays Valid, the plan, and the expiry date after the server confirms activation.
+5. The license binds to that PC's machine fingerprint. The same key cannot activate another PC.
+
+### Remove / disconnect
+
+The **Remove** action disconnects the current PC and locks the application until a valid key is connected again. The license remains permanently bound to its first PC; removing it does not make it transferable. The same key may reconnect on that same PC before expiry. Expired keys cannot reconnect. Lifetime keys do not expire.
+
+### Owner controls
+
+- Generate keys only through the authenticated `POST /v1/admin/licenses` endpoint above.
+- Disable a key in D1 by setting `licenses.status='disabled'` for its row. The stored key hash is the row's identifier.
+- Do not share the admin secret with customers. Do not send it in support tickets, email, screenshots, or chat.
+- The server checks license status and expiry on every authenticated private-service request. A missing, revoked, disabled, or expired license cannot use protected backend features.
