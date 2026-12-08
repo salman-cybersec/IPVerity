@@ -99,7 +99,11 @@ def chat_with_support_assistant(messages: list[dict], *, device_token: str) -> d
     answer = result.get("answer")
     if not isinstance(answer, str) or not answer.strip():
         raise PrivateServiceError("The online assistant returned an invalid response.")
-    return {"answer": answer, "topic": str(result.get("topic") or "online_ai")}
+    return {
+        "answer": answer,
+        "topic": str(result.get("topic") or "online_ai"),
+        "usage": result.get("usage") if isinstance(result.get("usage"), dict) else {},
+    }
 
 
 
@@ -200,7 +204,11 @@ def ask_news_assistant(article: dict, messages: list[dict], *, device_token: str
     answer = result.get("answer")
     if not isinstance(answer, str) or not answer.strip():
         raise PrivateServiceError("The online news assistant returned an invalid response.")
-    return {"answer": answer, "topic": str(result.get("topic") or "news_ai")}
+    return {
+        "answer": answer,
+        "topic": str(result.get("topic") or "news_ai"),
+        "usage": result.get("usage") if isinstance(result.get("usage"), dict) else {},
+    }
 
 def fetch_central_security_news(*, device_token: str) -> dict:
     """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
