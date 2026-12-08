@@ -133,7 +133,7 @@ function render(){
  el('rows').innerHTML=filtered.length?filtered.map(x=>{
  const status=x.display_status,label=status==='unused'?'Unused':status.charAt(0).toUpperCase()+status.slice(1);
  const masked=x.key_hint?'IPV-••••-••••-'+x.key_hint:'IPV-•••••••• (legacy)';
- const device=x.bound_fingerprint?'Bound · '+x.bound_fingerprint.slice(0,8)+'…':'Not activated';
+ const device=x.bound_fingerprint?'<strong>'+(x.device_label?escapeHtml(x.device_label):'IPVerity Desktop')+'</strong><br><span class="muted">'+(x.device_revoked===1?'Disconnected':'Connected')+' · '+x.bound_fingerprint.slice(0,8)+'…</span>':'Not activated';
  return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+'<button data-rename="'+x.key_hash+'" data-current-name="'+escapeHtml(x.customer_name||'')+'">Edit name</button>'+'<button data-upgrade="'+x.key_hash+'">Upgrade plan</button>'+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
  }).join(''):'<tr><td colspan="9" class="muted">No matching licenses.</td></tr>';
 }
@@ -993,7 +993,7 @@ export default {
       }
       if (request.method === "GET" && path === "/v1/admin/licenses") {
         const rows = await env.DB.prepare(
-          "SELECT key_hash, customer_name, key_hint, plan, duration_days, expires_at, status, bound_fingerprint, created_at, activated_at, encrypted_key, encrypted_iv FROM licenses ORDER BY created_at DESC LIMIT 1000"
+          "SELECT key_hash, customer_name, key_hint, plan, duration_days, expires_at, status, bound_fingerprint, created_at, activated_at, encrypted_key, encrypted_iv, (SELECT d.device_label FROM devices d WHERE d.license_hash=licenses.key_hash ORDER BY d.created_at DESC LIMIT 1) AS device_label, (SELECT d.revoked FROM devices d WHERE d.license_hash=licenses.key_hash ORDER BY d.created_at DESC LIMIT 1) AS device_revoked FROM licenses ORDER BY created_at DESC LIMIT 1000"
         ).all();
         const now = Date.now();
         const licenses = [];
@@ -1009,6 +1009,7 @@ export default {
             status, display_status: status === "active" ? (row.activated_at ? "active" : "unused") : status,
             bound_fingerprint: row.bound_fingerprint, created_at: row.created_at, activated_at: row.activated_at,
             has_recoverable_key: Boolean(row.encrypted_key && row.encrypted_iv),
+            device_label: row.device_label || "", device_revoked: row.device_revoked === null ? null : Number(row.device_revoked),
           });
         }
         return reply({ licenses, total: licenses.length });
