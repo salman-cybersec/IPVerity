@@ -120,7 +120,7 @@ IPVerity includes a **Cloudflare Infrastructure Monitor** section in Settings. I
 ### One-time Worker secrets
 
 Create a dedicated Cloudflare API token for monitoring (do not reuse or expose a global API key). Grant only:
-- **D1: Read** (to list D1 databases and read their metadata).
+- **D1: Metadata Read** (to list D1 databases and read their metadata).
 - **Account Analytics: Read** (to read D1 analytics through GraphQL).
 
 Then add these as **Worker Secrets** under **Settings → Variables and Secrets**:
@@ -132,8 +132,8 @@ Then add these as **Worker Secrets** under **Settings → Variables and Secrets*
 | `IPVERITY_CLOUDFLARE_D1_DATABASE_ID` | The UUID of `ipverity_private_service` |
 
 Optional Worker variables:
-- `IPVERITY_D1_DATABASE_LIMIT_BYTES` — per-database threshold (default 500 MiB for the Free-plan configuration).
-- `IPVERITY_D1_ACCOUNT_LIMIT_BYTES` — account-wide threshold (default 5 GiB for the Free-plan configuration).
+- `IPVERITY_D1_DATABASE_LIMIT_BYTES` — per-database threshold (default 500,000,000 bytes for the Free-plan configuration).
+- `IPVERITY_D1_ACCOUNT_LIMIT_BYTES` — account-wide threshold (default 5,000,000,000 bytes for the Free-plan configuration).
 - `IPVERITY_D1_WARNING_PERCENT` — warning threshold from 50 to 95 (default 80%; critical at 90%).
 - `IPVERITY_D1_DAILY_ROWS_READ_LIMIT` — daily rows-read quota (default 5,000,000 for Free).
 - `IPVERITY_D1_DAILY_ROWS_WRITTEN_LIMIT` — daily rows-written quota (default 100,000 for Free).
