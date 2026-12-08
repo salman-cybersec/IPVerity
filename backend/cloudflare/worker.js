@@ -157,7 +157,7 @@ function renderActivity(events){
  el('activityCount').textContent=activityTotal+' events';el('activityPageLabel').textContent='Page '+activityPage+' of '+Math.max(1,Math.ceil(activityTotal/50));
  el('activityPrev').disabled=activityPage<=1;el('activityNext').disabled=activityPage>=Math.max(1,Math.ceil(activityTotal/50));
 }
-async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/license-activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
+async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/licenses/activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
 async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false;try{await loadActivity()}catch(e){say('Licenses loaded, but activity history could not be loaded: '+e.message,true)}}
 el('logout').onclick=async()=>{try{await fetch('/owner/logout',{method:'POST',credentials:'same-origin'});}finally{location.replace('/owner/login');}};
 el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
@@ -240,7 +240,7 @@ async function activateLicense(payload, env) {
   }
   const keyHash = await sha256(key);
   const license = await env.DB.prepare(
-    "SELECT key_hash, plan, duration_days, expires_at, bound_fingerprint, status FROM licenses WHERE key_hash=?"
+    "SELECT key_hash, plan, duration_days, expires_at, bound_fingerprint, status, customer_name, key_hint FROM licenses WHERE key_hash=?"
   ).bind(keyHash).first();
   if (!license || license.status !== "active") return fail(403, "This activation key is invalid or has been disabled.");
   if (license.expires_at && Date.parse(license.expires_at) <= Date.now()) {
@@ -266,7 +266,7 @@ async function activateLicense(payload, env) {
   const tokenHash = await sha256(token);
   const deviceLabel = safeText(payload.device_label || "IPVerity Desktop", 80);
   await env.DB.prepare("INSERT INTO devices (token_hash, device_label, created_at, revoked, license_hash) VALUES (?, ?, ?, 0, ?)").bind(tokenHash, deviceLabel, new Date().toISOString(), keyHash).run();
-  await recordLicenseActivity(env.DB, { license_hash:keyHash, key_hint:key.slice(-4), action:"device.activated", actor:"device", plan_after:license.plan, status:"active", device_label:deviceLabel, fingerprint_hint:fingerprint.slice(0,8) });
+  await recordLicenseActivity(env.DB, { license_hash:keyHash, key_hint:license.key_hint, customer_name:license.customer_name, action:"device.activated", actor:"device", plan_after:license.plan, status:"active", device_label:deviceLabel, fingerprint_hint:fingerprint.slice(0,8) });
   return reply({
     device_token: token,
     license: { plan: license.plan, trial_days: license.duration_days || null, expires_at: expiresAt, status: "active" },
@@ -1027,7 +1027,7 @@ export default {
       if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
         return fail(403, "Administrator authorization failed.");
       }
-      if (request.method === "GET" && path === "/v1/admin/license-activity") {
+      if (request.method === "GET" && path === "/v1/admin/licenses/activity") {
         const page=Math.max(1,Number.parseInt(url.searchParams.get("page")||"1",10)||1), limit=50, offset=(page-1)*limit;
         const search=safeText(url.searchParams.get("q"),120), action=safeText(url.searchParams.get("action"),64);
         const where=[], binds=[];
