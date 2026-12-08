@@ -252,7 +252,7 @@ def test_fetch_cloudflare_usage_returns_validated_usage(monkeypatch):
         "configured": True,
         "database": {"storage_bytes": 1024, "storage_limit_bytes": 524288000, "storage_percent": 0.0},
         "account": {"storage_bytes": 1024, "storage_limit_bytes": 5368709120, "storage_percent": 0.0},
-        "analytics_24h": {"available": True, "rows_read": 12, "rows_written": 3},
+        "analytics_today_utc": {"available": True, "rows_read": 12, "rows_written": 3},
     }
     observed = {}
 
