@@ -218,7 +218,8 @@ async function fetchCloudflareD1Usage(env) {
   const accountBytes = databases.reduce((sum, item) => sum + Math.max(0, Number(item.file_size) || 0), 0);
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
-  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const dailyReadLimit = boundedPositiveInteger(env.IPVERITY_D1_DAILY_ROWS_READ_LIMIT, 5000000, 1000000000000);
+  const dailyWriteLimit = boundedPositiveInteger(env.IPVERITY_D1_DAILY_ROWS_WRITTEN_LIMIT, 100000, 1000000000000);
   let analytics = { available: false, rows_read: null, rows_written: null, read_queries: null, write_queries: null };
   const query = `query D1Usage($accountTag: string!, $start: Date, $end: Date, $databaseId: string) {
     viewer {
@@ -236,7 +237,7 @@ async function fetchCloudflareD1Usage(env) {
     const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ query, variables: { accountTag: accountId, start: yesterday, end: today, databaseId } }),
+      body: JSON.stringify({ query, variables: { accountTag: accountId, start: today, end: today, databaseId } }),
       signal: AbortSignal.timeout(10000),
     });
     if (response.ok) {
@@ -257,7 +258,17 @@ async function fetchCloudflareD1Usage(env) {
   }
   const dbPercent = databaseLimit ? bytes / databaseLimit * 100 : 0;
   const accountPercent = accountLimit ? accountBytes / accountLimit * 100 : 0;
+  const readPercent = analytics.available ? analytics.rows_read / dailyReadLimit * 100 : 0;
+  const writePercent = analytics.available ? analytics.rows_written / dailyWriteLimit * 100 : 0;
   const warningPercent = Math.min(95, Math.max(50, boundedPositiveInteger(env.IPVERITY_D1_WARNING_PERCENT, 80, 95)));
+  analytics.daily_rows_read_limit = dailyReadLimit;
+  analytics.daily_rows_written_limit = dailyWriteLimit;
+  analytics.rows_read_percent = Math.min(100, Math.round(readPercent * 100) / 100);
+  analytics.rows_written_percent = Math.min(100, Math.round(writePercent * 100) / 100);
+  analytics.rows_read_warning = analytics.available && readPercent >= warningPercent;
+  analytics.rows_written_warning = analytics.available && writePercent >= warningPercent;
+  analytics.rows_read_critical = analytics.available && readPercent >= 90;
+  analytics.rows_written_critical = analytics.available && writePercent >= 90;
   return {
     configured: true,
     checked_at: now.toISOString(),
