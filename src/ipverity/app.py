@@ -6279,6 +6279,9 @@ class MainWindow(QMainWindow):
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
+            "Proxy type": result.get("proxy_type") or (
+                "Residential proxy" if result.get("is_residential_proxy") is True else None
+            ),
             "Tor detected": result.get("is_tor"),
             "Relay detected": result.get("is_relay"),
             "Hosting detected": result.get("is_hosting"),
