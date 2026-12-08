@@ -3317,7 +3317,7 @@ class MainWindow(QMainWindow):
                         row_index, column,
                         QTableWidgetItem(str(value) if value is not None else "—"),
                     )
-                    if column == 10:
+                    if column == 11:
                         attempts = result.get("endpoint_attempts") or []
                         attempted = ", ".join(
                             f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
@@ -5281,6 +5281,14 @@ class MainWindow(QMainWindow):
         self.proxy_isp_filter.addItem("Any ISP")
         self.proxy_isp_filter.currentTextChanged.connect(self.schedule_proxy_filter_refresh)
         filter_row.addWidget(self.proxy_isp_filter)
+        self.proxy_type_filter = QComboBox()
+        self.proxy_type_filter.addItems([
+            "Any proxy type", "Residential proxy", "Datacenter proxy",
+            "VPN", "Tor", "Proxy", "Hosting / datacenter", "Relay",
+            "Not detected", "Unverified",
+        ])
+        self.proxy_type_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_type_filter)
         self.proxy_format_filter = QComboBox()
         self.proxy_format_filter.addItems(["Any format", "URI", "user:pass@host:port", "host:port:user:pass"])
         self.proxy_format_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
@@ -5318,9 +5326,9 @@ class MainWindow(QMainWindow):
         reset_filters.hide()
         layout.addLayout(filter_row)
 
-        self.proxy_table = QTableWidget(0, 13)
+        self.proxy_table = QTableWidget(0, 14)
         self.proxy_table.setHorizontalHeaderLabels([
-            "Proxy", "Protocol", "Status", "Exit IP", "Country",
+            "Proxy", "Protocol", "Status", "Exit IP", "Proxy Type", "Country",
             "ISP / Organization", "Latency (ms)", "Risk estimate", "Connection quality",
             "Rank", "Error code", "Failure reason", "Public evidence",
         ])
@@ -5335,7 +5343,7 @@ class MainWindow(QMainWindow):
         # as thousands of live proxy rows are added. Fixed initial widths keep
         # layout work predictable while still allowing manual column resizing.
         proxy_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((260, 82, 90, 125, 115, 190, 105, 90, 130, 75, 115, 170, 125)):
+        for column, width in enumerate((260, 82, 90, 125, 145, 115, 190, 105, 90, 130, 75, 115, 170, 125)):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
@@ -6748,6 +6756,7 @@ class MainWindow(QMainWindow):
         failure_filter = self.proxy_failure_filter.currentData()
         ip_version_filter = self.proxy_ip_version_filter.currentText()
         country_filter = self.proxy_country_filter.currentText()
+        proxy_type_filter = self.proxy_type_filter.currentText()
         format_filter = self.proxy_format_filter.currentText()
         if status_filter != "all statuses" and str(result.get("status", "")).casefold() != status_filter:
             return False
@@ -6765,6 +6774,10 @@ class MainWindow(QMainWindow):
             return False
         if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
             return False
+        if proxy_type_filter != "Any proxy type":
+            actual_type = str(result.get("proxy_type") or "Unverified")
+            if actual_type.casefold() != proxy_type_filter.casefold():
+                return False
         if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
             return False
         risk = None if result.get("risk_assessment_status") == "unrated" else result.get("risk_score")
@@ -6784,7 +6797,7 @@ class MainWindow(QMainWindow):
             except (TypeError, ValueError):
                 return False
         searchable = " ".join(str(result.get(key, "")) for key in (
-            "proxy", "exit_ip", "country", "region", "city", "isp", "organization", "asn"
+            "proxy", "exit_ip", "proxy_type", "country", "region", "city", "isp", "organization", "asn"
         )).casefold()
         return not query or query in searchable
 
@@ -6805,8 +6818,8 @@ class MainWindow(QMainWindow):
             row = first_row + offset
             values = [
                 result.get("proxy"), result.get("protocol"), result.get("status"),
-                result.get("exit_ip"), result.get("country"),
-                result.get("isp") or result.get("organization"),
+                result.get("exit_ip"), result.get("proxy_type") or "Enriching…",
+                result.get("country"), result.get("isp") or result.get("organization"),
                 result.get("latency_ms"),
                 (f'{result.get("risk_score")}/100' if result.get("risk_assessment_status") != "unrated" and isinstance(result.get("risk_score"), int) else "Not scored"),
                 f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
@@ -6823,7 +6836,7 @@ class MainWindow(QMainWindow):
             ]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value) if value is not None else "—")
-                if column == 10:
+                if column == 11:
                     attempts = result.get("endpoint_attempts") or []
                     attempted = ", ".join(
                         f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
@@ -6833,9 +6846,9 @@ class MainWindow(QMainWindow):
                     if attempted:
                         details = f"{details}\nEndpoint attempts: {attempted}".strip()
                     cell.setToolTip(details)
-                elif column == 11:
-                    cell.setToolTip(result.get("recommendation") or "")
                 elif column == 12:
+                    cell.setToolTip(result.get("recommendation") or "")
+                elif column == 13:
                     cell.setToolTip(
                         "Matched public threat-intelligence and VPN/proxy range evidence. "
                         "The consolidated risk estimate already includes validated reputation signals."
@@ -7380,6 +7393,7 @@ class MainWindow(QMainWindow):
         ip_version_filter = self.proxy_ip_version_filter.currentText() if hasattr(self, "proxy_ip_version_filter") else "Any IP version"
         country_filter = self.proxy_country_filter.currentText() if hasattr(self, "proxy_country_filter") else "Any country"
         isp_filter = self.proxy_isp_filter.currentText() if hasattr(self, "proxy_isp_filter") else "Any ISP"
+        proxy_type_filter = self.proxy_type_filter.currentText() if hasattr(self, "proxy_type_filter") else "Any proxy type"
         format_filter = self.proxy_format_filter.currentText() if hasattr(self, "proxy_format_filter") else "Any format"
         failure_filter = self.proxy_failure_filter.currentData() if hasattr(self, "proxy_failure_filter") else ""
         max_risk = self.proxy_risk_filter.value()
@@ -7405,6 +7419,12 @@ class MainWindow(QMainWindow):
             result_isp = str(result.get("isp") or result.get("organization") or "")
             if isp_filter.strip().casefold() not in ("", "any isp") and isp_filter.strip().casefold() not in result_isp.casefold():
                 continue
+            if proxy_type_filter != "Any proxy type":
+                actual_proxy_type = str(result.get("proxy_type") or (
+                    "Unverified" if result.get("risk_assessment_status") == "unrated" else "Not detected"
+                ))
+                if actual_proxy_type.casefold() != proxy_type_filter.casefold():
+                    continue
             proxy_value = str(result.get("proxy") or "")
             if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
                 continue
@@ -7424,7 +7444,7 @@ class MainWindow(QMainWindow):
                 except (TypeError, ValueError):
                     continue
             searchable = " ".join(str(result.get(key, "")) for key in (
-                "proxy", "exit_ip", "country", "region", "city", "isp", "organization", "asn"
+                "proxy", "exit_ip", "proxy_type", "country", "region", "city", "isp", "organization", "asn"
             )).casefold()
             if query and query not in searchable:
                 continue
@@ -7466,7 +7486,9 @@ class MainWindow(QMainWindow):
             for row_index, result in enumerate(filtered):
                 values = [
                     result.get("proxy"), result.get("protocol"), result.get("status"),
-                    result.get("exit_ip"), result.get("country"),
+                    result.get("exit_ip"), result.get("proxy_type") or (
+                        "Unverified" if result.get("risk_assessment_status") == "unrated" else "Not detected"
+                    ), result.get("country"),
                     result.get("isp") or result.get("organization"),
                     result.get("latency_ms"), result.get("risk_score"),
                     f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
@@ -7486,9 +7508,9 @@ class MainWindow(QMainWindow):
                         if attempted:
                             details = f"{details}\nEndpoint attempts: {attempted}".strip()
                         cell.setToolTip(details)
-                    elif column == 11:
-                        cell.setToolTip(result.get("recommendation") or "")
                     elif column == 12:
+                        cell.setToolTip(result.get("recommendation") or "")
+                    elif column == 13:
                         cell.setToolTip(
                             "Count of matched public threat-intelligence records. "
                             "The consolidated risk estimate already includes validated reputation signals."
@@ -7530,6 +7552,7 @@ class MainWindow(QMainWindow):
         self.proxy_ip_version_filter.setCurrentIndex(0)
         self.proxy_country_filter.setCurrentIndex(0)
         self.proxy_isp_filter.setCurrentIndex(0)
+        self.proxy_type_filter.setCurrentIndex(0)
         self.proxy_format_filter.setCurrentIndex(0)
         self.proxy_risk_filter.setValue(100)
         self.proxy_min_quality_filter.setValue(0)

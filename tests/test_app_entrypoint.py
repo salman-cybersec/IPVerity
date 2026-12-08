@@ -1032,7 +1032,9 @@ def test_bulk_proxy_table_displays_public_threat_feed_matches_and_sources():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     builder = source.split("def _build_proxy_tab", 1)[1].split("def _build_auth_proxy_tab", 1)[0]
     live = source.split("def _append_proxy_table_rows", 1)[1].split("def _append_proxy_table_row", 1)[0]
-    assert "QTableWidget(0, 13)" in builder
+    assert "QTableWidget(0, 14)" in builder
+    assert '"Proxy Type"' in source
+    assert "self.proxy_type_filter" in source
     assert '"Public evidence"' in builder
     assert 'result.get("public_feed_matches")' in live
     assert 'result.get("vpn_proxy_evidence")' in live

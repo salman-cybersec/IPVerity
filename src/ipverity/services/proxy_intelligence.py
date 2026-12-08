@@ -15,6 +15,7 @@ from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
 from ipverity.services.ipqualityscore import lookup_ipqualityscore
 from ipverity.services.ffraud import lookup_ip_batch as lookup_ffraud_ip_batch
 from ipverity.services.proxycheck import lookup_ip_batch as lookup_proxycheck_ip_batch
+from ipverity.services.iplogs import lookup_iplogs
 from ipverity.storage import reserve_provider_daily_queries
 from ipverity.services.private_service import lookup_central_ffraud_batch
 from ipverity.services.provider_enrichment import lookup_optional_provider_batch
@@ -61,6 +62,68 @@ def _store_lookup(address: str, data: dict[str, Any]) -> None:
         _intelligence_cache.move_to_end(address)
         while len(_intelligence_cache) > INTELLIGENCE_CACHE_MAX_ENTRIES:
             _intelligence_cache.popitem(last=False)
+
+
+def _classify_proxy_type(details: dict[str, Any], reputation: dict[str, Any] | None = None) -> str:
+    """Return the normalized proxy class for every bulk-enriched exit IP."""
+    reputation = reputation if isinstance(reputation, dict) else {}
+    flags = {key: details.get(key) is True for key in (
+        "is_proxy", "is_vpn", "is_tor", "is_hosting", "is_relay", "is_residential_proxy"
+    )}
+    if reputation.get("is_tor") is True:
+        flags["is_tor"] = True
+    raw_type = str(details.get("proxy_type") or "").strip().casefold().replace("_", " ")
+    if flags["is_residential_proxy"] or ("residential" in raw_type and "proxy" in raw_type):
+        return "Residential proxy"
+    if flags["is_tor"]:
+        return "Tor"
+    if flags["is_vpn"]:
+        return "VPN"
+    if flags["is_proxy"] and flags["is_hosting"]:
+        return "Datacenter proxy"
+    if flags["is_proxy"]:
+        return str(details.get("proxy_type") or "Proxy").replace("_", " ").strip().title()
+    if flags["is_hosting"]:
+        return "Hosting / datacenter"
+    if flags["is_relay"]:
+        return "Relay"
+    return "Not detected"
+
+
+def _lookup_iplogs_batch(
+    addresses: list[str], *, cancel_event: threading.Event | None = None
+) -> dict[str, dict[str, Any]]:
+    """Query free IPLogs signals with bounded concurrency for bulk exit IPs."""
+    found: dict[str, dict[str, Any]] = {}
+
+    def fetch(address: str) -> tuple[str, dict[str, Any] | None]:
+        try:
+            return address, lookup_iplogs(address, timeout=6.0)
+        except Exception:
+            return address, None
+
+    pool = ThreadPoolExecutor(max_workers=8)
+    futures = {
+        pool.submit(fetch, address): address
+        for address in addresses
+        if cancel_event is None or not cancel_event.is_set()
+    }
+    try:
+        # Do not let a slow public feed stall a 5,000-entry batch. Collect
+        # responses that finish promptly and leave the rest explicitly unknown.
+        done, pending = wait(futures, timeout=3.0)
+        for future in done:
+            try:
+                address, data = future.result()
+            except Exception:
+                continue
+            if data and data.get("status") == "available":
+                found[address] = data
+        for future in pending:
+            future.cancel()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return found
 
 
 def enrich_proxy_results(
@@ -243,12 +306,21 @@ def enrich_proxy_results(
         except Exception:
             vpn_evidence_by_ip = {}
 
+    # Use the same free residential-proxy signals as the single-IP detector.
+    iplogs_by_ip: dict[str, dict[str, Any]] = {}
+    if unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        try:
+            iplogs_by_ip = _lookup_iplogs_batch(unique_ips, cancel_event=cancel_event)
+        except Exception:
+            iplogs_by_ip = {}
+
     for item in results:
         address = item.get("exit_ip")
         details = lookups.get(str(address)) if address else None
         ipqs = ipqs_by_ip.get(str(address)) if address else None
         ffraud = ffraud_by_ip.get(str(address)) if address else None
         proxycheck = proxycheck_by_ip.get(str(address)) if address else None
+        iplogs = iplogs_by_ip.get(str(address)) if address else None
         optional_evidence = optional_by_ip.get(str(address), {}) if address else {}
         # A successful key-backed reputation response is still useful when
         # both free geolocation checks fail. Do not discard independent evidence.
@@ -306,6 +378,18 @@ def enrich_proxy_results(
                         details["otx_pulse_count"] = provider_data.get("pulse_count")
                     if provider_id == "scamalytics":
                         details["scamalytics_fraud_score"] = provider_data.get("fraud_score")
+            if isinstance(iplogs, dict):
+                details["iplogs"] = iplogs
+                for field in ("is_proxy", "is_vpn", "is_tor", "is_relay", "is_hosting", "is_residential_proxy"):
+                    if iplogs.get(field) is True:
+                        details[field] = True
+                if iplogs.get("proxy_type"):
+                    details["proxy_type"] = iplogs["proxy_type"]
+                if iplogs.get("is_residential_proxy") is True:
+                    details["is_proxy"] = True
+                for field in ("asn", "organization", "country", "city"):
+                    if details.get(field) in (None, "") and iplogs.get(field) not in (None, ""):
+                        details[field] = iplogs[field]
             if isinstance(proxycheck, dict):
                 details["proxycheck"] = proxycheck
                 details["provider_results"] = dict(details.get("provider_results") or {})
@@ -340,6 +424,8 @@ def enrich_proxy_results(
                 "is_hosting": details.get("is_hosting"),
                 "is_relay": details.get("is_relay"),
                 "is_residential_proxy": details.get("is_residential_proxy"),
+                "proxy_type": details.get("proxy_type"),
+                "iplogs_status": (details.get("iplogs") or {}).get("status"),
                 "intelligence_source": details.get("source"),
                 "intelligence_provider_count": details.get("provider_count"),
                 "intelligence_provider_status": details.get("provider_status"),
@@ -373,6 +459,10 @@ def enrich_proxy_results(
             if reputation and reputation.get("is_tor") is True:
                 risk_details["is_tor"] = True
             item.update(calculate_risk(risk_details, reputation))
+            item["proxy_type"] = _classify_proxy_type(risk_details, reputation)
+            if item["proxy_type"] == "Residential proxy":
+                item["is_proxy"] = True
+                item["is_residential_proxy"] = True
         elif item.get("status") == "working":
             item["intelligence_note"] = (
                 "No verified intelligence fields were returned for this exit IP."
@@ -400,5 +490,16 @@ def enrich_proxy_results(
                 "is_tor": item.get("is_tor"),
                 "is_hosting": item.get("is_hosting"),
                 "is_relay": item.get("is_relay"),
+                "is_residential_proxy": item.get("is_residential_proxy"),
+                "ffraud": item.get("ffraud"),
+                "ffraud_fraud_score": item.get("ffraud_fraud_score"),
+                "ipqualityscore_fraud_score": item.get("ipqualityscore_fraud_score"),
+                "virustotal_malicious": item.get("virustotal_malicious"),
+                "virustotal_suspicious": item.get("virustotal_suspicious"),
+                "scamalytics_fraud_score": item.get("scamalytics_fraud_score"),
             }, item.get("reputation")))
+        item["proxy_type"] = _classify_proxy_type(item, item.get("reputation"))
+        if item["proxy_type"] == "Residential proxy":
+            item["is_proxy"] = True
+            item["is_residential_proxy"] = True
     return results
