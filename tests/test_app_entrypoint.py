@@ -849,7 +849,8 @@ def test_bulk_proxy_checker_defaults_to_connectivity_only_for_speed():
         "controls.addWidget(self.proxy_enrich_exit_ips)", 1
     )[0]
     assert "self.proxy_enrich_exit_ips.setChecked(True)" in controls
-    assert "Provider limits apply; unavailable fields remain Unknown." in controls
+    assert "Adds available country, city, ISP, ASN" in controls
+    assert "Unavailable fields remain Unknown." in controls
 
 
 def test_proxy_result_filters_compare_original_input_format():
@@ -871,7 +872,10 @@ def test_bulk_proxy_filter_widgets_are_created_before_first_use():
         creation = builder.index(f"self.{name} = ")
         first_use = builder.index(f"self.{name}.", creation + 1)
         assert creation < first_use
-    assert "self.proxy_risk_filter.hide()" in builder
+    assert "filter_row.addWidget(self.proxy_risk_filter)" in builder
+    assert "filter_row.addWidget(self.proxy_ip_version_filter)" in builder
+    assert "filter_row.addWidget(self.proxy_country_filter)" in builder
+    assert "filter_row.addWidget(self.proxy_isp_filter)" in builder
 
 
 def test_proxy_failed_pdf_button_is_created_before_it_is_used_during_tab_build():
@@ -948,7 +952,7 @@ def test_bulk_proxy_checker_keeps_invalid_rows_when_no_valid_endpoint_exists(mon
         "Invalid input (line 1)", "Invalid input (line 2)",
     ]
 
-def test_new_proxy_import_resets_stale_filters_and_shows_all_results():
+def test_new_proxy_import_preserves_selected_filters_and_refreshes_options():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     start = source.split("def start_proxy_check", 1)[1].split(
         "def apply_proxy_speed_preset", 1
@@ -956,7 +960,8 @@ def test_new_proxy_import_resets_stale_filters_and_shows_all_results():
     finish = source.split("def show_proxy_results", 1)[1].split(
         "def export_proxy_csv", 1
     )[0]
-    assert "self.reset_proxy_filters()" in start
+    assert "self.reset_proxy_filters()" not in start
+    assert "self.refresh_proxy_failure_filter_options()" in start
     assert "self.proxy_format_filter.setCurrentIndex(self.proxy_run_format_filter.currentIndex())" not in finish
     assert "self.proxy_country_filter.setCurrentText(selected_country)" not in finish
 
@@ -968,7 +973,8 @@ def test_bulk_proxy_checker_uses_one_post_scan_filter_bar_without_prefilter_cont
     assert "self.proxy_run_protocol_filter" not in start
     assert "self.proxy_run_ip_version_filter" not in start
     assert "self.proxy_run_format_filter" not in start
-    assert "self.reset_proxy_filters()" in start
+    assert "self.reset_proxy_filters()" not in start
+    assert "self.refresh_proxy_failure_filter_options()" in start
 
 def test_bulk_proxy_summary_reports_imported_valid_invalid_and_duplicate_counts():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
