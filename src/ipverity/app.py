@@ -124,6 +124,23 @@ class _CloudflareUsageWorker(QThread):
             self.failed.emit(str(exc)[:240])
 
 
+class _LicenseStatusWorker(QThread):
+    """Verify the current PC license away from the Qt UI thread."""
+
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(fetch_private_license_status(device_token=self.device_token))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _NewsChatWorker(QThread):
     """Run an article-specific AI question away from the Qt UI thread."""
 
@@ -1735,6 +1752,7 @@ class MainWindow(QMainWindow):
         self._news_thread: QThread | None = None
         self._news_worker: NewsFeedWorker | None = None
         self._cloudflare_usage_worker: _CloudflareUsageWorker | None = None
+        self._license_status_worker: _LicenseStatusWorker | None = None
         self._support_email_thread: QThread | None = None
         self._support_email_worker: SupportEmailWorker | None = None
         self.preferences = load_preferences()
@@ -2595,22 +2613,46 @@ class MainWindow(QMainWindow):
 
     def _refresh_license_status(self) -> None:
         """Fail closed unless the Cloudflare service confirms an active license."""
+        worker = getattr(self, "_license_status_worker", None)
+        if worker is not None and worker.isRunning():
+            return
         try:
             token = get_private_device_token()
-            if not token:
-                raise RuntimeError("No activation is saved on this PC.")
-            self._license_info = fetch_private_license_status(device_token=token)
-            self._license_active = True
-            plan = str(self._license_info.get("plan", "active"))
-            expiry = self._license_info.get("expires_at")
-            expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
-            self.activation_status_label.setText(f"Valid · {plan.replace('_', ' ').title()} · Expires: {expiry_text}")
         except Exception as exc:
-            self._license_active = False
-            self._license_info = {}
-            if hasattr(self, "activation_status_label"):
-                self.activation_status_label.setText("Not activated — " + str(exc)[:180])
+            self._license_status_failed(str(exc))
+            return
+        if not token:
+            self._license_status_failed("No activation is saved on this PC.")
+            return
+        self.activation_status_label.setText("Checking license status with IPVerity…")
+        worker = _LicenseStatusWorker(token, self)
+        self._license_status_worker = worker
+        worker.succeeded.connect(self._license_status_succeeded)
+        worker.failed.connect(self._license_status_failed)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(self._license_status_finished)
+        worker.start()
+
+    def _license_status_succeeded(self, license_info: dict) -> None:
+        self._license_info = dict(license_info)
+        self._license_active = license_info.get("status") == "active"
+        expiry = license_info.get("expires_at")
+        expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
+        plan = str(license_info.get("plan", "active")).replace("_", " ").title()
+        self.activation_status_label.setText(
+            f"Valid · {plan} · Expires: {expiry_text}" if self._license_active
+            else "Not activated — the server did not confirm an active license."
+        )
         self._apply_access_gate()
+
+    def _license_status_failed(self, message: str) -> None:
+        self._license_active = False
+        self._license_info = {}
+        self.activation_status_label.setText("Not activated — " + str(message)[:180])
+        self._apply_access_gate()
+
+    def _license_status_finished(self) -> None:
+        self._license_status_worker = None
 
     def connect_activation_key(self) -> None:
         """Validate the owner's key online and bind it to this PC."""
