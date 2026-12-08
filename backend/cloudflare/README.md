@@ -161,30 +161,17 @@ Never paste Cloudflare tokens, account credentials, D1 secrets, or the license a
 
 Only the owner should know `IPVERITY_LICENSE_ADMIN_KEY`. Create a random secret of at least 32 characters and add it to the Worker as a **Secret**. Never place it in the desktop app, GitHub source, or customer instructions.
 
-### Generate a key (owner only)
+### Open the owner license manager (no PowerShell required)
 
-Open PowerShell on your own PC. Set the Worker URL and enter the admin secret into the environment for this PowerShell session (do not paste the secret into chat):
+1. Open your Worker URL in any browser and add `/owner/licenses` to the end. Example: `https://YOUR-WORKER-URL/owner/licenses`.
+2. Enter the administrator secret you configured in Cloudflare Worker Secrets.
+3. Choose **1 month**, **6 months**, **1 year**, or **Lifetime**.
+4. To create a free trial, choose **Free trial** and enter any number of days from **1 to 3650** (for example 1, 3, or 5).
+5. Select **Generate activation key**, then copy the displayed key and send it privately to the intended customer.
 
-```powershell
-$WorkerUrl = "https://YOUR-WORKER-URL"
-$env:IPVERITY_LICENSE_ADMIN_KEY = Read-Host "Enter IPVerity license admin secret"
-```
+The owner page works from any device/browser with internet access. It does not require PowerShell, GitHub access, or the owner's PC. The admin secret is not saved in browser storage; it is used only for the current request. The generated license key is shown once; D1 stores only its SHA-256 hash.
 
-Generate a one-month key:
-
-```powershell
-$Body = @{ plan = "1_month" } | ConvertTo-Json
-$Result = Invoke-RestMethod -Method Post -Uri "$WorkerUrl/v1/admin/licenses" -Headers @{ "x-ipverity-admin-key" = $env:IPVERITY_LICENSE_ADMIN_KEY } -ContentType "application/json" -Body $Body
-$Result | Format-List
-```
-
-Change the plan value to exactly one of:
-- `1_month` — one calendar month from first activation.
-- `6_months` — six calendar months from first activation.
-- `1_year` — one calendar year from first activation.
-- `lifetime` — no expiry.
-
-**Important:** The Worker creates the expiry period when the key is first activated, not when it is generated. Copy the returned `license_key` and send it privately to the intended customer. The full key is returned only once; D1 stores only its SHA-256 hash.
+**The expiry clock starts on first activation**, not when the key is generated. Trial days are counted as 24-hour periods from the first successful activation.
 
 ### Customer activation
 
@@ -192,7 +179,7 @@ Change the plan value to exactly one of:
 2. Open **Settings** and scroll to the final **Activation Key** section.
 3. Paste the key you generated.
 4. Select **Connect**. The app displays Valid, the plan, and the expiry date after the server confirms activation.
-5. The license binds to that PC's machine fingerprint. The same key cannot activate another PC.
+5. The license binds to that PC's hardware identity. The same key cannot activate another PC.
 
 ### Remove / disconnect
 
@@ -200,7 +187,7 @@ The **Remove** action disconnects the current PC and locks the application until
 
 ### Owner controls
 
-- Generate keys only through the authenticated `POST /v1/admin/licenses` endpoint above.
+- Generate keys only through the authenticated owner page or the protected `POST /v1/admin/licenses` endpoint.
 - Disable a key in D1 by setting `licenses.status='disabled'` for its row. The stored key hash is the row's identifier.
 - Do not share the admin secret with customers. Do not send it in support tickets, email, screenshots, or chat.
-- The desktop rechecks license status every 60 seconds. The server also checks license status and expiry on every authenticated private-service request. A missing, revoked, disabled, or expired license cannot use protected backend features.
+- The desktop checks the license immediately at startup and then once daily at **00:00 UTC**. The server also validates expiry and status on every authenticated private-service request. A missing, revoked, disabled, or expired license cannot use protected backend features.
