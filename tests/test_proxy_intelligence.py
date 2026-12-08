@@ -2,6 +2,8 @@ from ipverity.services.proxy_intelligence import MAX_ENRICHED_EXIT_IPS, enrich_p
 
 
 def test_enriches_unique_successful_exit_ips_and_copies_details(monkeypatch):
+    import ipverity.services.proxy_intelligence as intelligence
+    intelligence._intelligence_cache.clear()
     calls = []
 
     def fake_lookup(address, *, timeout):
