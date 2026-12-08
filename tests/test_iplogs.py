@@ -41,3 +41,27 @@ def test_iplogs_does_not_treat_missing_flags_as_false(monkeypatch):
     result = lookup_iplogs("8.8.8.8")
     assert result["is_vpn"] is None
     assert result["is_proxy"] is None
+
+
+
+def test_iplogs_classifies_residential_proxy_from_asn_registry_signal(monkeypatch):
+    response = Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "ip": "8.8.8.8",
+        "is_proxy": False,
+        "is_residential_proxy": False,
+        "proxy_type": None,
+        "signals": [{
+            "type": "asn_registry_residential_isp_override",
+            "matched": True,
+            "detail": "Residential ISP allocation",
+        }],
+    }
+    monkeypatch.setattr("ipverity.services.iplogs.httpx.get", lambda *a, **k: response)
+
+    result = lookup_iplogs("8.8.8.8")
+
+    assert result["is_proxy"] is True
+    assert result["is_residential_proxy"] is True
+    assert result["proxy_type"] == "Residential proxy"
