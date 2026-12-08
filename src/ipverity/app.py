@@ -1742,6 +1742,10 @@ class MainWindow(QMainWindow):
         self._license_info: dict[str, Any] = {}
         self._build_ui()
         self._refresh_license_status()
+        self._license_check_timer = QTimer(self)
+        self._license_check_timer.setInterval(60 * 1000)
+        self._license_check_timer.timeout.connect(self._refresh_license_status)
+        self._license_check_timer.start()
         # Retry queued support transcripts in the background while IPVerity stays open.
         self._support_email_retry_timer = QTimer(self)
         self._support_email_retry_timer.setInterval(5 * 60 * 1000)
