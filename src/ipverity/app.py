@@ -1504,6 +1504,25 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._position_support_button)
         support_quick_button.raise_()
         self.support_quick_button = support_quick_button
+        self.support_toast = QFrame(root)
+        self.support_toast.setObjectName("supportNotificationToast")
+        self.support_toast.setStyleSheet("QFrame#supportNotificationToast { background: #ffffff; border: 1px solid #3976c8; border-radius: 10px; }")
+        toast_layout = QHBoxLayout(self.support_toast)
+        toast_layout.setContentsMargins(10, 8, 8, 8)
+        self.support_toast_message = QPushButton("New support message")
+        self.support_toast_message.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.support_toast_message.setStyleSheet("QPushButton { text-align: left; border: 0; background: transparent; color: #172b4d; padding: 4px; }")
+        self.support_toast_message.clicked.connect(self._open_support_from_toast)
+        toast_layout.addWidget(self.support_toast_message, 1)
+        toast_close = QPushButton("×")
+        toast_close.setFixedSize(26, 26)
+        toast_close.setToolTip("Dismiss notification")
+        toast_close.clicked.connect(self._hide_support_toast)
+        toast_layout.addWidget(toast_close)
+        self.support_toast.hide()
+        self.support_toast_timer = QTimer(self)
+        self.support_toast_timer.setSingleShot(True)
+        self.support_toast_timer.timeout.connect(self._hide_support_toast)
 
         help_menu = self.menuBar().addMenu("Help")
         about_action = help_menu.addAction("About IPVerity")
@@ -1526,10 +1545,62 @@ class MainWindow(QMainWindow):
             return
         button.move(max(14, root.width() - button.width() - 22), max(14, root.height() - button.height() - 22))
         button.raise_()
+        toast = getattr(self, "support_toast", None)
+        if toast is not None and toast.isVisible():
+            toast.adjustSize()
+            toast.move(max(12, root.width() - toast.width() - 22), max(12, root.height() - button.height() - toast.height() - 34))
+            toast.raise_()
+        button.raise_()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._position_support_button()
+
+    def _play_support_sound(self, received: bool = False) -> None:
+        """Play a native, non-intrusive operating-system notification sound."""
+        try:
+            if sys.platform == "win32":
+                import winsound
+                winsound.MessageBeep(winsound.MB_ICONASTERISK if received else winsound.MB_OK)
+            else:
+                QApplication.beep()
+        except Exception:
+            QApplication.beep()
+
+    def _hide_support_toast(self) -> None:
+        timer = getattr(self, "support_toast_timer", None)
+        if timer is not None:
+            timer.stop()
+        toast = getattr(self, "support_toast", None)
+        if toast is not None:
+            toast.hide()
+
+    def _show_support_toast(self, message: str) -> None:
+        """Show an in-app notification while the support window is not foregrounded."""
+        dialog = getattr(self, "support_dialog", None)
+        if dialog is not None and dialog.isVisible() and not dialog.isMinimized() and dialog.isActiveWindow():
+            return
+        toast = getattr(self, "support_toast", None)
+        if toast is None:
+            return
+        self.support_toast_message.setText(message[:140])
+        toast.adjustSize()
+        root = self.centralWidget()
+        button = getattr(self, "support_quick_button", None)
+        if root is not None and button is not None:
+            toast.move(max(12, root.width() - toast.width() - 22), max(12, root.height() - button.height() - toast.height() - 34))
+        toast.show()
+        toast.raise_()
+        if button is not None:
+            button.raise_()
+        self.support_toast_timer.start(8000)
+
+    def _open_support_from_toast(self) -> None:
+        self._hide_support_toast()
+        self.open_support_dialog()
+        ticket_id = getattr(self, "current_support_ticket_id", None)
+        if ticket_id:
+            self._load_support_history(ticket_id)
 
     def open_support_dialog(self) -> None:
         if not self.main_tabs.isEnabled():
@@ -2212,13 +2283,14 @@ class MainWindow(QMainWindow):
             self._reset_support_idle_timers()
             save_support_message("user", question, ticket_id=ticket_id)
             self._append_support_message("user", question)
-            QApplication.beep()
+            self._play_support_sound(received=False)
             if requires_human_support(question):
                 language = detect_support_language(question)
                 answer = human_contact_message(language)
                 save_support_message("assistant", answer, topic="human_contact", ticket_id=ticket_id)
                 self._append_support_message("assistant", answer)
-                QApplication.beep()
+                self._play_support_sound(received=True)
+                self._show_support_toast("Human support contact details are ready. Open this ticket to view them.")
                 self._support_human_contact_followup = True
                 self._support_human_contact_followup_sent = False
                 self.support_input.setEnabled(True)
@@ -2307,7 +2379,8 @@ class MainWindow(QMainWindow):
         try:
             save_support_message("assistant", answer, topic=str(result.get("topic") or "online_ai"), ticket_id=ticket_id)
             self._append_support_message("assistant", answer)
-            QApplication.beep()
+            self._play_support_sound(received=True)
+            self._show_support_toast("New reply from IPVerity Support. Click to open this ticket.")
             self.support_idle_notice.hide()
             self.support_retry_button.hide()
             self.support_input.setEnabled(True)
@@ -2341,7 +2414,8 @@ class MainWindow(QMainWindow):
         )
         self.support_idle_notice.show()
         self.statusBar().showMessage(f"Online support unavailable: {message[:180]}", 9000)
-        QApplication.beep()
+        self._play_support_sound(received=True)
+        self._show_support_toast("Support could not connect. Open this ticket to retry.")
 
     def _finish_support_assistant_reply(self, answer: str, topic: str, issue_resolved: bool, escalation_required: bool) -> None:
         ticket_id = getattr(self, "current_support_ticket_id", None)
