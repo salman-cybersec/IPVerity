@@ -130,7 +130,8 @@ function render(){
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false}
-el('logout').onclick=async()=>{try{await fetch('/owner/logout',{method:'POST',credentials:'same-origin'});}finally{location.replace('/owner/login');}};\nel('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
+el('logout').onclick=async()=>{try{await fetch('/owner/logout',{method:'POST',credentials:'same-origin'});}finally{location.replace('/owner/login');}};
+el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
 el('plan').onchange=()=>{el('trialBox').hidden=el('plan').value!=='trial'};
 el('importPlan').onchange=()=>{el('importTrialBox').hidden=el('importPlan').value!=='trial'};
 el('importLicense').onclick=async()=>{const customer_name=el('importCustomer').value.trim(),license_key=el('importKey').value.trim(),plan=el('importPlan').value;const body={customer_name,license_key,plan};if(plan==='trial')body.trial_days=Number(el('importDays').value);if(!customer_name||!license_key){say('Enter the customer name and existing activation key.',true);return}try{el('importLicense').disabled=true;await api('/v1/admin/licenses/import',body,'POST');el('importCustomer').value='';el('importKey').value='';say('Existing activation key added to the dashboard.');await loadList()}catch(e){say(e.message,true)}finally{el('importLicense').disabled=false}};
