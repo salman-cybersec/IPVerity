@@ -6190,21 +6190,47 @@ class MainWindow(QMainWindow):
         })
         map_url = coordinate_map_url(result.get("latitude"), result.get("longitude"))
         if map_url:
+            latitude = float(result["latitude"])
+            longitude = float(result["longitude"])
             map_group = QGroupBox("APPROXIMATE IP LOCATION")
             map_layout = QVBoxLayout(map_group)
+            location_summary = QLabel(
+                " · ".join(str(value) for value in (
+                    result.get("city"), result.get("region"), result.get("country")
+                ) if value not in (None, ""))
+                or f"{latitude:.5f}, {longitude:.5f}"
+            )
+            location_summary.setStyleSheet("font-weight:700; font-size:11pt;")
+            map_layout.addWidget(location_summary)
             map_note = QLabel(
-                "IP geolocation is an estimate based on network registration and provider data. "
-                "It is not the device's live GPS location."
+                "Estimated network location — not the device's live GPS position. "
+                "The marker shows the returned latitude and longitude."
             )
             map_note.setWordWrap(True)
             map_note.setObjectName("muted")
             map_layout.addWidget(map_note)
-            map_button = QPushButton("Open approximate coordinates in Google Maps")
-            map_button.clicked.connect(
-                lambda _checked=False, url=map_url: QDesktopServices.openUrl(QUrl(url))
-            )
-            map_layout.addWidget(map_button)
+            map_preview = _ClickableMapLabel(map_url)
+            map_preview.setObjectName("ipLocationMap")
+            map_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            map_preview.setMinimumHeight(300)
+            map_preview.setMaximumHeight(360)
+            map_preview.setText("Loading location map…")
+            map_preview.setToolTip("Click to open this marked location in Google Maps.")
+            map_layout.addWidget(map_preview)
+            attribution = QLabel("© OpenStreetMap contributors · Click the map to open the marked coordinates")
+            attribution.setObjectName("muted")
+            map_layout.addWidget(attribution)
             self.result_layout.addWidget(map_group)
+            self._location_map_worker = LocationMapWorker(latitude, longitude)
+            self._location_map_worker.loaded.connect(
+                lambda image, target=map_preview: target.set_map_image(image)
+            )
+            self._location_map_worker.failed.connect(
+                lambda message, target=map_preview: target.setText(
+                    "Map preview unavailable. Click here to open the location map."
+                )
+            )
+            self._location_map_worker.start()
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),
             "Company / Organization": result.get("organization"),
