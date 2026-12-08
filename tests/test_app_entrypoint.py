@@ -1153,3 +1153,29 @@ def test_ip_lookup_tab_is_named_and_residential_proxy_is_merged_into_shared_dete
     detector = source.split("def show_proxy_detector_result", 1)[1].split("def _build_history_tab", 1)[0]
     assert "Matched signal" not in detector
     assert "iplogs.com" not in detector
+
+
+def test_activation_key_is_last_settings_section_and_connect_remove_are_wired():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    settings = source.split("def _build_settings_tab", 1)[1].split("def _provider_credential", 1)[0]
+    assert 'QGroupBox("Activation Key")' in settings
+    assert 'QPushButton("Connect")' in settings
+    assert 'QPushButton("Remove")' in settings
+    assert settings.index('QGroupBox("Activation Key")') > settings.index('Cloudflare Infrastructure Monitor')
+    assert "self.activation_connect_button.clicked.connect(self.connect_activation_key)" in settings
+    assert "self.activation_remove_button.clicked.connect(self.remove_activation_key)" in settings
+
+
+def test_unlicensed_app_keeps_only_settings_available_and_support_locked():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _apply_access_gate(self)" in source
+    assert "tabs.setTabEnabled(index, self._license_active or index == settings_index)" in source
+    assert "Activate IPVerity with a valid key before using Support." in source
+    assert "self._refresh_license_status()" in source
+
+
+def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    status = source.split("def _refresh_support_connection_status", 1)[1].split("def _close_support_ticket_as_resolved", 1)[0]
+    assert "enroll_private_device(" not in status
+    assert "Enter an owner-issued activation key" in source
