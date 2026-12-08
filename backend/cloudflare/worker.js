@@ -73,10 +73,15 @@ async function activateLicense(payload, env) {
   if (license.bound_fingerprint && license.bound_fingerprint !== fingerprint) {
     return fail(409, "This activation key is already linked to another PC.");
   }
+  const activationTime = new Date();
+  const expiresAt = license.expires_at || (
+    license.plan === "lifetime" ? null : licenseExpiry(license.plan, activationTime)
+  );
   const bound = await env.DB.prepare(
-    "UPDATE licenses SET bound_fingerprint=COALESCE(bound_fingerprint, ?), activated_at=COALESCE(activated_at, ?) " +
+    "UPDATE licenses SET bound_fingerprint=COALESCE(bound_fingerprint, ?), " +
+    "activated_at=COALESCE(activated_at, ?), expires_at=COALESCE(expires_at, ?) " +
     "WHERE key_hash=? AND status='active' AND (bound_fingerprint IS NULL OR bound_fingerprint=?)"
-  ).bind(fingerprint, new Date().toISOString(), keyHash, fingerprint).run();
+  ).bind(fingerprint, activationTime.toISOString(), expiresAt, keyHash, fingerprint).run();
   if (!bound.meta?.changes) return fail(409, "This activation key is already linked to another PC.");
   const token = randomToken();
   const tokenHash = await sha256(token);
@@ -85,7 +90,7 @@ async function activateLicense(payload, env) {
   ).bind(tokenHash, safeText(payload.device_label || "IPVerity Desktop", 80), new Date().toISOString(), keyHash).run();
   return reply({
     device_token: token,
-    license: { plan: license.plan, expires_at: license.expires_at, status: "active" },
+    license: { plan: license.plan, expires_at: expiresAt, status: "active" },
     message: "Activation successful. This license is now bound to this PC."
   });
 }
@@ -820,9 +825,10 @@ export default {
         if (!(await adminAuthorized(request, env))) return fail(403, "Administrator authorization failed.");
         const payload = await bodyJson(request);
         const plan = String(payload.plan || "");
-        let expiresAt;
-        try { expiresAt = licenseExpiry(plan); }
-        catch (error) { return fail(400, error.message); }
+        if (!["1_month", "6_months", "1_year", "lifetime"].includes(plan)) {
+          return fail(400, "Choose 1 month, 6 months, 1 year, or lifetime.");
+        }
+        const expiresAt = null; // The subscription clock starts on first activation.
         const licenseKey = randomLicenseKey();
         const keyHash = await sha256(normalizeLicenseKey(licenseKey));
         await env.DB.prepare(
