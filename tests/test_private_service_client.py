@@ -240,3 +240,41 @@ def test_news_ai_rejects_invalid_chat_messages(messages):
     article = {"title": "Story", "summary": "Summary", "url": "https://example.com/story"}
     with pytest.raises(ValueError):
         private_service.ask_news_assistant(article, messages, device_token="device-token")
+
+
+def test_fetch_cloudflare_usage_requires_enrolled_device():
+    with pytest.raises(private_service.PrivateServiceError, match="enrolled"):
+        private_service.fetch_cloudflare_usage(device_token="")
+
+
+def test_fetch_cloudflare_usage_returns_validated_usage(monkeypatch):
+    expected = {
+        "configured": True,
+        "database": {"storage_bytes": 1024, "storage_limit_bytes": 524288000, "storage_percent": 0.0},
+        "account": {"storage_bytes": 1024, "storage_limit_bytes": 5368709120, "storage_percent": 0.0},
+        "analytics_24h": {"available": True, "rows_read": 12, "rows_written": 3},
+    }
+    observed = {}
+
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        observed.update(method=method, path=path, token=token, timeout=timeout)
+        return {"usage": expected}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.fetch_cloudflare_usage(device_token="device-token")
+    assert result == expected
+    assert observed == {
+        "method": "GET",
+        "path": "/v1/usage/cloudflare",
+        "token": "device-token",
+        "timeout": 20.0,
+    }
+
+
+def test_fetch_cloudflare_usage_rejects_unconfigured_monitor(monkeypatch):
+    monkeypatch.setattr(
+        private_service, "_request",
+        lambda *args, **kwargs: {"usage": {"configured": False, "detail": "Cloudflare monitoring is not configured."}},
+    )
+    with pytest.raises(private_service.PrivateServiceError, match="not configured"):
+        private_service.fetch_cloudflare_usage(device_token="device-token")
