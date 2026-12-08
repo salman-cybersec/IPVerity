@@ -1492,7 +1492,7 @@ class MainWindow(QMainWindow):
         support_quick_button.setFixedSize(58, 58)
         support_quick_button.setCursor(Qt.CursorShape.OpenHandCursor)
         support_quick_button.setStyleSheet(
-            "QPushButton#supportQuickAccessButton { border-radius: 29px; font-size: 27px; font-weight: 700;
+            "QPushButton#supportQuickAccessButton { border-radius: 29px; font-size: 27px; font-weight: 700; "
             "background: #dceafe; color: #173b70; border: 2px solid #3976c8; }"
             "QPushButton#supportQuickAccessButton:hover { background: #c7defb; }"
         )
