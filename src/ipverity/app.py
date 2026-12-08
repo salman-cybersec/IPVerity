@@ -4798,81 +4798,34 @@ class MainWindow(QMainWindow):
         save_lookup(result)
         self.refresh_dashboard()
 
-        provider_results = result.get("provider_results") or {}
-        ipqs = result.get("ipqualityscore") if isinstance(result.get("ipqualityscore"), dict) else {}
         reputation = result.get("reputation") if isinstance(result.get("reputation"), dict) else {}
+        proxy_type = result.get("proxy_type")
+        if result.get("is_residential_proxy") is True:
+            proxy_type = "Residential proxy"
+        elif result.get("is_proxy") is True and not proxy_type:
+            proxy_type = "Proxy"
+        elif proxy_type:
+            proxy_type = str(proxy_type).replace("_", " ").strip().title()
 
-        def flag_observation(field: str) -> str:
-            observations = [
-                data.get(field) for data in provider_results.values()
-                if isinstance(data, dict) and isinstance(data.get(field), bool)
-            ]
-            if isinstance(ipqs.get(field), bool) and ipqs.get("status") == "available":
-                observations.append(ipqs[field])
-            if field == "is_tor" and reputation.get("is_tor") is True:
-                observations.append(True)
-            if not observations:
-                return "No verified observation"
-            detected = sum(item is True for item in observations)
-            return f"{detected}/{len(observations)} independent checks detected it"
-
-        rows = [
-            ("IP address", result.get("ip"), "Validated public IP address"),
-        ]
+        rows = [("IP address", result.get("ip"), "—")]
         for label, field in (
             ("Proxy", "is_proxy"),
             ("VPN", "is_vpn"),
             ("Tor exit", "is_tor"),
             ("Hosting / datacenter", "is_hosting"),
-            ("Residential proxy", "is_residential_proxy"),
             ("Relay", "is_relay"),
         ):
             value = result.get(field)
             if field == "is_tor" and reputation.get("is_tor") is True:
                 value = True
-            # Do not show empty/unknown rows. A negative is shown only when
-            # a source explicitly returned False; absence is never a negative.
             if isinstance(value, bool):
                 rows.append((
                     label,
                     "Detected" if value else "Not detected",
-                    flag_observation(field),
+                    proxy_type if field == "is_proxy" and value else "—",
                 ))
-
-        vpn_hits = result.get("vpn_proxy_evidence")
-        if isinstance(vpn_hits, list) and vpn_hits:
-            rows.append((
-                "Public VPN / Proxy lists",
-                str(len(vpn_hits)) + " matching range record(s)",
-                "; ".join(
-                    str(hit.get("category")) + ": " + str(hit.get("source")) + " (" + str(hit.get("matched_network")) + ")"
-                    for hit in vpn_hits if isinstance(hit, dict)
-                ),
-            ))
-        feed_hits = reputation.get("public_feed_hits")
-        feeds_checked = reputation.get("feeds_checked")
-        if isinstance(feeds_checked, int) and feeds_checked > 0 and isinstance(feed_hits, list):
-            rows.append((
-                "Public threat intelligence",
-                f"{len(feed_hits)} matching record(s)" if feed_hits else "No matching records",
-                "Checked public threat feeds; no match is not proof of safety",
-            ))
-
-        risk = result.get("risk_score")
-        if result.get("risk_assessment_status") == "rated" and isinstance(risk, int):
-            rows.append(("IPVerity risk score", f"{risk}/100 · {result.get('risk_level', 'Rated')}", result.get("risk_summary") or "Evidence-based estimate"))
-        else:
-            rows.append(("IPVerity risk assessment", "Insufficient verified evidence", "No score is invented when public evidence is incomplete"))
-
-        for label, field in (
-            ("Network owner", "organization"),
-            ("Country", "country"),
-            ("City", "city"),
-            ("ASN", "asn"),
-        ):
-            value = result.get(field) or (result.get("isp") if field == "organization" else None)
-            if value not in (None, ""):
-                rows.append((label, value, "Consolidated public network data"))
+        if result.get("is_residential_proxy") is True and not any(row[0] == "Proxy" for row in rows):
+            rows.append(("Proxy", "Detected", "Residential proxy"))
 
         self.proxy_detector_table.setRowCount(len(rows))
         for row_index, row in enumerate(rows):
