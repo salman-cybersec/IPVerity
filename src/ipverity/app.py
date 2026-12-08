@@ -21,7 +21,7 @@ from typing import Any
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
+    QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
     QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox,
 )
@@ -103,7 +103,7 @@ class _DraggableAssistantButton(QPushButton):
     """Small assistant bubble that users can move anywhere inside the app window."""
 
     def __init__(self, parent: QWidget) -> None:
-        super().__init__("🤖", parent)
+        super().__init__("?", parent)
         self._drag_origin: QPoint | None = None
         self._press_position: QPoint | None = None
         self._dragged = False
@@ -1476,23 +1476,32 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
         tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
         support_page = self._scroll_page(self._build_support_tab())
-        tabs.addTab(support_page, "Support")
+        self.support_dialog = QDialog(self)
+        self.support_dialog.setWindowTitle("IPVerity Support")
+        self.support_dialog.setWindowIcon(self.windowIcon())
+        self.support_dialog.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint
+        )
+        self.support_dialog.resize(620, 680)
+        support_dialog_layout = QVBoxLayout(self.support_dialog)
+        support_dialog_layout.setContentsMargins(8, 8, 8, 8)
+        support_dialog_layout.addWidget(support_page)
         support_quick_button = _DraggableAssistantButton(root)
         support_quick_button.setObjectName("supportQuickAccessButton")
-        support_quick_button.setToolTip("Drag this assistant button anywhere on the window, or click to open IPVerity Support")
+        support_quick_button.setToolTip("Open IPVerity Support. Drag to reposition.")
         support_quick_button.setFixedSize(58, 58)
         support_quick_button.setCursor(Qt.CursorShape.OpenHandCursor)
         support_quick_button.setStyleSheet(
-            "QPushButton#supportQuickAccessButton { border-radius: 29px; font-size: 25px; "
+            "QPushButton#supportQuickAccessButton { border-radius: 29px; font-size: 27px; font-weight: 700; "
             "background: #dceafe; color: #173b70; border: 2px solid #3976c8; }"
             "QPushButton#supportQuickAccessButton:hover { background: #c7defb; }"
         )
-        support_quick_button.clicked.connect(lambda: tabs.setCurrentWidget(support_page))
+        support_quick_button.clicked.connect(self.open_support_dialog)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai")
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
-        support_quick_button.move(max(12, root.width() - 78), max(12, root.height() - 82))
+        QTimer.singleShot(0, self._position_support_button)
         support_quick_button.raise_()
         self.support_quick_button = support_quick_button
 
@@ -1509,6 +1518,26 @@ class MainWindow(QMainWindow):
         self.refresh_dashboard()
         self.refresh_proxy_analytics()
 
+
+    def _position_support_button(self) -> None:
+        button = getattr(self, "support_quick_button", None)
+        root = self.centralWidget()
+        if button is None or root is None:
+            return
+        button.move(max(14, root.width() - button.width() - 22), max(14, root.height() - button.height() - 22))
+        button.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._position_support_button()
+
+    def open_support_dialog(self) -> None:
+        if not self.main_tabs.isEnabled():
+            self.statusBar().showMessage("Please accept Privacy & Terms before using support.", 6000)
+            return
+        self.support_dialog.show()
+        self.support_dialog.raise_()
+        self.support_dialog.activateWindow()
 
     def accept_first_run_policy(self) -> None:
         """Persist explicit first-install policy acceptance."""
