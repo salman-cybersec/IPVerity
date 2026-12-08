@@ -55,6 +55,7 @@ from ipverity.services.support_assistant import (
     answer_support_question, requires_human_support, detect_support_language,
     is_technical_problem_report, customer_says_issue_resolved,
     technical_diagnostic_prompt, technical_escalation_message, get_verified_troubleshooting,
+    human_contact_message,
 )
 from ipverity.services.support_history import (
     recent_support_messages, save_support_message, get_support_customer, save_support_customer,
@@ -1741,12 +1742,30 @@ class MainWindow(QMainWindow):
             return
         self.support_auto_close_timer.stop()
         self.support_idle_notice.hide()
-        self.support_idle_prompt_timer.start(10 * 60 * 1000)
+        if getattr(self, "_support_human_contact_followup", False):
+            self._support_human_contact_followup_sent = False
+            self.support_idle_prompt_timer.start(60 * 1000)
+        else:
+            self.support_idle_prompt_timer.start(10 * 60 * 1000)
 
     def _prompt_support_idle_close(self) -> None:
         """Warn after ten idle minutes and begin the five-minute close grace period."""
         if getattr(self, "_support_ticket_closed", False):
             return
+        if getattr(self, "_support_human_contact_followup", False):
+            if not getattr(self, "_support_human_contact_followup_sent", False):
+                self._support_human_contact_followup_sent = True
+                self.support_idle_notice.setText(
+                    "Do you need anything else from us? Reply here if you need more help. "
+                    "This ticket will close automatically in 3 minutes if there is no reply."
+                )
+                self.statusBar().showMessage("Support follow-up sent. Ticket will close in 3 minutes without a reply.", 10000)
+                tray = getattr(self, "support_tray", None)
+                if tray is not None and tray.isVisible():
+                    tray.showMessage("IPVerity Support", "Do you need anything else? Reply within 3 minutes to keep this ticket open.", QSystemTrayIcon.MessageIcon.Information, 10000)
+                QApplication.beep()
+                self.support_auto_close_timer.start(3 * 60 * 1000)
+                return
         self.support_idle_notice.setText(
             "Are you still there? Send a reply within 5 minutes to keep this support ticket open. "
             "Otherwise it will close automatically as inactive."
@@ -2151,7 +2170,20 @@ class MainWindow(QMainWindow):
             self._append_support_message("user", question)
             QApplication.beep()
             if requires_human_support(question):
-                self._escalate_support_ticket_to_human(ticket_id)
+                language = detect_support_language(question)
+                answer = human_contact_message(language)
+                save_support_message("assistant", answer, topic="human_contact", ticket_id=ticket_id)
+                self._append_support_message("assistant", answer)
+                QApplication.beep()
+                self._support_human_contact_followup = True
+                self._support_human_contact_followup_sent = False
+                self.support_input.setEnabled(True)
+                self.support_send_button.setEnabled(True)
+                self.support_input.setFocus()
+                self.support_idle_notice.setText("Human support contact details are above. This ticket remains open.")
+                self.support_idle_notice.show()
+                self._reset_support_idle_timers()
+                self.statusBar().showMessage("Human support contact details provided. Ticket remains open.", 8000)
                 return
             self._support_last_question = question
             self._start_online_support_request()
