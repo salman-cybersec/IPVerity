@@ -1761,9 +1761,9 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._refresh_license_status()
         self._license_check_timer = QTimer(self)
-        self._license_check_timer.setInterval(60 * 1000)
-        self._license_check_timer.timeout.connect(self._refresh_license_status)
-        self._license_check_timer.start()
+        self._license_check_timer.setSingleShot(True)
+        self._license_check_timer.timeout.connect(self._run_daily_license_check)
+        self._schedule_daily_license_check()
         # Retry queued support transcripts in the background while IPVerity stays open.
         self._support_email_retry_timer = QTimer(self)
         self._support_email_retry_timer.setInterval(5 * 60 * 1000)
@@ -2610,6 +2610,20 @@ class MainWindow(QMainWindow):
             self.support_quick_button.setEnabled(self._license_active)
         if hasattr(self, "activation_remove_button"):
             self.activation_remove_button.setEnabled(self._license_active)
+
+    def _schedule_daily_license_check(self) -> None:
+        """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
+        now = datetime.now(timezone.utc)
+        next_midnight = (now + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        delay_ms = max(1000, int((next_midnight - now).total_seconds() * 1000))
+        self._license_check_timer.start(delay_ms)
+
+    def _run_daily_license_check(self) -> None:
+        """Revalidate once per UTC day, then schedule the following midnight."""
+        self._refresh_license_status()
+        self._schedule_daily_license_check()
 
     def _refresh_license_status(self) -> None:
         """Fail closed unless the Cloudflare service confirms an active license."""
