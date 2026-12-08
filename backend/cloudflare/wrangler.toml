@@ -10,3 +10,6 @@ database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
 [ai]
 binding = "AI"
+
+[vars]
+IPVERITY_ARTICLE_ALLOWED_HOSTS = "thehackernews.com,bleepingcomputer.com,cisa.gov,krebsonsecurity.com"
