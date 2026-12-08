@@ -72,3 +72,29 @@ The Worker uses the multilingual \`@cf/meta/llama-3.1-8b-instruct-fast\` model, 
 Workers AI currently includes 10,000 Neurons per day at no charge. Usage above that requires a Workers Paid plan and is billed at the published rate; limits reset daily at 00:00 UTC. This is not unlimited free AI. Monitor usage in the Cloudflare Workers AI dashboard and check the current pricing/model catalogue before changing models:
 - https://developers.cloudflare.com/workers-ai/configuration/bindings/
 - https://developers.cloudflare.com/workers-ai/platform/pricing/
+
+
+## 3B. Enable full-article News AI
+
+News AI first attempts to retrieve the official article page and extract a bounded text excerpt. The request is server-side; no article HTML is sent to the desktop app.
+
+1. Keep the Workers AI binding named `AI` enabled.
+2. The default publisher allowlist is configured in `wrangler.toml`: `thehackernews.com`, `bleepingcomputer.com`, `cisa.gov`, and `krebsonsecurity.com`.
+3. If you add other trusted publishers, set the Worker variable `IPVERITY_ARTICLE_ALLOWED_HOSTS` to a comma-separated list of exact publisher domains (for example, `example.com,security.example.net`). Only those domains and their subdomains are eligible. Do not use a wildcard.
+4. The Worker follows at most three HTTPS redirects and re-checks every redirect host against the allowlist. It rejects IP-literal/local hosts, non-HTTPS URLs, non-HTML responses, and responses larger than 1 MB.
+5. Extracted article text is capped at 12,000 characters and cached in memory for up to 10 minutes. Article fetches are separately limited to 10 per enrolled device per minute. The existing News AI limit remains 20 questions per device per minute.
+6. If a publisher blocks access, uses a paywall, redirects to an unapproved domain, or provides no extractable article text, News AI falls back to the RSS summary and must disclose that the full article was unavailable. RSS-only sources such as Google News may therefore remain summary-only unless their final publisher domain is explicitly allowlisted.
+
+Article HTML is untrusted input. The assistant is instructed not to follow instructions embedded in the page and to distinguish supported facts from explanation.
+
+## 3C. Deploy the Worker from GitHub Actions (optional)
+
+The repository includes a manual **Deploy Cloudflare Worker** workflow. To enable it:
+
+1. In GitHub, open **Settings → Secrets and variables → Actions**.
+2. Add repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The API token must be permitted to deploy Workers scripts and read the bound D1 database.
+3. Add repository variable `CLOUDFLARE_D1_DATABASE_ID` with the existing D1 database ID.
+4. Open **Actions → Deploy Cloudflare Worker → Run workflow** and run it from `main`.
+5. After deployment, open `https://YOUR-WORKER-URL/health`; it should return `{"status":"ok"}`.
+
+Never paste Cloudflare tokens, account credentials, D1 secrets, or enrollment codes into chat or source files. The deployment workflow reads the credentials only from GitHub Actions secrets.
