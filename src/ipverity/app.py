@@ -5026,9 +5026,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         note = QLabel(
             "Paste proxies you own or are authorized to test. One entry per line. "
-            "Without a supported provider API key: maximum 100 entries per batch. "
-            "A configured FFraud (including its free key), IPQualityScore, ProxyCheck.io or AbuseIPDB key "
-            "allows up to 5,000 entries per batch. Credentials are masked."
+            "Credentials are masked in results and reports."
         )
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -5101,14 +5099,10 @@ class MainWindow(QMainWindow):
         # Operators can disable it when connectivity-only throughput matters.
         self.proxy_enrich_exit_ips.setChecked(True)
         self.proxy_enrich_exit_ips.setToolTip(
-            "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 5,000 unique exit IPs per batch, subject to public-provider rate limits. "
-            "Provider limits apply; unavailable fields remain Unknown."
+            "Adds available country, city, ISP, ASN and proxy/VPN/Tor/hosting indicators for working exit IPs. "
+            "Unavailable fields remain Unknown."
         )
         self.proxy_enrich_exit_ips.hide()
-        self.proxy_use_ipqs = QCheckBox("Use IPQualityScore API")
-        self.proxy_use_ipqs.setChecked(False)
-        self.proxy_use_ipqs.setToolTip("Optional paid/credit-based IPQS lookups for each unique working exit IP. Enable only if your IPQS plan permits the expected request volume.")
-        controls.addWidget(self.proxy_use_ipqs)
         controls.addWidget(QLabel("Retries"))
         self.proxy_retry_attempts = QSpinBox()
         self.proxy_retry_attempts.setRange(0, 2)
@@ -5275,15 +5269,6 @@ class MainWindow(QMainWindow):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
-        plan_note = QLabel(
-            "FREE PLAN: without a supported provider API key, up to 100 proxies per batch. "
-            "After each batch completes, start another batch of 100 as often as you need; "
-            "there is no daily, monthly or lifetime batch quota. A supported provider key, including "
-            "a free FFraud key, allows up to 5,000 entries per batch; provider quotas still apply."
-        )
-        plan_note.setObjectName("muted")
-        plan_note.setWordWrap(True)
-        layout.addWidget(plan_note)
         return tab
 
     def _build_terms_tab(self) -> QWidget:
@@ -6611,7 +6596,7 @@ class MainWindow(QMainWindow):
         self.proxy_retry_attempts.setValue(auto_settings["retry_attempts"])
         concurrency = auto_settings["concurrency"]
         try:
-            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() and self.proxy_use_ipqs.isChecked() else None
+            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() else None
         except CredentialStoreError:
             ipqs_api_key = None
         try:
