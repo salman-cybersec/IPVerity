@@ -120,7 +120,7 @@ IPVerity includes a **Cloudflare Infrastructure Monitor** section in Settings. I
 ### One-time Worker secrets
 
 Create a dedicated Cloudflare API token for monitoring (do not reuse or expose a global API key). Grant only:
-- **D1: Metadata Read** (to list D1 databases and read their metadata).
+- **D1: Read** (to list D1 databases and read their metadata).
 - **Account Analytics: Read** (to read D1 analytics through GraphQL).
 
 Then add these as **Worker Secrets** under **Settings → Variables and Secrets**:
