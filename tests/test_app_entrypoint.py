@@ -78,9 +78,9 @@ def test_lookup_history_filter_rejects_reversed_dates_and_excludes_missing_dates
 def test_dashboard_is_first_workspace_and_home_and_proxy_analytics_are_separate():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")' in source
-    assert source.index('tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")') < source.index('tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")')
+    assert source.index('tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")') < source.index('tabs.addTab(self._scroll_page(self._build_lookup_tab()), "IP Lookup")')
     assert "self.refresh_dashboard()" in source
-    assert 'tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")' in source
+    assert 'tabs.addTab(self._scroll_page(self._build_lookup_tab()), "IP Lookup")' in source
     assert 'tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")' in source
     assert 'tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")' in source
     assert 'tabs.addTab(self._scroll_page(self._build_network_analysis_tab()), "Country / ASN / Network")' in source
@@ -1001,6 +1001,7 @@ def test_proxy_detector_workspace_uses_consolidated_evidence_without_unknown_row
     assert "LookupWorker(" in detector
     assert "proxycheck_api_key" in detector
     assert "Only indicators supported by returned evidence are shown." in detector
+    assert '"DETECTION", "RESULT", "PROXY TYPE"' in detector
     result_view = source.split("def show_proxy_detector_result", 1)[1].split(
         "def _build_history_tab", 1
     )[0]
@@ -1008,6 +1009,9 @@ def test_proxy_detector_workspace_uses_consolidated_evidence_without_unknown_row
     assert '"Insufficient verified evidence"' in result_view
     assert '"IPQualityScore fraud score"' not in result_view
     assert "IPVerity risk score" in result_view
+    assert "PUBLIC EVIDENCE" not in result_view
+    assert 'str(hit.get("source"))' not in result_view
+    assert 'proxy_type = "Residential proxy"' in result_view
 
 
 def test_adspower_export_uses_original_source_line_and_supports_txt_download():
@@ -1065,7 +1069,11 @@ def test_lookup_report_explains_ip_location_is_not_live_gps():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "APPROXIMATE IP LOCATION" in source
     assert "not the device's live GPS location" in source
-    assert "Open approximate coordinates in Google Maps" in source
+    assert "Open approximate coordinates in Google Maps" not in source
+    assert "class LocationMapWorker(QThread)" in source
+    assert "_ClickableMapLabel(map_url)" in source
+    assert "tile.openstreetmap.org" in source
+    assert "© OpenStreetMap contributors" in source
 
 
 def test_proxycheck_provider_is_integrated_with_secure_settings_and_lookup():
@@ -1112,3 +1120,16 @@ def test_visible_copy_and_reports_do_not_expose_provider_branding():
     assert "FFraud's documented email intelligence endpoint" not in source
     assert "INDEPENDENT FRAUD INTELLIGENCE" not in source
     assert "free FFraud key" not in source
+
+ 
+ 
+def test_ip_lookup_tab_is_named_and_residential_proxy_is_merged_into_shared_detection():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'tabs.addTab(self._scroll_page(self._build_lookup_tab()), "IP Lookup")' in source
+    worker = source.split("class LookupWorker", 1)[1].split("class IPQualityScoreTestWorker", 1)[0]
+    assert '"is_residential_proxy"' in worker
+    assert 'result["is_proxy"] = True' in worker
+    assert 'result["proxy_type"] = iplogs.get("proxy_type")' in worker
+    detector = source.split("def show_proxy_detector_result", 1)[1].split("def _build_history_tab", 1)[0]
+    assert "Matched signal" not in detector
+    assert "iplogs.com" not in detector

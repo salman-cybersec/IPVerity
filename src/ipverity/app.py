@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from typing import Any
 
 from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices, QImage
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
@@ -217,6 +217,93 @@ def coordinate_map_url(latitude: Any, longitude: Any) -> str | None:
     ):
         return None
     return f"https://www.google.com/maps?q={latitude:.6f},{longitude:.6f}"
+
+
+class _ClickableMapLabel(QLabel):
+    """Clickable map preview that opens the exact marked coordinates."""
+
+    def __init__(self, map_url: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._map_url = map_url
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_map_image(self, image: QImage) -> None:
+        if image.isNull():
+            self.setText("Map preview unavailable. Click here to open the location map.")
+            return
+        self.setPixmap(QPixmap.fromImage(image).scaled(
+            self.width() or 760, self.height() or 340,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ))
+
+    def mouseReleaseEvent(self, event: Any) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            QDesktopServices.openUrl(QUrl(self._map_url))
+        super().mouseReleaseEvent(event)
+
+
+class LocationMapWorker(QThread):
+    """Load OpenStreetMap tiles and mark the IP's reported coordinates."""
+
+    loaded = Signal(QImage)
+    failed = Signal(str)
+
+    def __init__(self, latitude: float, longitude: float) -> None:
+        super().__init__()
+        self.latitude = latitude
+        self.longitude = longitude
+
+    def run(self) -> None:
+        try:
+            zoom = 5
+            world_tiles = 1 << zoom
+            latitude = max(-85.05112878, min(85.05112878, self.latitude))
+            longitude = max(-180.0, min(180.0, self.longitude))
+            x_float = (longitude + 180.0) / 360.0 * world_tiles
+            latitude_radians = math.radians(latitude)
+            y_float = (
+                1.0 - math.asinh(math.tan(latitude_radians)) / math.pi
+            ) / 2.0 * world_tiles
+            center_x, center_y = math.floor(x_float), math.floor(y_float)
+            fraction_x, fraction_y = x_float - center_x, y_float - center_y
+            canvas = QImage(768, 512, QImage.Format.Format_RGB32)
+            canvas.fill(QColor("#e8eef3"))
+            painter = QPainter(canvas)
+            loaded_tiles = 0
+            for dy in (-1, 0, 1):
+                tile_y = center_y + dy
+                if not 0 <= tile_y < world_tiles:
+                    continue
+                for dx in (-1, 0, 1):
+                    tile_x = (center_x + dx) % world_tiles
+                    request = Request(
+                        f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png",
+                        headers={"User-Agent": "IPVerity/0.1.0 (IP geolocation map preview)"},
+                    )
+                    with urlopen(request, timeout=5) as response:
+                        tile_data = response.read(2_000_000)
+                    tile = QImage()
+                    if tile.loadFromData(tile_data):
+                        left = round(384 + (dx - fraction_x) * 256)
+                        top = round(256 + (dy - fraction_y) * 256)
+                        painter.drawImage(left, top, tile)
+                        loaded_tiles += 1
+            if loaded_tiles == 0:
+                painter.end()
+                self.failed.emit("No map tiles were available.")
+                return
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor("#ffffff"), 3))
+            painter.setBrush(QColor("#dc2626"))
+            painter.drawEllipse(374, 246, 20, 20)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#ffffff"))
+            painter.drawEllipse(381, 253, 6, 6)
+            painter.end()
+            self.loaded.emit(canvas)
+        except Exception:
+            self.failed.emit("The map tiles could not be loaded.")
 
 
 def filter_lookup_history(
@@ -860,9 +947,13 @@ class LookupWorker(QObject):
                 except Exception:
                     iplogs = {"provider": "iplogs.com", "status": "unavailable"}
                 result["iplogs"] = iplogs
-                for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting"):
+                for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting", "is_residential_proxy"):
                     if iplogs.get(field) is True:
                         result[field] = True
+                if iplogs.get("proxy_type") not in (None, ""):
+                    result["proxy_type"] = iplogs.get("proxy_type")
+                if result.get("is_residential_proxy") is True:
+                    result["is_proxy"] = True
                 iplogs_evidence = []
                 for field, category in (("is_vpn", "VPN"), ("is_proxy", "Proxy"), ("is_tor", "Tor")):
                     if iplogs.get(field) is True:
@@ -881,7 +972,7 @@ class LookupWorker(QObject):
                     if isinstance(provider_results, dict):
                         provider_results["iplogs.com"] = {
                             field: iplogs.get(field)
-                            for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting")
+                            for field in ("is_vpn", "is_proxy", "is_tor", "is_relay", "is_hosting", "is_residential_proxy")
                         }
                 if vpn_sources.get("is_vpn") is True:
                     result["is_vpn"] = True
@@ -1508,7 +1599,7 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
         tabs.addTab(self._scroll_page(self._build_news_tab()), "Security News")
-        tabs.addTab(self._scroll_page(self._build_lookup_tab()), "Home")
+        tabs.addTab(self._scroll_page(self._build_lookup_tab()), "IP Lookup")
         tabs.addTab(self._scroll_page(self._build_proxy_detector_tab()), "Proxy Detector")
         tabs.addTab(self._scroll_page(self._build_history_tab()), "Previous Lookups")
         tabs.addTab(self._scroll_page(self._build_proxy_quality_tab()), "Daily Proxy Connectivity & Exit-IP Risk")
@@ -4741,7 +4832,7 @@ class MainWindow(QMainWindow):
 
         self.proxy_detector_table = QTableWidget(0, 3)
         self.proxy_detector_table.setHorizontalHeaderLabels([
-            "DETECTION", "OBSERVED RESULT", "PUBLIC EVIDENCE",
+            "DETECTION", "RESULT", "PROXY TYPE",
         ])
         self.proxy_detector_table.verticalHeader().setVisible(False)
         self.proxy_detector_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -4794,71 +4885,40 @@ class MainWindow(QMainWindow):
         save_lookup(result)
         self.refresh_dashboard()
 
-        provider_results = result.get("provider_results") or {}
-        ipqs = result.get("ipqualityscore") if isinstance(result.get("ipqualityscore"), dict) else {}
         reputation = result.get("reputation") if isinstance(result.get("reputation"), dict) else {}
+        proxy_type = result.get("proxy_type")
+        if result.get("is_residential_proxy") is True:
+            proxy_type = "Residential proxy"
+        elif result.get("is_proxy") is True and not proxy_type:
+            proxy_type = "Proxy"
+        elif proxy_type:
+            proxy_type = str(proxy_type).replace("_", " ").strip().title()
 
-        def flag_observation(field: str) -> str:
-            observations = [
-                data.get(field) for data in provider_results.values()
-                if isinstance(data, dict) and isinstance(data.get(field), bool)
-            ]
-            if isinstance(ipqs.get(field), bool) and ipqs.get("status") == "available":
-                observations.append(ipqs[field])
-            if field == "is_tor" and reputation.get("is_tor") is True:
-                observations.append(True)
-            if not observations:
-                return "No verified observation"
-            detected = sum(item is True for item in observations)
-            return f"{detected}/{len(observations)} independent checks detected it"
-
-        rows = [
-            ("IP address", result.get("ip"), "Validated public IP address"),
-        ]
+        rows = [("IP address", result.get("ip"), "—")]
         for label, field in (
             ("Proxy", "is_proxy"),
             ("VPN", "is_vpn"),
             ("Tor exit", "is_tor"),
             ("Hosting / datacenter", "is_hosting"),
-            ("Residential proxy", "is_residential_proxy"),
             ("Relay", "is_relay"),
         ):
             value = result.get(field)
             if field == "is_tor" and reputation.get("is_tor") is True:
                 value = True
-            # Do not show empty/unknown rows. A negative is shown only when
-            # a source explicitly returned False; absence is never a negative.
             if isinstance(value, bool):
                 rows.append((
                     label,
                     "Detected" if value else "Not detected",
-                    flag_observation(field),
+                    proxy_type if field == "is_proxy" and value else "—",
                 ))
-
-        vpn_hits = result.get("vpn_proxy_evidence")
-        if isinstance(vpn_hits, list) and vpn_hits:
-            rows.append((
-                "Public VPN / Proxy lists",
-                str(len(vpn_hits)) + " matching range record(s)",
-                "; ".join(
-                    str(hit.get("category")) + ": " + str(hit.get("source")) + " (" + str(hit.get("matched_network")) + ")"
-                    for hit in vpn_hits if isinstance(hit, dict)
-                ),
-            ))
-        feed_hits = reputation.get("public_feed_hits")
-        feeds_checked = reputation.get("feeds_checked")
-        if isinstance(feeds_checked, int) and feeds_checked > 0 and isinstance(feed_hits, list):
-            rows.append((
-                "Public threat intelligence",
-                f"{len(feed_hits)} matching record(s)" if feed_hits else "No matching records",
-                "Checked public threat feeds; no match is not proof of safety",
-            ))
+        if result.get("is_residential_proxy") is True and not any(row[0] == "Proxy" for row in rows):
+            rows.append(("Proxy", "Detected", "Residential proxy"))
 
         risk = result.get("risk_score")
         if result.get("risk_assessment_status") == "rated" and isinstance(risk, int):
             rows.append(("IPVerity risk score", f"{risk}/100 · {result.get('risk_level', 'Rated')}", result.get("risk_summary") or "Evidence-based estimate"))
         else:
-            rows.append(("IPVerity risk assessment", "Insufficient verified evidence", "No score is invented when public evidence is incomplete"))
+            rows.append(("IPVerity risk assessment", "Insufficient verified evidence", "—"))
 
         for label, field in (
             ("Network owner", "organization"),
@@ -4868,7 +4928,7 @@ class MainWindow(QMainWindow):
         ):
             value = result.get(field) or (result.get("isp") if field == "organization" else None)
             if value not in (None, ""):
-                rows.append((label, value, "Consolidated public network data"))
+                rows.append((label, value, "—"))
 
         self.proxy_detector_table.setRowCount(len(rows))
         for row_index, row in enumerate(rows):
@@ -6146,21 +6206,47 @@ class MainWindow(QMainWindow):
         })
         map_url = coordinate_map_url(result.get("latitude"), result.get("longitude"))
         if map_url:
+            latitude = float(result["latitude"])
+            longitude = float(result["longitude"])
             map_group = QGroupBox("APPROXIMATE IP LOCATION")
             map_layout = QVBoxLayout(map_group)
+            location_summary = QLabel(
+                " · ".join(str(value) for value in (
+                    result.get("city"), result.get("region"), result.get("country")
+                ) if value not in (None, ""))
+                or f"{latitude:.5f}, {longitude:.5f}"
+            )
+            location_summary.setStyleSheet("font-weight:700; font-size:11pt;")
+            map_layout.addWidget(location_summary)
             map_note = QLabel(
-                "IP geolocation is an estimate based on network registration and provider data. "
-                "It is not the device's live GPS location."
+                "Estimated network location — not the device's live GPS location. "
+                "The marker shows the returned latitude and longitude."
             )
             map_note.setWordWrap(True)
             map_note.setObjectName("muted")
             map_layout.addWidget(map_note)
-            map_button = QPushButton("Open approximate coordinates in Google Maps")
-            map_button.clicked.connect(
-                lambda _checked=False, url=map_url: QDesktopServices.openUrl(QUrl(url))
-            )
-            map_layout.addWidget(map_button)
+            map_preview = _ClickableMapLabel(map_url)
+            map_preview.setObjectName("ipLocationMap")
+            map_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            map_preview.setMinimumHeight(300)
+            map_preview.setMaximumHeight(360)
+            map_preview.setText("Loading location map…")
+            map_preview.setToolTip("Click to open this marked location in Google Maps.")
+            map_layout.addWidget(map_preview)
+            attribution = QLabel("© OpenStreetMap contributors · Click the map to open the marked coordinates")
+            attribution.setObjectName("muted")
+            map_layout.addWidget(attribution)
             self.result_layout.addWidget(map_group)
+            self._location_map_worker = LocationMapWorker(latitude, longitude)
+            self._location_map_worker.loaded.connect(
+                lambda image, target=map_preview: target.set_map_image(image)
+            )
+            self._location_map_worker.failed.connect(
+                lambda message, target=map_preview: target.setText(
+                    "Map preview unavailable. Click here to open the location map."
+                )
+            )
+            self._location_map_worker.start()
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),
             "Company / Organization": result.get("organization"),
@@ -6209,6 +6295,9 @@ class MainWindow(QMainWindow):
         self._add_result_section("PRIVACY & ANONYMIZATION DETECTION", {
             "VPN detected": result.get("is_vpn"),
             "Proxy detected": result.get("is_proxy"),
+            "Proxy type": result.get("proxy_type") or (
+                "Residential proxy" if result.get("is_residential_proxy") is True else None
+            ),
             "Tor detected": result.get("is_tor"),
             "Relay detected": result.get("is_relay"),
             "Hosting detected": result.get("is_hosting"),
