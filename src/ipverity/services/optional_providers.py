@@ -262,3 +262,50 @@ def test_provider_key(provider_id: str, api_key: str, *, timeout: float = 8.0) -
         "message": "API key authenticated successfully. This test did not add a risk-score signal.",
         "docs": provider["docs"],
     }
+
+
+def test_custom_provider_key(
+    endpoint: str, api_key: str, auth_mode: str = "Bearer", *, timeout: float = 8.0,
+) -> dict[str, Any]:
+    """Validate a user-defined provider using its supplied test endpoint and auth scheme."""
+    from urllib.parse import urlparse
+
+    target = str(endpoint or "").strip()
+    key = str(api_key or "").strip()
+    parsed = urlparse(target)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("Enter a complete HTTPS validation endpoint URL.")
+    if not key:
+        raise ValueError("Enter the custom provider API key.")
+    mode = str(auth_mode or "Bearer").strip()
+    headers = {"Accept": "application/json"}
+    params = {}
+    if mode == "Bearer":
+        headers["Authorization"] = "Bearer " + key
+    elif mode == "x-api-key":
+        headers["x-api-key"] = key
+    elif mode == "Key":
+        headers["Key"] = key
+    elif mode == "Query parameter":
+        params["key"] = key
+    else:
+        raise ValueError("Select a supported API-key authentication method.")
+    try:
+        response = httpx.get(target, headers=headers, params=params, timeout=timeout, follow_redirects=False)
+    except httpx.TimeoutException as exc:
+        raise ProviderConnectionError("Custom API validation timed out.") from exc
+    except httpx.HTTPError as exc:
+        raise ProviderConnectionError("Custom API endpoint could not be reached.") from exc
+    if response.status_code in (401, 403):
+        raise ProviderConnectionError("The custom API rejected this key (HTTP %s)." % response.status_code)
+    if response.status_code == 429:
+        raise ProviderConnectionError("The custom API rate limit was reached; the key was not verified.")
+    if response.status_code < 200 or response.status_code >= 300:
+        raise ProviderConnectionError("The custom API returned HTTP %s." % response.status_code)
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ProviderConnectionError("The custom API did not return JSON; provide a JSON validation endpoint.") from exc
+    if not isinstance(payload, (dict, list)):
+        raise ProviderConnectionError("The custom API returned an unexpected response.")
+    return {"provider": "Custom API", "status": "connected", "message": "Custom API key authenticated successfully."}
