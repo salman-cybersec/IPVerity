@@ -5290,12 +5290,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(heading)
 
         sections = [
-            ("Free Plan — Bulk Proxy Checker",
-             "Without an optional IP intelligence API key, each bulk run is limited to 100 proxy entries. "
-             "After that batch completes, you may start another batch of up to 100. This is a per-run limit, "
-             "not a daily, monthly, or lifetime quota. A supported provider key — including a free FFraud key, "
-             "IPQualityScore, ProxyCheck.io, or AbuseIPDB — allows up to 5,000 entries per run. "
-             "Third-party provider quotas and charges still apply; the app does not bypass them."),
+            ("Bulk Proxy Checker",
+             "Batch capacity is managed automatically. External provider quotas and charges may apply; the app does not bypass them."),
             ("IP Lookup Availability",
              "IP Lookup starts immediately when you submit an address. It is not subject to the device-enrollment "
              "rate limit and does not require a five-minute waiting period. Provider-specific outages or rate limits "
