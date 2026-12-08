@@ -1507,7 +1507,8 @@ class MainWindow(QMainWindow):
         self.support_dialog.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint
         )
-        self.support_dialog.resize(620, 680)
+        self.support_dialog.setMinimumSize(360, 420)
+        self._resize_support_dialog()
         support_dialog_layout = QVBoxLayout(self.support_dialog)
         support_dialog_layout.setContentsMargins(8, 8, 8, 8)
         support_dialog_layout.addWidget(support_page)
@@ -1577,9 +1578,28 @@ class MainWindow(QMainWindow):
             toast.raise_()
         button.raise_()
 
+    def _resize_support_dialog(self) -> None:
+        """Keep the support window proportionate to the main app and visible on screen."""
+        dialog = getattr(self, "support_dialog", None)
+        if dialog is None:
+            return
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        max_width = max(320, available.width() - 40)
+        max_height = max(380, available.height() - 60)
+        width = min(max(int(self.width() * 0.50), 420), 760, max_width)
+        height = min(max(int(self.height() * 0.82), 480), 820, max_height)
+        dialog.setMinimumSize(min(360, max_width), min(420, max_height))
+        dialog.resize(width, height)
+        parent_center = self.frameGeometry().center()
+        dialog.move(parent_center.x() - width // 2, parent_center.y() - height // 2)
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._position_support_button()
+        self._resize_support_dialog()
 
     def _play_support_sound(self, received: bool = False) -> None:
         """Play a native, non-intrusive operating-system notification sound."""
