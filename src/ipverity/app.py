@@ -1611,21 +1611,57 @@ def restore_proxy_resume_snapshot(
 
 
 class AnimatedGlobeWidget(QWidget):
-    """Small animated vector globe; no remote image or WebGL dependency."""
+    """Subtle animated globe with smooth, full-range mouse rotation."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._angle = 0.0
+        self._rotation_y = 0.0
+        self._rotation_x = 0.0
+        self._drag_position: QPoint | None = None
         self.setMinimumSize(220, 220)
         self.setMaximumHeight(250)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
         self._timer = QTimer(self)
-        self._timer.setInterval(65)
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self._advance)
         self._timer.start()
 
     def _advance(self) -> None:
-        self._angle = (self._angle + 0.035) % (math.pi * 2)
+        # Gentle idle movement; user interaction remains in full control.
+        self._rotation_y = (self._rotation_y + 0.009) % (math.pi * 2)
         self.update()
+
+    def _rotate_by_drag(self, delta_x: int, delta_y: int) -> None:
+        """Apply unbounded horizontal and vertical drag as full 360-degree rotations."""
+        self._rotation_y = (self._rotation_y + delta_x * 0.009) % (math.pi * 2)
+        self._rotation_x = (self._rotation_x + delta_y * 0.009) % (math.pi * 2)
+        self.update()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_position = event.position().toPoint()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_position is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            position = event.position().toPoint()
+            delta = position - self._drag_position
+            self._drag_position = position
+            self._rotate_by_drag(delta.x(), delta.y())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_position is not None:
+            self._drag_position = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -1641,22 +1677,38 @@ class AnimatedGlobeWidget(QWidget):
         sphere = QPainterPath()
         sphere.addEllipse(bounds)
         painter.setClipPath(sphere)
-        gradient = QRadialGradient(center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45)
-        gradient.setColorAt(0.0, QColor("#2879bd"))
-        gradient.setColorAt(0.72, QColor("#12375e"))
-        gradient.setColorAt(1.0, QColor("#081a30"))
+
+        # Low-saturation graphite/blue palette keeps the dashboard calm.
+        gradient = QRadialGradient(
+            center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45
+        )
+        gradient.setColorAt(0.0, QColor("#9aa8b5"))
+        gradient.setColorAt(0.72, QColor("#687887"))
+        gradient.setColorAt(1.0, QColor("#354451"))
         painter.fillPath(sphere, gradient)
-        painter.setPen(QPen(QColor(107, 190, 235, 150), 1.1))
+
+        painter.setPen(QPen(QColor(220, 229, 235, 92), 1.0))
+        tilt = self._rotation_x
         for latitude in (-0.72, -0.38, 0.0, 0.38, 0.72):
-            height = max(5.0, diameter * 0.20 * math.cos(latitude))
-            painter.drawEllipse(QRectF(x + 2, center_y - height / 2, diameter - 4, height))
+            latitude_phase = latitude + tilt
+            height = max(5.0, diameter * 0.20 * abs(math.cos(latitude_phase)))
+            vertical_shift = math.sin(latitude_phase) * radius * 0.16
+            painter.drawEllipse(
+                QRectF(x + 2, center_y - height / 2 + vertical_shift, diameter - 4, height)
+            )
+
         for meridian in range(6):
-            width = max(4.0, diameter * abs(math.cos(self._angle + meridian * math.pi / 6)))
-            painter.drawEllipse(QRectF(center_x - width / 2, y + 2, width, diameter - 4))
+            phase = self._rotation_y + meridian * math.pi / 6
+            width = max(4.0, diameter * abs(math.cos(phase)))
+            horizontal_shift = math.sin(phase) * radius * 0.10
+            painter.drawEllipse(
+                QRectF(center_x - width / 2 + horizontal_shift, y + 2, width, diameter - 4)
+            )
+
         painter.setClipping(False)
-        painter.setPen(QPen(QColor("#64c8f2"), 1.6))
+        painter.setPen(QPen(QColor(218, 228, 235, 150), 1.25))
         painter.drawEllipse(bounds)
-        painter.setPen(QPen(QColor(118, 212, 255, 125), 1))
+        painter.setPen(QPen(QColor(205, 218, 228, 72), 1))
         painter.drawArc(bounds.adjusted(-8, -8, 8, 8), 25 * 16, 125 * 16)
 
 
@@ -7906,6 +7958,8 @@ def main() -> int:
     application.setApplicationName("IPVerity")
     application.setOrganizationName("CypherX Samii")
     application.setApplicationVersion("0.1.0")
+    # Closing the main window must terminate the desktop process, not leave a tray app.
+    application.setQuitOnLastWindowClosed(True)
     window = MainWindow()
     window.show()
     return application.exec()
