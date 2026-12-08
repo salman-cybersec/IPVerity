@@ -17,7 +17,8 @@ def test_pyinstaller_spec_and_windows_workflow_are_present():
     assert "0, 1, 0, 0" in version_info
     assert "workflow_dispatch:" in workflow
     assert "pyinstaller --clean --noconfirm IPVerity.spec" in workflow
-    assert "IPVerity-Windows-x64.zip" in workflow
+    assert "IPVerity-Setup-Windows-x64.exe" in workflow
+    assert "IPVerity-Windows-x64.zip" not in workflow
 
 
 def test_version_metadata_matches_project_version():
