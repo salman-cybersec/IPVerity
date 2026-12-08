@@ -1875,6 +1875,7 @@ class MainWindow(QMainWindow):
                     "This ticket will close automatically in 3 minutes if there is no reply."
                 )
                 self.statusBar().showMessage("Support follow-up sent. Ticket will close in 3 minutes without a reply.", 10000)
+                self._show_support_toast("Support follow-up: reply within 3 minutes to keep this ticket open.")
                 tray = getattr(self, "support_tray", None)
                 if tray is not None and tray.isVisible():
                     tray.showMessage("IPVerity Support", "Do you need anything else? Reply within 3 minutes to keep this ticket open.", QSystemTrayIcon.MessageIcon.Information, 10000)
@@ -1888,6 +1889,7 @@ class MainWindow(QMainWindow):
         self.support_idle_notice.show()
         QApplication.beep()
         self.statusBar().showMessage("Support inactivity warning: ticket will close in 5 minutes unless you reply.", 12000)
+        self._show_support_toast("Support reminder: reply within 5 minutes to keep this ticket open.")
         tray = getattr(self, "support_tray", None)
         if tray is not None and tray.isVisible():
             tray.showMessage("IPVerity Support", "No activity detected. Reply within 5 minutes to keep this ticket open.", QSystemTrayIcon.MessageIcon.Information, 10000)
@@ -1942,6 +1944,7 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self._queue_closed_support_transcript(ticket_id, "customer_closed")
+            self._show_support_toast(f"Support ticket {ticket_id} was closed.")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Support ticket closed. Its full transcript is queued for email delivery.",
@@ -2061,6 +2064,7 @@ class MainWindow(QMainWindow):
             self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
             self._queue_closed_support_transcript(ticket_id, "customer_inactive")
+            self._show_support_toast(f"Support ticket {ticket_id} was closed after inactivity.")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Support ticket closed locally. Its full transcript is queued for email delivery.",
@@ -2228,6 +2232,7 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self._queue_closed_support_transcript(ticket_id, "ai_resolved")
+            self._show_support_toast(f"Support ticket {ticket_id} was resolved and closed.")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Resolved support ticket closed. Its full transcript is queued for email delivery.",
@@ -2259,6 +2264,7 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             self._queue_closed_support_transcript(ticket_id, "human_required")
+            self._show_support_toast(f"Support ticket {ticket_id} was closed for human follow-up.")
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Human support escalation recorded locally. Its full transcript is queued for email delivery.",
