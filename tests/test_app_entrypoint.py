@@ -198,11 +198,23 @@ def test_bulk_proxy_checker_and_authenticated_proxy_extractor_are_separate():
     assert "Any format" in source
 
 
-def test_help_contact_and_abuseipdb_api_key_purpose_are_documented():
+def test_help_contact_remains_available_outside_api_integrations_settings():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "cypherxsamii@gmail.com" in source
-    assert "abuse confidence" in source
-    assert "ipwho.is and ipapi.co" in source
+    settings = source.split("def _build_settings_tab", 1)[1].split("def _provider_credential", 1)[0]
+    assert "Application settings" not in settings
+    assert "FFraud" not in settings
+
+
+def test_settings_page_is_a_guided_15_provider_api_integration_grid():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    from ipverity.provider_settings import PROVIDER_ORDER
+    assert len(PROVIDER_ORDER) == 15
+    assert "QGridLayout" in source
+    assert "Validate & Connect" in source
+    assert "Change API Key" in source
+    assert "Disconnect" in source
+    assert "Other API" in source
 
 
 
