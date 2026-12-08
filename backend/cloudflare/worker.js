@@ -114,7 +114,7 @@ function render(){
  const status=x.display_status,label=status==='unused'?'Unused':status.charAt(0).toUpperCase()+status.slice(1);
  const masked=x.key_hint?'IPV-••••-••••-'+x.key_hint:'IPV-•••••••• (legacy)';
  const device=x.bound_fingerprint?'Bound · '+x.bound_fingerprint.slice(0,8)+'…':'Not activated';
- return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
+ return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+'<button data-rename="'+x.key_hash+'" data-current-name="'+escapeHtml(x.customer_name||'')+'">Edit name</button>'+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
  }).join(''):'<tr><td colspan="9" class="muted">No matching licenses.</td></tr>';
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -126,7 +126,7 @@ el('generate').onclick=async()=>{const customer_name=el('customer').value.trim()
 el('copyNew').onclick=async()=>{try{await navigator.clipboard.writeText(el('newKey').textContent);say('Activation key copied.')}catch{say('Clipboard unavailable. Select and copy the key manually.',true)}};
 el('hideNew').onclick=()=>{el('newKey').textContent='';el('newKeyBox').hidden=true};
 el('search').oninput=render;el('statusFilter').onchange=render;el('planFilter').onchange=render;
-el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal]'),disable=event.target.closest('[data-disable]');if(reveal){try{const data=await api('/v1/admin/licenses/reveal',{key_hash:reveal.dataset.reveal},'POST');const value=prompt('Activation key for '+(data.customer_name||'customer')+'. Copy it securely:',data.license_key);if(value!==null)say('Key revealed. Keep it private.')}catch(e){say(e.message,true)}}if(disable){if(!confirm('Disable this activation key? It will no longer activate or use protected services.'))return;try{await api('/v1/admin/licenses/disable',{key_hash:disable.dataset.disable},'POST');say('License disabled.');await loadList()}catch(e){say(e.message,true)}}};
+el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal]'),disable=event.target.closest('[data-disable]'),rename=event.target.closest('[data-rename]');if(rename){const name=prompt('Customer or company name:',rename.dataset.currentName||'');if(name===null)return;try{await api('/v1/admin/licenses/rename',{key_hash:rename.dataset.rename,customer_name:name},'POST');say('Customer name updated.');await loadList()}catch(e){say(e.message,true)}}if(reveal){try{const data=await api('/v1/admin/licenses/reveal',{key_hash:reveal.dataset.reveal},'POST');const value=prompt('Activation key for '+(data.customer_name||'customer')+'. Copy it securely:',data.license_key);if(value!==null)say('Key revealed. Keep it private.')}catch(e){say(e.message,true)}}if(disable){if(!confirm('Disable this activation key? It will no longer activate or use protected services.'))return;try{await api('/v1/admin/licenses/disable',{key_hash:disable.dataset.disable},'POST');say('License disabled.');await loadList()}catch(e){say(e.message,true)}}};
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
 }
 async function adminAuthorized(request, env) {
@@ -971,6 +971,16 @@ export default {
         } catch {
           return fail(500, "The stored key could not be decrypted. Check that the administrator secret has not changed since this key was created.");
         }
+      }
+      if (request.method === "POST" && path === "/v1/admin/licenses/rename") {
+        const payload = await bodyJson(request);
+        const keyHash = String(payload.key_hash || "");
+        const customerName = safeText(payload.customer_name, 120);
+        if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
+        if (!customerName) return fail(400, "Customer or company name cannot be empty.");
+        const result = await env.DB.prepare("UPDATE licenses SET customer_name=? WHERE key_hash=?").bind(customerName, keyHash).run();
+        if (!result.meta?.changes) return fail(404, "License record not found.");
+        return reply({ status: "updated", customer_name: customerName });
       }
       if (request.method === "POST" && path === "/v1/admin/licenses/disable") {
         const payload = await bodyJson(request);
