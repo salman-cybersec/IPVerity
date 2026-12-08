@@ -5,7 +5,7 @@ from ipverity.services.proxy_tuning import recommend_proxy_settings
 
 @pytest.mark.parametrize(
     ("count", "expected_concurrency"),
-    [(0, 40), (50, 40), (51, 80), (250, 80), (251, 150), (1000, 150), (1001, 250), (5000, 250)],
+    [(0, 32), (50, 32), (51, 48), (250, 48), (251, 72), (1000, 72), (1001, 100), (5000, 100)],
 )
 def test_recommend_proxy_settings_scales_with_batch_size(count, expected_concurrency):
     settings = recommend_proxy_settings(count)

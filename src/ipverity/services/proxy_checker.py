@@ -394,7 +394,7 @@ async def check_proxy_batch(
                 # A rate-limited egress endpoint may recover on a later attempt;
                 # use bounded backoff instead of dropping a proxy result.
                 retryable = error_code in {
-                    "timeout", "connection_error", "proxy_connection_error",
+                    "connection_error", "proxy_connection_error",
                     # Gateway DNS failures can be transient resolver hiccups.
                     "proxy_dns_error",
                 } or transient_http_status

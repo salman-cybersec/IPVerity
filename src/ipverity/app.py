@@ -3715,7 +3715,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Email Intelligence")
         title.setObjectName("pageTitle")
         subtitle = QLabel(
-            "Check email address quality and risk signals using FFraud's documented email intelligence endpoint."
+            "Check email address quality and risk signals using the configured email-intelligence service."
         )
         subtitle.setObjectName("muted")
         subtitle.setWordWrap(True)
@@ -3736,8 +3736,7 @@ class MainWindow(QMainWindow):
         panel_layout.addWidget(self.ffraud_email_check_button)
 
         self.ffraud_email_status = QLabel(
-            "Public checks can work without an API key. If an FFraud key is saved in Settings, "
-            "IPVerity will use the authenticated endpoint."
+            "Available public checks run automatically. Additional intelligence may be available when a provider is connected. "
         )
         self.ffraud_email_status.setObjectName("muted")
         self.ffraud_email_status.setWordWrap(True)
@@ -3745,7 +3744,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(panel)
 
         privacy_note = QLabel(
-            "Privacy notice: the email address you submit is sent to FFraud for analysis. "
+            "Privacy notice: the email address you submit is sent to an external email-intelligence service for analysis. "
             "Only check addresses you are authorized to assess. Results are provider signals, "
             "not proof of identity, ownership, or wrongdoing."
         )
@@ -3805,7 +3804,7 @@ class MainWindow(QMainWindow):
             empty = QLabel("The provider returned no displayable email intelligence fields.")
             empty.setObjectName("muted")
             self.ffraud_email_result_layout.addWidget(empty)
-        source = QLabel("Source: FFraud email intelligence")
+        source = QLabel("Source: IPVerity email intelligence")
         source.setObjectName("muted")
         self.ffraud_email_result_layout.addWidget(source)
 
@@ -5026,9 +5025,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         note = QLabel(
             "Paste proxies you own or are authorized to test. One entry per line. "
-            "Without a supported provider API key: maximum 100 entries per batch. "
-            "A configured FFraud (including its free key), IPQualityScore, ProxyCheck.io or AbuseIPDB key "
-            "allows up to 5,000 entries per batch. Credentials are masked."
+            "Credentials are masked in results and reports."
         )
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -5101,20 +5098,16 @@ class MainWindow(QMainWindow):
         # Operators can disable it when connectivity-only throughput matters.
         self.proxy_enrich_exit_ips.setChecked(True)
         self.proxy_enrich_exit_ips.setToolTip(
-            "Adds country, city, ISP, ASN and available proxy/VPN/Tor/hosting indicators for up to 5,000 unique exit IPs per batch, subject to public-provider rate limits. "
-            "Provider limits apply; unavailable fields remain Unknown."
+            "Adds available country, city, ISP, ASN and proxy/VPN/Tor/hosting indicators for working exit IPs. "
+            "Unavailable fields remain Unknown."
         )
         self.proxy_enrich_exit_ips.hide()
-        self.proxy_use_ipqs = QCheckBox("Use IPQualityScore API")
-        self.proxy_use_ipqs.setChecked(False)
-        self.proxy_use_ipqs.setToolTip("Optional paid/credit-based IPQS lookups for each unique working exit IP. Enable only if your IPQS plan permits the expected request volume.")
-        controls.addWidget(self.proxy_use_ipqs)
         controls.addWidget(QLabel("Retries"))
         self.proxy_retry_attempts = QSpinBox()
         self.proxy_retry_attempts.setRange(0, 2)
         self.proxy_retry_attempts.setValue(1)
         self.proxy_retry_attempts.setToolTip(
-            "Retry temporary timeouts and connection failures. Authentication and invalid-response failures are not retried."
+            "Retry temporary connection failures. Slow timeouts are not repeatedly retried; authentication and invalid-response failures are not retried."
         )
         self.proxy_retry_attempts.hide()
         # Default to the speed-first profile; analysts can switch to Balanced
@@ -5148,9 +5141,13 @@ class MainWindow(QMainWindow):
         self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_quality_pdf_button.clicked.connect(self.export_quality_proxy_pdf)
         controls.addWidget(self.proxy_quality_pdf_button)
+        self.proxy_output_format = QComboBox()
+        self.proxy_output_format.addItems(["Original format", "URI", "user:pass@host:port", "host:port:user:pass"])
+        self.proxy_output_format.setToolTip("Choose the output format used when copying or exporting working proxies.")
+        controls.addWidget(self.proxy_output_format)
         self.proxy_copy_working_button = QPushButton("Copy Working Proxies")
         self.proxy_copy_working_button.setEnabled(False)
-        self.proxy_copy_working_button.setToolTip("Copy filtered working proxies in their original input format. Credentials are included only in this explicit copy action.")
+        self.proxy_copy_working_button.setToolTip("Copy only the currently filtered working proxies in the selected output format.")
         self.proxy_copy_working_button.clicked.connect(self.copy_working_proxies_to_clipboard)
         controls.addWidget(self.proxy_copy_working_button)
         self.proxy_adspower_export_button = QPushButton("Export Working TXT")
@@ -5201,7 +5198,7 @@ class MainWindow(QMainWindow):
         self.proxy_status_filter = QComboBox()
         self.proxy_status_filter.addItems(["All statuses", "Working", "Slow", "Failed"])
         self.proxy_status_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        self.proxy_status_filter.hide()
+        filter_row.addWidget(self.proxy_status_filter)
         self.proxy_failure_filter = QComboBox()
         self.proxy_failure_filter.addItem("Any failure reason", "")
         self.proxy_failure_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
@@ -5217,20 +5214,27 @@ class MainWindow(QMainWindow):
         self.proxy_country_filter = QComboBox()
         self.proxy_country_filter.setEditable(True)
         self.proxy_country_filter.addItem("Any country")
-        self.proxy_country_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        self.proxy_country_filter.hide()
+        self.proxy_country_filter.currentTextChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_country_filter)
+        self.proxy_isp_filter = QComboBox()
+        self.proxy_isp_filter.setEditable(True)
+        self.proxy_isp_filter.addItem("Any ISP")
+        self.proxy_isp_filter.currentTextChanged.connect(self.schedule_proxy_filter_refresh)
+        filter_row.addWidget(self.proxy_isp_filter)
         self.proxy_format_filter = QComboBox()
         self.proxy_format_filter.addItems(["Any format", "URI", "user:pass@host:port", "host:port:user:pass"])
         self.proxy_format_filter.currentIndexChanged.connect(self.schedule_proxy_filter_refresh)
-        self.proxy_format_filter.hide()
+        filter_row.addWidget(self.proxy_format_filter)
         # Construct each optional filter before calling methods on it. Calling
         # hide() on an uninitialized attribute crashed the packaged Windows app
         # while the Bulk Proxy Checker tab was being built.
         self.proxy_risk_filter = QSpinBox()
         self.proxy_risk_filter.setRange(0, 100)
         self.proxy_risk_filter.setValue(100)
+        self.proxy_risk_filter.setToolTip("Show only results with a risk score at or below this value. Unrated results are excluded when the limit is below 100.")
         self.proxy_risk_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
-        self.proxy_risk_filter.hide()
+        filter_row.addWidget(QLabel("Max score ≤"))
+        filter_row.addWidget(self.proxy_risk_filter)
         self.proxy_min_quality_filter = QSpinBox()
         self.proxy_min_quality_filter.setRange(0, 100)
         self.proxy_min_quality_filter.valueChanged.connect(self.schedule_proxy_filter_refresh)
@@ -5275,15 +5279,6 @@ class MainWindow(QMainWindow):
             self.proxy_table.setColumnWidth(column, width)
         proxy_header.setStretchLastSection(True)
         layout.addWidget(self.proxy_table, 1)
-        plan_note = QLabel(
-            "FREE PLAN: without a supported provider API key, up to 100 proxies per batch. "
-            "After each batch completes, start another batch of 100 as often as you need; "
-            "there is no daily, monthly or lifetime batch quota. A supported provider key, including "
-            "a free FFraud key, allows up to 5,000 entries per batch; provider quotas still apply."
-        )
-        plan_note.setObjectName("muted")
-        plan_note.setWordWrap(True)
-        layout.addWidget(plan_note)
         return tab
 
     def _build_terms_tab(self) -> QWidget:
@@ -5294,12 +5289,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(heading)
 
         sections = [
-            ("Free Plan — Bulk Proxy Checker",
-             "Without an optional IP intelligence API key, each bulk run is limited to 100 proxy entries. "
-             "After that batch completes, you may start another batch of up to 100. This is a per-run limit, "
-             "not a daily, monthly, or lifetime quota. A supported provider key — including a free FFraud key, "
-             "IPQualityScore, ProxyCheck.io, or AbuseIPDB — allows up to 5,000 entries per run. "
-             "Third-party provider quotas and charges still apply; the app does not bypass them."),
+            ("Bulk Proxy Checker",
+             "Batch capacity is managed automatically. External provider quotas and charges may apply; the app does not bypass them."),
             ("IP Lookup Availability",
              "IP Lookup starts immediately when you submit an address. It is not subject to the device-enrollment "
              "rate limit and does not require a five-minute waiting period. Provider-specific outages or rate limits "
@@ -6202,18 +6193,6 @@ class MainWindow(QMainWindow):
             "Coverage summary": result.get("provider_field_coverage_summary"),
             "Verification": result.get("verification_coverage"),
         })
-        ffraud = result.get("ffraud") if isinstance(result.get("ffraud"), dict) else {}
-        if ffraud.get("status") == "available":
-            self._add_result_section("INDEPENDENT FRAUD INTELLIGENCE", {
-                "Provider-reported fraud score (0–100)": ffraud.get("fraud_score"),
-                "Provider risk level": ffraud.get("risk"),
-                "Abusive IP indicator": ffraud.get("is_abuser"),
-                "Provider confidence": ffraud.get("confidence"),
-                "Residential proxy indicator": ffraud.get("is_residential_proxy"),
-                "Hosting provider": ffraud.get("cloud_provider"),
-                "VPN provider": ffraud.get("vpn_provider"),
-                "Threat tags": ", ".join(ffraud.get("threat_tags", [])) if isinstance(ffraud.get("threat_tags"), list) else None,
-            })
         proxycheck = result.get("proxycheck") if isinstance(result.get("proxycheck"), dict) else {}
         if proxycheck.get("status") == "available":
             operator = proxycheck.get("operator") if isinstance(proxycheck.get("operator"), dict) else {}
@@ -6579,9 +6558,7 @@ class MainWindow(QMainWindow):
             self._proxy_resume_inflight_endpoints = []
             self._proxy_pending_endpoints = []
             self.proxy_table.setRowCount(0)
-            # A new import must show every outcome by default; stale filters
-            # from the previous run must never hide newly checked proxies.
-            self.reset_proxy_filters()
+            # Keep the chosen filters active while new results stream in.
             self.refresh_proxy_failure_filter_options()
         self.proxy_start_button.setEnabled(False)
         self.proxy_cancel_button.setEnabled(True)
@@ -6611,7 +6588,7 @@ class MainWindow(QMainWindow):
         self.proxy_retry_attempts.setValue(auto_settings["retry_attempts"])
         concurrency = auto_settings["concurrency"]
         try:
-            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() and self.proxy_use_ipqs.isChecked() else None
+            ipqs_api_key = get_ipqualityscore_key() if self.proxy_enrich_exit_ips.isChecked() else None
         except CredentialStoreError:
             ipqs_api_key = None
         try:
@@ -7096,8 +7073,27 @@ class MainWindow(QMainWindow):
             if isinstance(line_number, int) and 1 <= line_number <= len(source_lines):
                 candidate = source_lines[line_number - 1].strip()
                 if candidate and not candidate.startswith("#"):
-                    copied.append(candidate)
+                    copied.append(self._format_proxy_output(candidate))
         return copied
+
+    def _format_proxy_output(self, raw_proxy: str) -> str:
+        """Convert a validated source endpoint into the selected output format."""
+        selected = self.proxy_output_format.currentText() if hasattr(self, "proxy_output_format") else "Original format"
+        if selected == "Original format":
+            return raw_proxy
+        from urllib.parse import quote
+        endpoint = parse_proxy(raw_proxy, default_scheme="http")
+        host = f"[{endpoint.host}]" if ":" in endpoint.host else endpoint.host
+        host_port = f"{host}:{endpoint.port}"
+        if endpoint.username is None:
+            return f"{endpoint.scheme}://{host_port}" if selected == "URI" else host_port
+        username = quote(endpoint.username, safe="")
+        password = quote(endpoint.password or "", safe="")
+        if selected == "URI":
+            return f"{endpoint.scheme}://{username}:{password}@{host_port}"
+        if selected == "user:pass@host:port":
+            return f"{username}:{password}@{host_port}"
+        return f"{host_port}:{username}:{password}"
 
     def copy_working_proxies_to_clipboard(self) -> None:
         """Copy filtered working proxies using their exact original input lines."""
@@ -7110,7 +7106,7 @@ class MainWindow(QMainWindow):
             return
         QApplication.clipboard().setText("\n".join(copied))
         self.proxy_status.setText(
-            f"Copied {len(copied):,} working proxies in original format."
+            f"Copied {len(copied):,} working proxies in {self.proxy_output_format.currentText()}."
         )
 
     def export_working_proxies_adspower(self) -> None:
@@ -7134,7 +7130,7 @@ class MainWindow(QMainWindow):
             with open(path, "w", encoding="utf-8", newline="\n") as output:
                 output.write("\n".join(copied) + "\n")
             self.proxy_status.setText(
-                f"Working proxy TXT exported: {len(copied):,} entries."
+                f"Working proxy TXT exported: {len(copied):,} entries in {self.proxy_output_format.currentText()}."
             )
         except OSError as exc:
             QMessageBox.critical(self, "Proxy TXT export failed", str(exc))
@@ -7294,6 +7290,7 @@ class MainWindow(QMainWindow):
         protocol_filter = self.proxy_protocol_filter.currentText().casefold()
         ip_version_filter = self.proxy_ip_version_filter.currentText() if hasattr(self, "proxy_ip_version_filter") else "Any IP version"
         country_filter = self.proxy_country_filter.currentText() if hasattr(self, "proxy_country_filter") else "Any country"
+        isp_filter = self.proxy_isp_filter.currentText() if hasattr(self, "proxy_isp_filter") else "Any ISP"
         format_filter = self.proxy_format_filter.currentText() if hasattr(self, "proxy_format_filter") else "Any format"
         failure_filter = self.proxy_failure_filter.currentData() if hasattr(self, "proxy_failure_filter") else ""
         max_risk = self.proxy_risk_filter.value()
@@ -7314,7 +7311,10 @@ class MainWindow(QMainWindow):
             proxy_ip_version = result.get("proxy_ip_version") or proxy_ip_version_from_display(str(result.get("proxy") or ""))
             if not proxy_ip_version_matches_filter(proxy_ip_version, ip_version_filter):
                 continue
-            if country_filter != "Any country" and str(result.get("country") or "Unknown") != country_filter:
+            if country_filter.strip().casefold() not in ("", "any country") and str(result.get("country") or "Unknown").casefold() != country_filter.strip().casefold():
+                continue
+            result_isp = str(result.get("isp") or result.get("organization") or "")
+            if isp_filter.strip().casefold() not in ("", "any isp") and isp_filter.strip().casefold() not in result_isp.casefold():
                 continue
             proxy_value = str(result.get("proxy") or "")
             if format_filter != "Any format" and result.get("input_format", "Unknown") != format_filter:
@@ -7412,23 +7412,26 @@ class MainWindow(QMainWindow):
 
         if hasattr(self, "proxy_country_filter"):
             selected_country = self.proxy_country_filter.currentText()
-            countries = sorted({
-                str(item.get("country")) for item in self._proxy_results if item.get("country")
-            })
-            # Avoid clearing/repopulating the combo on every 25-result refresh.
-            current_countries = [
-                self.proxy_country_filter.itemText(index)
-                for index in range(1, self.proxy_country_filter.count())
-            ]
+            countries = sorted({str(item.get("country")) for item in self._proxy_results if item.get("country")})
+            current_countries = [self.proxy_country_filter.itemText(index) for index in range(1, self.proxy_country_filter.count())]
             if current_countries != countries:
                 self.proxy_country_filter.blockSignals(True)
                 self.proxy_country_filter.clear()
                 self.proxy_country_filter.addItem("Any country")
                 self.proxy_country_filter.addItems(countries)
-                self.proxy_country_filter.setCurrentIndex(
-                    max(0, self.proxy_country_filter.findText(selected_country))
-                )
+                self.proxy_country_filter.setCurrentText(selected_country)
                 self.proxy_country_filter.blockSignals(False)
+        if hasattr(self, "proxy_isp_filter"):
+            selected_isp = self.proxy_isp_filter.currentText()
+            isps = sorted({str(item.get("isp") or item.get("organization")) for item in self._proxy_results if item.get("isp") or item.get("organization")})
+            current_isps = [self.proxy_isp_filter.itemText(index) for index in range(1, self.proxy_isp_filter.count())]
+            if current_isps != isps:
+                self.proxy_isp_filter.blockSignals(True)
+                self.proxy_isp_filter.clear()
+                self.proxy_isp_filter.addItem("Any ISP")
+                self.proxy_isp_filter.addItems(isps)
+                self.proxy_isp_filter.setCurrentText(selected_isp)
+                self.proxy_isp_filter.blockSignals(False)
 
     def reset_proxy_filters(self) -> None:
         self.proxy_search.clear()
@@ -7437,6 +7440,7 @@ class MainWindow(QMainWindow):
         self.proxy_protocol_filter.setCurrentIndex(0)
         self.proxy_ip_version_filter.setCurrentIndex(0)
         self.proxy_country_filter.setCurrentIndex(0)
+        self.proxy_isp_filter.setCurrentIndex(0)
         self.proxy_format_filter.setCurrentIndex(0)
         self.proxy_risk_filter.setValue(100)
         self.proxy_min_quality_filter.setValue(0)
