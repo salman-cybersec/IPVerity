@@ -42,6 +42,7 @@ from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, 
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
 from ipverity.build_config import DEFAULT_PRIVATE_SERVICE_URL
+from ipverity.services.license_identity import device_fingerprint
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
     delete_ipqualityscore_key, get_ipqualityscore_key, save_ipqualityscore_key,
@@ -67,6 +68,9 @@ from ipverity.services.private_service import (
     enroll_device as enroll_private_device, send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
     ask_news_assistant, fetch_cloudflare_usage,
+    activate_license as activate_private_license,
+    fetch_license_status as fetch_private_license_status,
+    deactivate_license as deactivate_private_license,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key, test_custom_provider_key
@@ -1734,7 +1738,10 @@ class MainWindow(QMainWindow):
         self._support_email_thread: QThread | None = None
         self._support_email_worker: SupportEmailWorker | None = None
         self.preferences = load_preferences()
+        self._license_active = False
+        self._license_info: dict[str, Any] = {}
         self._build_ui()
+        self._refresh_license_status()
         # Retry queued support transcripts in the background while IPVerity stays open.
         self._support_email_retry_timer = QTimer(self)
         self._support_email_retry_timer.setInterval(5 * 60 * 1000)
@@ -2004,8 +2011,8 @@ class MainWindow(QMainWindow):
         self.preferences["policy_accepted_version"] = "2026-12-07-online-ai"
         self.preferences = save_preferences(self.preferences)
         self.consent_banner.hide()
-        self.main_tabs.setEnabled(True)
-        self.statusBar().showMessage("Privacy notice accepted. Welcome to IPVerity.", 5000)
+        self._apply_access_gate()
+        self.statusBar().showMessage("Privacy notice accepted. Activate IPVerity with your license key to unlock the software.", 7000)
 
     def show_policy_notice(self) -> None:
         QMessageBox.information(
@@ -2562,6 +2569,101 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
+    def _apply_access_gate(self) -> None:
+        """Keep Settings available for activation while locking every other page."""
+        tabs = getattr(self, "main_tabs", None)
+        if tabs is None:
+            return
+        policy_accepted = self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai"
+        tabs.setEnabled(policy_accepted)
+        if not policy_accepted:
+            return
+        settings_index = tabs.indexOf(getattr(self, "settings_page_widget", None)) if hasattr(self, "settings_page_widget") else tabs.count() - 1
+        for index in range(tabs.count()):
+            tabs.setTabEnabled(index, self._license_active or index == settings_index)
+        if hasattr(self, "support_quick_button"):
+            self.support_quick_button.setEnabled(self._license_active)
+        if hasattr(self, "activation_remove_button"):
+            self.activation_remove_button.setEnabled(self._license_active)
+
+    def _refresh_license_status(self) -> None:
+        """Fail closed unless the Cloudflare service confirms an active license."""
+        try:
+            token = get_private_device_token()
+            if not token:
+                raise RuntimeError("No activation is saved on this PC.")
+            self._license_info = fetch_private_license_status(device_token=token)
+            self._license_active = True
+            plan = str(self._license_info.get("plan", "active"))
+            expiry = self._license_info.get("expires_at")
+            expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
+            self.activation_status_label.setText(f"Valid · {plan.replace('_', ' ').title()} · Expires: {expiry_text}")
+        except Exception as exc:
+            self._license_active = False
+            self._license_info = {}
+            if hasattr(self, "activation_status_label"):
+                self.activation_status_label.setText("Not activated — " + str(exc)[:180])
+        self._apply_access_gate()
+
+    def connect_activation_key(self) -> None:
+        """Validate the owner's key online and bind it to this PC."""
+        key = self.activation_key_input.text().strip()
+        if not key:
+            self.activation_status_label.setText("Paste the activation key first.")
+            return
+        self.activation_connect_button.setEnabled(False)
+        self.activation_status_label.setText("Validating activation key and this PC…")
+        QApplication.processEvents()
+        try:
+            fingerprint = device_fingerprint()
+            result = activate_private_license(key, fingerprint, device_label="IPVerity Windows Desktop")
+            save_private_device_token(result["device_token"])
+            self._license_info = result["license"]
+            self._license_active = True
+            plan = str(self._license_info.get("plan", "active")).replace("_", " ").title()
+            expiry = self._license_info.get("expires_at")
+            expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
+            self.activation_key_input.clear()
+            self.activation_status_label.setText(f"Valid · {plan} · Expires: {expiry_text} · This PC is now linked.")
+            self._apply_access_gate()
+            self.statusBar().showMessage("IPVerity activated successfully. All software features are now unlocked.", 7000)
+        except Exception as exc:
+            self._license_active = False
+            self.activation_status_label.setText("Activation failed: " + str(exc)[:200])
+            self._apply_access_gate()
+        finally:
+            self.activation_connect_button.setEnabled(True)
+
+    def remove_activation_key(self) -> None:
+        """Disconnect this PC and return IPVerity to its locked activation state."""
+        if not self._license_active:
+            return
+        answer = QMessageBox.question(
+            self, "Remove activation key",
+            "Remove this PC's activation? IPVerity will lock until a valid key is connected again. "
+            "This key will remain bound to this PC and cannot be transferred.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            token = get_private_device_token()
+            if token:
+                try:
+                    deactivate_private_license(device_token=token)
+                except Exception:
+                    # Expired licenses cannot authenticate; their expiry already blocks server access.
+                    pass
+            delete_private_device_token()
+            self._license_active = False
+            self._license_info = {}
+            self.activation_status_label.setText("Removed — IPVerity is locked until a valid key is connected.")
+            self._apply_access_gate()
+            self.statusBar().showMessage("Activation removed. IPVerity is now locked.", 6000)
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not remove activation", str(exc))
+
     def _refresh_support_connection_status(self) -> None:
         service_url = str(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL).strip()
         if service_url:
@@ -2570,34 +2672,18 @@ class MainWindow(QMainWindow):
             os.environ.pop("IPVERITY_SERVICE_URL", None)
         try:
             token = get_private_device_token()
-            if not token and DEFAULT_PRIVATE_SERVICE_URL:
-                # First-run enrollment runs silently; the server applies IP and daily limits.
-                token = enroll_private_device("IPVerity Desktop")
-                save_private_device_token(token)
-            self.support_connection_status.setText("")
+            self.support_connection_status.setText(
+                "Connected to IPVerity services." if token else "Activate IPVerity to connect online services."
+            )
         except CredentialStoreError:
-            self.support_connection_status.setText("")
-        except Exception:
-            # Keep local support available if the central service is temporarily offline.
-            self.support_connection_status.setText("")
+            self.support_connection_status.setText("Secure credential storage is unavailable.")
 
     def enroll_support_device(self) -> None:
-        """Compatibility action: enroll silently using the centrally configured service."""
-        try:
-            token = get_private_device_token() or enroll_private_device("IPVerity Desktop")
-            save_private_device_token(token)
-            self._refresh_support_connection_status()
-            self.statusBar().showMessage("This PC is securely connected to IPVerity services.", 5000)
-        except Exception:
-            self.statusBar().showMessage("IPVerity central services are temporarily unavailable. Local features remain available.", 7000)
+        """Legacy action now directs the customer to owner-issued activation."""
+        self.statusBar().showMessage("Enter an owner-issued activation key in Settings → Activation Key.", 7000)
 
     def disconnect_support_device(self) -> None:
-        try:
-            delete_private_device_token()
-            self._refresh_support_connection_status()
-            self.statusBar().showMessage("This PC's saved device token was removed. Server-side revocation is a separate administrator action.", 7000)
-        except CredentialStoreError as exc:
-            QMessageBox.warning(self, "Disconnect failed", str(exc))
+        self.remove_activation_key()
 
     def _close_support_ticket_as_resolved(self, ticket_id: str) -> None:
         """Close an AI-resolved ticket and queue its transcript through the common close path."""
@@ -4537,6 +4623,35 @@ class MainWindow(QMainWindow):
         monitor_note.setWordWrap(True)
         monitor_note.setObjectName("muted")
         layout.addWidget(monitor_note)
+
+        activation_group = QGroupBox("Activation Key")
+        activation_layout = QVBoxLayout(activation_group)
+        activation_description = QLabel(
+            "Enter the license key provided by the IPVerity owner. Each key can be activated on one PC only. "
+            "The subscription period starts when the key is first activated."
+        )
+        activation_description.setWordWrap(True)
+        activation_description.setObjectName("muted")
+        activation_layout.addWidget(activation_description)
+        activation_row = QHBoxLayout()
+        self.activation_key_input = QLineEdit()
+        self.activation_key_input.setPlaceholderText("Paste your IPVerity activation key")
+        self.activation_key_input.setClearButtonEnabled(True)
+        activation_row.addWidget(self.activation_key_input, 1)
+        self.activation_connect_button = QPushButton("Connect")
+        self.activation_connect_button.clicked.connect(self.connect_activation_key)
+        activation_row.addWidget(self.activation_connect_button)
+        self.activation_remove_button = QPushButton("Remove")
+        self.activation_remove_button.clicked.connect(self.remove_activation_key)
+        self.activation_remove_button.setEnabled(False)
+        activation_row.addWidget(self.activation_remove_button)
+        activation_layout.addLayout(activation_row)
+        self.activation_status_label = QLabel("Not activated — IPVerity is locked until a valid key is connected.")
+        self.activation_status_label.setWordWrap(True)
+        self.activation_status_label.setObjectName("muted")
+        activation_layout.addWidget(self.activation_status_label)
+        layout.addWidget(activation_group)
+
         layout.addStretch()
         return tab
 
