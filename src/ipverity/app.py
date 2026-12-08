@@ -6219,7 +6219,7 @@ class MainWindow(QMainWindow):
             location_summary.setStyleSheet("font-weight:700; font-size:11pt;")
             map_layout.addWidget(location_summary)
             map_note = QLabel(
-                "Estimated network location — not the device's live GPS position. "
+                "Estimated network location — not the device's live GPS location. "
                 "The marker shows the returned latitude and longitude."
             )
             map_note.setWordWrap(True)
