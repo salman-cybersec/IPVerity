@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from urllib.parse import urlparse
 
 import httpx
@@ -61,19 +62,6 @@ def _request(method: str, path: str, *, token: str | None = None,
     if not isinstance(data, dict):
         raise PrivateServiceError("The private service returned an invalid response.")
     return data
-
-
-def enroll_device(device_label: str = "IPVerity Desktop") -> str:
-    """Automatically enroll this installation without exposing an admin code in the UI."""
-    result = _request(
-        "POST", "/v1/devices/enroll",
-        payload={"device_label": device_label.strip()[:80] or "IPVerity Desktop"},
-    )
-    token = result.get("device_token")
-    if not isinstance(token, str) or len(token) < 40:
-        raise PrivateServiceError("The service did not return a valid device token.")
-    return token
-
 
 
 def chat_with_support_assistant(messages: list[dict], *, device_token: str) -> dict:
@@ -252,3 +240,43 @@ def fetch_cloudflare_usage(*, device_token: str) -> dict:
     if usage.get("configured") is False:
         raise PrivateServiceError(str(usage.get("detail") or "Cloudflare monitoring is not configured.")[:240])
     return usage
+
+
+def activate_license(license_key: str, device_fingerprint: str, *, device_label: str = "IPVerity Desktop") -> dict:
+    """Activate an owner-issued key and bind it to this PC's hashed machine fingerprint."""
+    key = str(license_key or "").strip()
+    fingerprint = str(device_fingerprint or "").strip().lower()
+    if not key or len(key) > 100 or not re.fullmatch(r"[a-f0-9]{64}", fingerprint):
+        raise ValueError("Enter a valid activation key.")
+    result = _request(
+        "POST", "/v1/licenses/activate",
+        payload={
+            "license_key": key,
+            "device_fingerprint": fingerprint,
+            "device_label": str(device_label or "IPVerity Desktop")[:80],
+        },
+        timeout=20.0,
+    )
+    token = result.get("device_token")
+    license_info = result.get("license")
+    if not isinstance(token, str) or len(token) < 40 or not isinstance(license_info, dict):
+        raise PrivateServiceError("The license service returned an invalid activation response.")
+    return {"device_token": token, "license": license_info}
+
+
+def fetch_license_status(*, device_token: str) -> dict:
+    """Verify the license status and expiry with the server."""
+    if not device_token:
+        raise PrivateServiceError("This PC has not been activated.")
+    result = _request("GET", "/v1/licenses/status", token=device_token, timeout=12.0)
+    license_info = result.get("license")
+    if not isinstance(license_info, dict) or license_info.get("status") != "active":
+        raise PrivateServiceError("No active license is registered for this PC.")
+    return license_info
+
+
+def deactivate_license(*, device_token: str) -> dict:
+    """Revoke this PC's active device token without releasing the license binding."""
+    if not device_token:
+        return {"status": "disconnected"}
+    return _request("POST", "/v1/licenses/deactivate", token=device_token, payload={}, timeout=12.0)

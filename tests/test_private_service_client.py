@@ -89,19 +89,6 @@ def test_central_news_requires_device_token():
 
 
 
-def test_device_enrollment_does_not_require_admin_code(monkeypatch):
-    def fake_request(method, route, *, token=None, payload=None, timeout=12.0):
-        assert method == "POST"
-        assert route == "/v1/devices/enroll"
-        assert payload == {"device_label": "IPVerity Desktop"}
-        return {"device_token": "x" * 64}
-
-    monkeypatch.setattr(private_service, "_request", fake_request)
-    token = private_service.enroll_device("IPVerity Desktop")
-    assert token == "x" * 64
-
-
-
 def test_support_email_requires_current_privacy_policy_acceptance():
     with pytest.raises(ValueError, match="Privacy & Terms"):
         private_service.send_support_email(
@@ -278,3 +265,82 @@ def test_fetch_cloudflare_usage_rejects_unconfigured_monitor(monkeypatch):
     )
     with pytest.raises(private_service.PrivateServiceError, match="not configured"):
         private_service.fetch_cloudflare_usage(device_token="device-token")
+
+
+def test_activate_license_sends_key_and_hashed_fingerprint(monkeypatch):
+    observed = {}
+
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        observed.update(method=method, path=path, token=token, payload=payload, timeout=timeout)
+        return {
+            "device_token": "d" * 64,
+            "license": {"plan": "6_months", "expires_at": "2027-06-08T00:00:00.000Z", "status": "active"},
+        }
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.activate_license(
+        "IPV-AAAA-BBBB-CCCC", "a" * 64, device_label="IPVerity Windows Desktop"
+    )
+    assert result["device_token"] == "d" * 64
+    assert observed == {
+        "method": "POST",
+        "path": "/v1/licenses/activate",
+        "token": None,
+        "payload": {
+            "license_key": "IPV-AAAA-BBBB-CCCC",
+            "device_fingerprint": "a" * 64,
+            "device_label": "IPVerity Windows Desktop",
+        },
+        "timeout": 20.0,
+    }
+
+
+def test_activate_license_rejects_invalid_fingerprint_before_network(monkeypatch):
+    monkeypatch.setattr(
+        private_service, "_request",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not call network")),
+    )
+    with pytest.raises(ValueError, match="activation key"):
+        private_service.activate_license("IPV-AAAA", "not-a-fingerprint")
+
+
+def test_activate_license_rejects_malformed_server_response(monkeypatch):
+    monkeypatch.setattr(private_service, "_request", lambda *args, **kwargs: {"device_token": "short"})
+    with pytest.raises(private_service.PrivateServiceError, match="invalid activation response"):
+        private_service.activate_license("IPV-AAAA", "a" * 64)
+
+
+def test_fetch_license_status_requires_active_server_response(monkeypatch):
+    monkeypatch.setattr(
+        private_service, "_request",
+        lambda *args, **kwargs: {"license": {"plan": "1_month", "status": "active", "expires_at": None}},
+    )
+    result = private_service.fetch_license_status(device_token="d" * 64)
+    assert result["plan"] == "1_month"
+
+
+def test_fetch_license_status_fails_closed_for_inactive_license(monkeypatch):
+    monkeypatch.setattr(
+        private_service, "_request",
+        lambda *args, **kwargs: {"license": {"plan": "1_month", "status": "disabled"}},
+    )
+    with pytest.raises(private_service.PrivateServiceError, match="active license"):
+        private_service.fetch_license_status(device_token="d" * 64)
+
+
+def test_deactivate_license_revokes_current_device_token(monkeypatch):
+    observed = {}
+
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        observed.update(method=method, path=path, token=token, payload=payload)
+        return {"status": "disconnected"}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.deactivate_license(device_token="d" * 64)
+    assert result["status"] == "disconnected"
+    assert observed == {
+        "method": "POST",
+        "path": "/v1/licenses/deactivate",
+        "token": "d" * 64,
+        "payload": {},
+    }
