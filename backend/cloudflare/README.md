@@ -87,7 +87,32 @@ News AI first attempts to retrieve the official article page and extract a bound
 
 Article HTML is untrusted input. The assistant is instructed not to follow instructions embedded in the page and to distinguish supported facts from explanation.
 
-## 3C. Deploy the Worker from GitHub Actions (optional)
+## 3C. Daily Workers AI usage protection
+
+The Worker enforces application-level daily request budgets before calling Workers AI. Defaults are intentionally conservative for a Free-plan starting point:
+
+| Budget | Default per UTC day |
+|---|---:|
+| All AI requests combined | 100 |
+| News AI | 60 |
+| Support AI | 40 |
+| Warning threshold | 80% |
+
+The global budget is shared by News AI and Support AI. A request is reserved in D1 before inference, so failed or interrupted inference attempts still consume one slot; this is deliberately conservative and prevents retries from bypassing the cap. Requests are blocked with HTTP 429 when either the feature budget or global budget is exhausted. Budgets reset at 00:00 UTC.
+
+Optional Worker variables can override these defaults:
+- `IPVERITY_AI_DAILY_REQUEST_LIMIT` — global AI request cap (default 100).
+- `IPVERITY_AI_NEWS_DAILY_LIMIT` — News AI cap (default 60; cannot exceed global).
+- `IPVERITY_AI_SUPPORT_DAILY_LIMIT` — Support AI cap (default 40; cannot exceed global).
+- `IPVERITY_AI_WARNING_PERCENT` — warning threshold from 50 to 95 (default 80).
+
+The authenticated `GET /v1/usage/ai` endpoint returns today's request counts, remaining budgets, warning/block state, UTC reset time, and prompt/completion token totals when the model response supplies token usage. Successful News AI and Support AI responses also include this usage summary. Usage counters are retained for 30 days and removed by the existing daily operational cleanup.
+
+**Important accounting distinction:** these controls cap IPVerity's request volume; they do not claim to meter exact Cloudflare Neurons. Workers AI Neurons vary by model and input/output workload. The Worker records token counts only when returned by the model, and explicitly marks exact Neuron metering as unavailable. Continue checking the Workers AI dashboard for provider-billed Neuron usage:
+- https://developers.cloudflare.com/workers-ai/platform/pricing/
+- https://developers.cloudflare.com/workers-ai/configuration/bindings/
+
+## 3D. Deploy the Worker from GitHub Actions (optional)
 
 The repository includes a manual **Deploy Cloudflare Worker** workflow. To enable it:
 
