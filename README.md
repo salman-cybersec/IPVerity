@@ -93,9 +93,12 @@ The **Tests** GitHub Actions workflow runs on GitHub-hosted Ubuntu with Python 3
 
 The **Windows Installer Build** workflow uses GitHub-hosted Windows. It runs for pull requests targeting `main`, pushes to `main`, and manual dispatch.
 
-It builds and validates the packaged desktop application, performs a Windows startup smoke test, compiles the Inno Setup wizard, and uploads one installer artifact:
+It builds and validates the packaged desktop application, performs a Windows startup smoke test, compiles the Inno Setup wizard, and uploads two separate artifacts:
 
-- `IPVerity-Windows-Installer-x64` — contains `IPVerity-Setup-Windows-x64.exe`.
+- `IPVerity-Windows-Installer-x64` — contains `IPVerity-Setup-Windows-x64.exe`, the per-user Windows installer.
+- `IPVerity-Windows-Portable-x64` — contains `IPVerity-Windows-Portable-x64.zip`, the portable application folder. Extract the ZIP to a writable folder and launch `IPVerity.exe`; no installer is required.
+
+Both artifacts are retained for 90 days. They are GitHub Actions artifacts, not permanent GitHub Release assets.
 
 The setup wizard lets the user choose the installation directory, creates a Start Menu shortcut, offers a checked-by-default Desktop shortcut, and can launch IPVerity after setup. Windows registers the app in Installed Apps / Apps & Features with a normal uninstaller. The installer is per-user and does not require administrator privileges by default.
 
@@ -103,7 +106,9 @@ Application data is stored separately under `%LOCALAPPDATA%\\IPVerity`. The inst
 
 Closing the main IPVerity window is configured to quit the application rather than leave a hidden tray process. Automatic in-app update checking and installation are a separate feature and are not included in this installer build.
 
-Workflow artifacts are retained for **90 days**, subject to the repository's artifact-retention policy. A successful CI installer build still needs a real Windows-machine installation and uninstall/upgrade check before public distribution.
+The Windows build workflow also runs automated fresh-install, in-place-upgrade, shortcut, uninstall, and data-preservation checks against a test profile. It verifies the packaged EXE metadata and performs a startup smoke test. The latest successful build completed these checks and uploaded both artifacts. These CI checks do not replace a real-machine acceptance test on the target Windows PC.
+
+The installer is currently not Authenticode-signed. Windows may therefore display an unknown-publisher or SmartScreen warning. A trusted publisher identity requires a genuine code-signing certificate issued to the publisher and secure handling of its private key; do not treat an unsigned build as signed.
 
 ## Privacy and safety
 
@@ -115,13 +120,19 @@ Workflow artifacts are retained for **90 days**, subject to the repository's art
 - Online provider responses may be incomplete or inaccurate. Show source coverage and lookup time, and do not interpret unavailable data as a clean result.
 - Community reputation reports are user-submitted allegations and are not independently verified incidents.
 
-## Current verification gates
+## Release verification status
 
-1. Run the Ubuntu test matrix on GitHub-hosted runners and investigate any failures.
-2. Build the latest portable ZIP on GitHub-hosted Windows.
-3. Run the packaged-app startup smoke test on the Windows runner.
-4. Launch the packaged application on the target Windows computer and verify core UI, network lookup, local storage, secure credential handling, and PDF/CSV exports. A CI startup smoke test does not replace this real-machine check.
-5. Only then consider a public distribution/release process.
+Completed on the latest main-branch build:
+- Ubuntu CI and test workflows passed.
+- Windows package build, EXE metadata verification, and startup smoke test passed.
+- Installer creation and automated fresh-install, upgrade, shortcut, uninstall, and user-data-preservation checks passed.
+- Portable ZIP and installer artifacts were both uploaded successfully.
+
+Still required before broad public distribution:
+- Install and launch the installer on a real target Windows PC; verify activation, network lookup, local history, preferences, credential handling, and PDF/CSV exports.
+- Test the portable ZIP by extracting it to a writable folder and launching the application.
+- Decide whether to obtain and configure a genuine Authenticode code-signing certificate. The current installer is unsigned.
+- Publish permanent versioned GitHub Release assets separately; Actions artifacts expire after 90 days.
 
 ## Branding
 
