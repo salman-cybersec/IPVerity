@@ -2826,14 +2826,17 @@ class MainWindow(QMainWindow):
             for control in page.findChildren(QWidget):
                 if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
                     control.setEnabled(allowed)
-        # Keep only the license controls available in Settings while unactivated.
-        if settings_index >= 0 and hasattr(self, "activation_key_input"):
-            group = self.activation_key_input.parentWidget()
-            if group is not None:
-                group.setEnabled(True)
-            self.activation_key_input.setEnabled(True)
-            self.activation_connect_button.setEnabled(True)
-            self.activation_remove_button.setEnabled(self._license_active)
+        # Settings remains navigable, but only activation controls are interactive without a license.
+        if settings_index >= 0 and not self._license_active:
+            settings_page = tabs.widget(settings_index)
+            if settings_page is not None:
+                for control in settings_page.findChildren(QWidget):
+                    if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
+                        control.setEnabled(False)
+            if hasattr(self, "activation_key_input"):
+                self.activation_key_input.setEnabled(True)
+                self.activation_connect_button.setEnabled(True)
+                self.activation_remove_button.setEnabled(False)
         if hasattr(self, "support_quick_button"):
             self.support_quick_button.setEnabled(self._license_active)
 
