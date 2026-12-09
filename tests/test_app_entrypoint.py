@@ -1278,7 +1278,7 @@ def test_globe_uses_public_domain_country_boundaries_and_labels():
 
 def test_navigation_user_guide_link_opens_compact_dialog():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert 'utility_link("User Guide", self._show_user_guide_dialog)' in source
+    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
     assert "def _show_user_guide_dialog(self)" in source
     assert "Export Guide with Screenshots (PDF)" in source
 
