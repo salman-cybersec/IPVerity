@@ -248,6 +248,11 @@ class NewsArticleDialog(QDialog):
                 "The publisher feed did not provide the full article text. Use Original Site to read the complete publisher report.")
         )
         body_layout.addWidget(self.report_text)
+        self.article_status_label = QLabel("Loading full publisher article text…")
+        self.article_status_label.setObjectName("muted")
+        self.article_status_label.setWordWrap(True)
+        body_layout.addWidget(self.article_status_label)
+        self._article_content_worker = None
 
         self.chat_history = QTextEdit()
         self.chat_history.setReadOnly(True)
@@ -281,6 +286,37 @@ class NewsArticleDialog(QDialog):
         actions.addWidget(self.official_button, 4)
         actions.addWidget(self.ask_ai_button, 1)
         root.addLayout(actions)
+
+    def start_article_fetch(self) -> None:
+        url = str(self.article.get("url", "")).strip()
+        if not url.startswith("https://"):
+            self.article_status_label.setText("Publisher text unavailable. Use Open Original Site.")
+            return
+        worker = NewsArticleContentWorker(url, self)
+        self._article_content_worker = worker
+        worker.content_ready.connect(self._show_article_content)
+        worker.content_failed.connect(self._show_article_content_error)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(lambda: setattr(self, "_article_content_worker", None))
+        worker.start()
+
+    def _show_article_content(self, result: dict) -> None:
+        status = str(result.get("status", "summary_only_unavailable"))
+        text = str(result.get("text", "")).strip()
+        if status == "full_article" and text:
+            self.report_text.setPlainText(text)
+            self.article_status_label.setText("Full publisher article text loaded.")
+        else:
+            self.article_status_label.setText(
+                "The publisher did not provide readable full text (" + status.replace("_", " ") +
+                "). The feed summary is shown below; use Open Original Site for the complete article."
+            )
+
+    def _show_article_content_error(self, message: str) -> None:
+        self.article_status_label.setText(
+            "Full publisher text could not be loaded. " + str(message)[:180] +
+            " Use Open Original Site to read the complete article."
+        )
 
     def _toggle_ai_panel(self) -> None:
         visible = not self.chat_history.isVisible()
@@ -1363,6 +1399,22 @@ class SupportEmailWorker(QObject):
             self.finished.emit(outcomes)
         except Exception as exc:
             self.failed.emit(str(exc)[:220])
+
+
+class NewsArticleContentWorker(QThread):
+    content_ready = Signal(dict)
+    content_failed = Signal(str)
+
+    def __init__(self, article_url: str, parent=None) -> None:
+        super().__init__(parent)
+        self.article_url = article_url
+
+    def run(self) -> None:
+        try:
+            from ipverity.services.private_service import fetch_news_article_content
+            self.content_ready.emit(fetch_news_article_content(self.article_url, timeout=12.0))
+        except Exception as exc:
+            self.content_failed.emit(str(exc)[:220])
 
 
 class NewsFeedWorker(QObject):
@@ -3538,6 +3590,7 @@ class MainWindow(QMainWindow):
         )
         dialog.setModal(True)
         dialog.show()
+        dialog.start_article_fetch()
         if ask_ai:
             dialog._toggle_ai_panel()
             dialog.question_input.setFocus()
