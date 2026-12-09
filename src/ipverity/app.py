@@ -1901,6 +1901,7 @@ class MainWindow(QMainWindow):
         support_quick_button.clicked.connect(self.open_support_dialog)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
+        self.main_tabs.currentChanged.connect(self._show_license_navigation_notice)
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -2670,6 +2671,23 @@ class MainWindow(QMainWindow):
             self.activation_remove_button.setEnabled(self._license_active)
         if hasattr(self, "support_quick_button"):
             self.support_quick_button.setEnabled(self._license_active)
+
+    def _show_license_navigation_notice(self, index: int) -> None:
+        if self._license_active and self.preferences.get("policy_accepted_version") == "2026-12-09-policy-v1":
+            return
+        if index in {1, 11}:
+            return
+        settings_index = self.main_tabs.indexOf(getattr(self, "settings_page_widget", None))
+        if index == settings_index:
+            self.statusBar().showMessage(
+                "Enter your IPVerity activation key below. No key yet? Security News and Help remain free.",
+                10000,
+            )
+        else:
+            self.statusBar().showMessage(
+                "Activation required to run this feature. Open Settings → Activation Key or contact cypherXSamii@gmail.com | WhatsApp +92 339 3817860.",
+                12000,
+            )
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
