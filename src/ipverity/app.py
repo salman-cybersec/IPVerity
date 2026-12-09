@@ -5176,17 +5176,23 @@ class MainWindow(QMainWindow):
         guide = QTextEdit()
         guide.setReadOnly(True)
         guide.setHtml("""
-        <h2>1. First launch and activation</h2><p>Read Privacy &amp; Terms. Enter your license in Settings → Activation Key and select Connect. If you do not have a key yet, continue to Security News and Help; activate later from Settings. Each key may be restricted to one PC.</p>
-        <h2>2. Dashboard and Security News</h2><p>Dashboard summarizes saved activity. Security News can be read without an activation key. Open a story to visit its publisher.</p>
-        <h2>3. IP Lookup</h2><ol><li>Open IP Lookup and enter one IPv4 or IPv6 address.</li><li>Start the lookup and wait for available sources.</li><li>Review consolidated intelligence, network context, location estimate, risk indicators and source coverage.</li><li>Export a report if required.</li></ol>
-        <h2>4. Proxy Detector</h2><ol><li>Enter a supported proxy endpoint.</li><li>Supply credentials only for a proxy you are authorized to use.</li><li>Start the check and review connectivity, latency, exit IP and available intelligence.</li></ol>
-        <h2>5. History, analytics and reports</h2><p>Previous Lookups contains local history. Proxy quality and network pages summarize saved checks. Export important records before clearing history.</p>
-        <h2>6. Bulk Proxy Checker</h2><ol><li>Paste or import supported proxy entries.</li><li>Review valid and invalid input counts.</li><li>Choose available timeout, concurrency and filters.</li><li>Start the batch, monitor progress and export results if needed.</li></ol>
-        <h2>7. Email Validator</h2><p>Enter an email address you are authorized to validate, run the check and review the result. Validation does not prove ownership or consent.</p>
-        <h2>8. Settings and API integrations</h2><p>Use the provider tiles to configure optional API integrations from official provider accounts. Keep API keys private. Use the Activation Key section for your IPVerity license.</p>
-        <h2>9. Accuracy and safe use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test.</p>
-        <h2>10. Contact CypherX Samii</h2><p>Email: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a><br>WhatsApp: +92 339 3817860</p>
-        """)
+        <h2>1. First launch and activation</h2>
+        <ol><li>Read Privacy &amp; Terms and select Agree &amp; Continue.</li><li>To activate now or later, open Settings → Activation Key.</li><li>Paste the key supplied by the IPVerity owner and select Connect. Each key is for one PC.</li><li>Without a key, Security News and User Guide remain available.</li></ol>
+        <h2>2. Dashboard and globe</h2><p>Use the 7 days / 30 days / All time selector to change the saved activity range. Hover over the globe to pause it, move away to resume, and drag to rotate manually.</p>
+        <h2>3. Security News</h2><ol><li>Open Security News and select a category or Refresh news.</li><li>Select a headline to open its full report page. The list itself has no pictures.</li><li>Use the fixed back arrow to return. At the bottom, choose Open Original Site or Ask AI.</li></ol>
+        <h2>4. IP Lookup</h2><ol><li>Hover over IP Lookup in the top navigation.</li><li>Select IP Lookup, enter one public IPv4 or IPv6 address and start the lookup.</li><li>Review the consolidated result, location estimate, ASN/network, risk indicators and source coverage.</li></ol>
+        <h2>5. Proxy Detector</h2><ol><li>Hover over IP Lookup and select Proxy Detector.</li><li>Enter a supported proxy endpoint and credentials only if authorized.</li><li>Start the check and review connectivity, latency, exit IP and available intelligence.</li></ol>
+        <h2>6. Previous Lookups</h2><p>Hover over IP Lookup and select Previous Lookups. Search records or use the date filters. History is saved locally; export important records before clearing it.</p>
+        <h2>7. Bulk Proxy Checker</h2><ol><li>Hover over Bulk Proxy and select Bulk Proxy Checker.</li><li>Paste or import proxy entries, review invalid-line warnings and choose the available filters.</li><li>Start the batch, monitor progress, review results and export the output.</li></ol>
+        <h2>8. Auth Proxy Extractor</h2><p>Hover over Bulk Proxy and select Auth Proxy Extractor. Paste or import authorized entries, choose the output format, review the preview, then copy or export. Never share proxy passwords.</p>
+        <h2>9. Country / ASN / Network</h2><p>Hover over Bulk Proxy and select Country / ASN / Network. Choose the range and comparison type to review country, ASN and network statistics from saved checks.</p>
+        <h2>10. Email Validator</h2><p>Hover over Email Validator and select Email Validator. Enter one address, run the check and review provider results. A result does not prove ownership or consent.</p>
+        <h2>11. Bulk Email Checker</h2><ol><li>Hover over Email Validator and select Bulk Email Checker.</li><li>Paste one address per line or import a TXT / CSV file, then select Check Emails.</li><li>Use Domain filter to narrow the list. Copy Valid, Copy Invalid or Copy Unverified, or export CSV.</li><li>Unverified means the provider did not confirm validity; it does not mean invalid.</li></ol>
+        <h2>12. Custom Reports</h2><ol><li>Hover over Reports and select Custom Reports.</li><li>Choose IP lookup history, proxy history and/or proxy quality analytics.</li><li>Choose the analytics range, then select Build PDF Report or Export CSV Data.</li></ol>
+        <h2>13. API Integrations and Settings</h2><p>Open Settings and select a provider icon to see its setup guide and official account link. Enter its API key and select Validate &amp; Connect. Keep keys private. Without a product license, only Activation Key controls are enabled.</p>
+        <h2>14. About, Privacy, Terms and Contact</h2><p>Use the compact utility links below the main header. User Guide opens this practical guide and its PDF export. Support: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a> | WhatsApp: +92 339 3817860.</p>
+        <h2>15. Accuracy and authorized use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess IP addresses, proxy endpoints and email addresses you own or are authorized to assess.</p>
+        """))
         layout.addWidget(guide, 1)
         actions = QHBoxLayout()
         policy = QPushButton("Privacy & Terms")
