@@ -124,7 +124,7 @@ jobs:
           with sqlite3.connect(sys.argv[1]) as db:
               lookups = db.execute("SELECT COUNT(*) FROM ip_lookups WHERE ip='1.1.1.1'").fetchone()[0]
               proxies = db.execute("SELECT COUNT(*) FROM proxy_checks WHERE proxy='http://127.0.0.1:8080'").fetchone()[0]
-          with open(sys.argv[2], encoding="utf-8") as f:
+          with open(sys.argv[2], encoding="utf-8-sig") as f:
               prefs = json.load(f)
           if lookups != 1 or proxies != 1 or prefs.get("installer_test") != "preserve-me":
               raise SystemExit("Real lookup/proxy history or preferences changed during upgrade.")
@@ -147,7 +147,7 @@ jobs:
           with sqlite3.connect(sys.argv[1]) as db:
               lookups = db.execute("SELECT COUNT(*) FROM ip_lookups WHERE ip='1.1.1.1'").fetchone()[0]
               proxies = db.execute("SELECT COUNT(*) FROM proxy_checks WHERE proxy='http://127.0.0.1:8080'").fetchone()[0]
-          with open(sys.argv[2], encoding="utf-8") as f:
+          with open(sys.argv[2], encoding="utf-8-sig") as f:
               prefs = json.load(f)
           if lookups != 1 or proxies != 1 or prefs.get("installer_test") != "preserve-me":
               raise SystemExit("Real lookup/proxy history or preferences changed during uninstall.")
