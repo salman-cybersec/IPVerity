@@ -14,7 +14,8 @@ def test_application_metadata_and_about_dialog_are_available():
     assert 'setApplicationName("IPVerity")' in source
     assert 'setOrganizationName("CypherX Samii")' in source
     assert 'setApplicationVersion("0.1.0")' in source
-    assert 'utility_link("About", self.show_about)' in source
+    assert 'utility_link("&About", self.show_about)' in source
+    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
     assert "def show_about(self)" in source
     assert "Lookup history and preferences are stored locally" in source
 
