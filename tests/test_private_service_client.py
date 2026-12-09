@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from pathlib import Path
 
 from ipverity.services import private_service
 
@@ -344,3 +345,49 @@ def test_deactivate_license_revokes_current_device_token(monkeypatch):
         "token": "d" * 64,
         "payload": {},
     }
+
+
+
+def test_legacy_worker_hostname_is_migrated(monkeypatch):
+    monkeypatch.setenv(
+        "IPVERITY_SERVICE_URL",
+        "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev",
+    )
+    assert private_service.service_base_url() == private_service.DEFAULT_PRIVATE_SERVICE_URL
+
+
+def test_default_worker_hostname_matches_wrangler_name(monkeypatch):
+    monkeypatch.delenv("IPVERITY_SERVICE_URL", raising=False)
+    assert private_service.service_base_url() == "https://ipverity-private-service.sa53155810.workers.dev"
+
+
+
+def test_public_news_article_fetch_uses_bounded_worker_route(monkeypatch):
+    observed = {}
+
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        observed.update(method=method, path=path, token=token, timeout=timeout)
+        return {"status": "full_article", "text": "Publisher article text"}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.fetch_news_article_content("https://thehackernews.com/story")
+    assert result == {"status": "full_article", "text": "Publisher article text"}
+    assert observed == {
+        "method": "GET",
+        "path": "/v1/news/article?url=https%3A%2F%2Fthehackernews.com%2Fstory",
+        "token": None,
+        "timeout": 12.0,
+    }
+
+
+def test_public_news_article_fetch_rejects_non_https_urls():
+    with pytest.raises(ValueError, match="HTTPS"):
+        private_service.fetch_news_article_content("http://example.com/story")
+
+
+
+def test_windows_build_workflow_defaults_and_migrates_legacy_worker_url():
+    workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+    assert '$canonical = "https://ipverity-private-service.sa53155810.workers.dev"' in workflow
+    assert '$legacy = "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev"' in workflow
+    assert 'if ($url -ieq $legacy) { $url = $canonical }' in workflow

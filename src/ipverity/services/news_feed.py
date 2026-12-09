@@ -157,17 +157,17 @@ def parse_feed(xml_data: bytes, source: str, limit: int = 15) -> list[dict[str, 
         parsed = urlparse(link)
         if not title or parsed.scheme != "https" or not parsed.netloc:
             continue
-        summary = _child_text(entry, "description", "summary", "content")
+        summary = _child_text(entry, "description", "summary")
+        article_text = _child_text(entry, "content", "encoded", "description", "summary")
         date = _child_text(entry, "pubdate", "published", "updated", "date")
         output.append({
             "title": title,
             "url": link,
-            "summary": _text(summary),
+            "summary": _text(summary or article_text, 600),
+            "full_text": _text(article_text or summary, 6000),
             "published": _date(date),
             "source": source,
-            "image": _image_url(entry) or (
-                "https://www.google.com/s2/favicons?domain=" + parsed.hostname + "&sz=128"
-            ),
+            "image": _image_url(entry),
             "category": _news_category(title, summary, source),
             "breaking": any(word in f"{title} {summary}".casefold() for word in ("breaking", "zero-day", "actively exploited", "mass breach", "ransomware attack"))
         })

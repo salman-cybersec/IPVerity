@@ -14,7 +14,8 @@ def test_application_metadata_and_about_dialog_are_available():
     assert 'setApplicationName("IPVerity")' in source
     assert 'setOrganizationName("CypherX Samii")' in source
     assert 'setApplicationVersion("0.1.0")' in source
-    assert 'addAction("About IPVerity")' in source
+    assert 'utility_link("&About", self.show_about)' in source
+    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
     assert "def show_about(self)" in source
     assert "Lookup history and preferences are stored locally" in source
 
@@ -204,6 +205,14 @@ def test_help_contact_remains_available_outside_api_integrations_settings():
     settings = source.split("def _build_settings_tab", 1)[1].split("def _provider_credential", 1)[0]
     assert "Application settings" not in settings
     assert "FFraud" not in settings
+
+
+def test_provider_favicons_load_only_when_settings_is_opened():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "self.main_tabs.currentChanged.connect(self._maybe_load_provider_logos)" in source
+    loader = source.split("def _maybe_load_provider_logos", 1)[1].split("def _apply_provider_logos", 1)[0]
+    assert "if page_index != 12" in loader
+    assert "self._provider_logo_worker.start()" in loader
 
 
 def test_settings_page_is_a_guided_15_provider_api_integration_grid():
@@ -792,7 +801,9 @@ def test_windows_workflow_builds_a_real_installer_not_a_portable_zip():
 def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
-    assert "self._timer.setInterval(120)" in globe
+    assert "self._timer.setInterval(80)" in globe
+    assert "self._timer.stop()" in globe
+    assert "self._timer.start()" in globe
     assert "self._rotation_y = (self._rotation_y + 0.009)" in globe
     assert "def _rotate_by_drag(self, delta_x: int, delta_y: int)" in globe
     assert "delta_x * 0.009" in globe
@@ -800,7 +811,9 @@ def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
     assert "mousePressEvent" in globe
     assert "mouseMoveEvent" in globe
     assert "mouseReleaseEvent" in globe
-    assert 'QColor("#9aa8b5")' in globe
+    assert 'QColor("#ffffff")' in globe
+    assert 'country_fill = QColor("#d0d0d0")' in globe
+    assert "for country in COUNTRY_DATA" in globe
     assert "application.setQuitOnLastWindowClosed(True)" in source
 
 
@@ -1181,12 +1194,109 @@ def test_unlicensed_app_keeps_navigation_news_help_and_activation_reachable():
 def test_first_run_legal_page_and_help_centre_are_present():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "def _show_first_run_policy(self)" in source
-    assert "dialog.showMaximized()" in source
+    assert "area.width() * 0.88" in source
+    assert "area.height() * 0.88" in source
     assert "Agree & Continue" in source
     assert "def _policy_html(self)" in source
     assert "def _build_help_tab(self)" in source
     assert "def _export_help_pdf(self)" in source
     assert 'tabs.addTab(self.help_page_widget, "Help")' in source
+
+
+def test_news_full_report_fetches_allowlisted_publisher_text():
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert "class NewsArticleContentWorker(QThread)" in app
+    assert "dialog.start_article_fetch()" in app
+    assert 'path === "/v1/news/article"' in worker
+    assert "fetchOfficialArticleText(articleUrl, env)" in worker
+    assert "def fetch_news_article_content(article_url: str" in service
+
+
+def test_news_listing_hides_images_and_full_report_has_fixed_actions():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    listing = source.split("def _render_security_news", 1)[1].split("def _open_news_article", 1)[0]
+    assert "image_data" not in listing
+    dialog = source.split("class NewsArticleDialog", 1)[1].split("class _DraggableAssistantButton", 1)[0]
+    assert "Back to Security News" in dialog
+    assert "Open Original Site" in dialog
+    assert "Ask AI" in dialog
+
+
+def test_custom_report_builder_supports_selected_pdf_and_csv_sections():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _collect_custom_report_sections" in source
+    assert "all_lookup_history()" in source
+    assert "all_proxy_history()" in source
+    assert "def export_custom_report" in source
+    assert "Build PDF Report" in source
+    assert "Export CSV Data" in source
+
+
+def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "class HoverMenuButton(QToolButton)" in source
+    assert 'add_group_nav("IP Lookup"' in source
+    assert 'add_group_nav("Bulk Proxy"' in source
+    assert 'add_group_nav("Email Validator"' in source
+    assert 'self.main_tabs.tabBar().setTabVisible(5, False)' in source
+    assert 'self.main_tabs.tabBar().setTabVisible(11, False)' in source
+
+
+def test_bulk_email_checker_supports_import_domain_filter_and_copy():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "class BulkEmailCheckWorker(QObject)" in source
+    assert "def _build_bulk_email_tab(self)" in source
+    assert "def import_bulk_emails(self)" in source
+    assert "def start_bulk_email_check(self)" in source
+    assert "def copy_bulk_email_results(self, status: str)" in source
+    assert "def export_bulk_email_csv(self)" in source
+
+
+def test_unlicensed_settings_only_leave_activation_controls_enabled():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "Settings remains navigable, but only activation controls are interactive without a license." in source
+    assert "self.activation_connect_button.setEnabled(True)" in source
+
+
+def test_worker_auth_failures_are_not_mislabeled_as_revoked_activation_tokens():
+    source = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert 'elif path == "/v1/licenses/activate":' in source
+    assert "deploy the current backend/cloudflare/worker.js" in source
+    assert 'elif status == 404:' in source
+
+
+def test_news_feed_preserves_long_article_text_and_publisher_image():
+    feed = Path("src/ipverity/services/news_feed.py").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert '"full_text": _text(article_text or summary, 6000)' in feed
+    assert '"image": str(item.get("image", ""))' in service
+    assert 'data = response.read(2_000_001)' in Path("src/ipverity/app.py").read_text(encoding="utf-8")
+
+
+def test_globe_uses_public_domain_country_boundaries_and_labels():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    data = Path("src/ipverity/world_countries.py").read_text(encoding="utf-8")
+    assert "from ipverity.world_countries import COUNTRY_DATA" in source
+    assert "for country in COUNTRY_DATA" in source
+    assert "painter.drawText(point, str(name))" in source
+    assert "Natural Earth" in data
+
+
+def test_navigation_user_guide_link_opens_compact_dialog():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
+    assert "def _show_user_guide_dialog(self)" in source
+    assert "Export Guide with Screenshots (PDF)" in source
+
+
+def test_private_service_migrates_legacy_worker_hostname():
+    config = Path("src/ipverity/build_config.py").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert "https://ipverity-private-service.sa53155810.workers.dev" in config
+    assert "winter-sky-b9acip-verity-private-service.sa53155810.workers.dev" in service
+    assert "value = DEFAULT_PRIVATE_SERVICE_URL.rstrip(\"/\")" in service
 
 
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():

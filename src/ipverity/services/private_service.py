@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from urllib.parse import quote
 import re
 from urllib.parse import urlparse
 
@@ -18,6 +19,13 @@ class PrivateServiceError(RuntimeError):
 
 def service_base_url() -> str | None:
     value = (os.getenv("IPVERITY_SERVICE_URL", "").strip() or DEFAULT_PRIVATE_SERVICE_URL).strip().rstrip("/")
+    # Migrate the previous Worker hostname transparently; the deployed Worker
+    # and wrangler.toml now use the canonical ipverity-private-service name.
+    legacy_hosts = {
+        "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev",
+    }
+    if value in legacy_hosts:
+        value = DEFAULT_PRIVATE_SERVICE_URL.rstrip("/")
     if not value:
         return None
     parsed = urlparse(value)
@@ -55,7 +63,21 @@ def _request(method: str, path: str, *, token: str | None = None,
         except ValueError:
             pass
         if status == 401:
-            detail = "This PC is not enrolled or its device token was revoked."
+            if token:
+                detail = "This PC's saved device token is invalid or revoked. Reconnect with an owner-issued activation key."
+            elif path == "/v1/licenses/activate":
+                detail = (
+                    "The deployed licensing service rejected the public activation request. "
+                    "Its Worker deployment is outdated or its activation route is misconfigured; "
+                    "deploy the current backend/cloudflare/worker.js before retrying."
+                )
+            else:
+                detail = "The private service rejected this request (HTTP 401)."
+        elif status == 404:
+            detail = (
+                "The deployed IPVerity Worker does not provide this endpoint. "
+                "Deploy the current backend/cloudflare/worker.js and retry."
+            )
         raise PrivateServiceError(detail) from exc
     except (httpx.HTTPError, ValueError) as exc:
         raise PrivateServiceError("The private service could not be reached or returned invalid data.") from exc
@@ -198,6 +220,23 @@ def ask_news_assistant(article: dict, messages: list[dict], *, device_token: str
         "usage": result.get("usage") if isinstance(result.get("usage"), dict) else {},
     }
 
+def fetch_news_article_content(article_url: str, *, timeout: float = 12.0) -> dict:
+    """Retrieve bounded article text from a publisher allowed by the Worker policy."""
+    from urllib.parse import urlparse
+    parsed = urlparse(str(article_url).strip())
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("A valid HTTPS publisher URL is required.")
+    result = _request(
+        "GET", "/v1/news/article?url=" + quote(article_url, safe=""),
+        timeout=timeout,
+    )
+    if not isinstance(result, dict):
+        raise PrivateServiceError("The news article service returned an invalid response.")
+    status = str(result.get("status") or "summary_only_unavailable")[:80]
+    text = str(result.get("text") or "")[:12000]
+    return {"status": status, "text": text}
+
+
 def fetch_central_security_news(*, device_token: str) -> dict:
     """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
     if not device_token:
@@ -217,9 +256,12 @@ def fetch_central_security_news(*, device_token: str) -> dict:
         safe_items.append({
             "title": str(item.get("title", "Untitled story"))[:180],
             "url": url,
-            "summary": str(item.get("summary", ""))[:360],
+            "summary": str(item.get("summary", ""))[:600],
+            "full_text": str(item.get("full_text", ""))[:6000],
             "published": str(item.get("published", ""))[:80],
             "source": str(item.get("source", "News feed"))[:100],
+            "image": str(item.get("image", ""))[:2048]
+            if isinstance(item.get("image"), str) and item.get("image", "").startswith("https://") else "",
         })
     return {
         "items": safe_items,

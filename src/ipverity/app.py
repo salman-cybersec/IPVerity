@@ -24,7 +24,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinea
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
-    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu, QToolButton,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -86,6 +86,7 @@ from ipverity.storage import (
     save_investigation_case, save_lookup, save_proxy_checks,
 )
 from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
+from ipverity.world_countries import COUNTRY_DATA
 
 
 class _SupportChatWorker(QThread):
@@ -163,7 +164,7 @@ class _NewsChatWorker(QThread):
 
 
 class NewsArticleDialog(QDialog):
-    """In-app news detail page with an official-source link and contextual AI chat."""
+    """Full-page in-app news report with a fixed back control and contextual AI."""
 
     def __init__(self, article: dict, device_token: str, parent=None) -> None:
         super().__init__(parent)
@@ -171,74 +172,168 @@ class NewsArticleDialog(QDialog):
         self.device_token = device_token
         self.messages: list[dict[str, str]] = []
         self._chat_worker: _NewsChatWorker | None = None
-        self.setWindowTitle("IPVerity News")
+        self.setWindowTitle("IPVerity News Report")
         self.setWindowIcon(parent.windowIcon() if parent is not None else QIcon())
-        self.resize(760, 680)
-        self.setMinimumSize(520, 480)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            self.resize(int(area.width() * 0.90), int(area.height() * 0.90))
+        else:
+            self.resize(1180, 820)
+        self.setMinimumSize(760, 600)
 
-        layout = QVBoxLayout(self)
-        heading = QLabel(str(self.article.get("title", "News article"))[:180])
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 14, 18, 16)
+        root.setSpacing(10)
+
+        # Fixed header remains visible while the report itself scrolls.
+        header = QHBoxLayout()
+        self.back_button = QPushButton("←")
+        self.back_button.setAccessibleName("Back to Security News")
+        self.back_button.setToolTip("Back to Security News")
+        self.back_button.setFixedSize(42, 38)
+        self.back_button.setStyleSheet("font-size:22px; font-weight:700;")
+        self.back_button.clicked.connect(self.reject)
+        header.addWidget(self.back_button)
+        page_label = QLabel("SECURITY NEWS  /  FULL REPORT")
+        page_label.setObjectName("tagline")
+        header.addWidget(page_label)
+        header.addStretch()
+        root.addLayout(header)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(8, 8, 8, 12)
+        body_layout.setSpacing(14)
+
+        heading = QLabel(str(self.article.get("title", "News article"))[:220])
         heading.setObjectName("pageTitle")
         heading.setWordWrap(True)
-        layout.addWidget(heading)
+        body_layout.addWidget(heading)
 
         metadata = QLabel(
             str(self.article.get("source", "News feed"))[:100]
             + "  ·  " + str(self.article.get("published", "Date not provided"))[:32]
         )
         metadata.setObjectName("muted")
-        metadata.setWordWrap(True)
-        layout.addWidget(metadata)
+        body_layout.addWidget(metadata)
 
-        summary_heading = QLabel("Story overview")
-        summary_heading.setObjectName("sectionTitle")
-        layout.addWidget(summary_heading)
-        summary = QTextEdit()
-        summary.setReadOnly(True)
-        summary.setMaximumHeight(150)
-        summary.setPlainText(
-            str(self.article.get("summary", "")).strip()
-            or "The news feed did not provide a summary for this article."
+        image_data = str(self.article.get("image_data", "")).strip()
+        if image_data:
+            try:
+                original = QPixmap()
+                if original.loadFromData(base64.b64decode(image_data, validate=True)):
+                    image_label = QLabel()
+                    image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    image_label.setMinimumHeight(220)
+                    image_label.setMaximumHeight(390)
+                    # Keep the publisher's original image pixels; the report scrolls if needed.
+                    image_label.setPixmap(original)
+                    image_label.setToolTip("Original article image")
+                    body_layout.addWidget(image_label)
+            except (ValueError, TypeError):
+                pass
+
+        report_heading = QLabel("Full report")
+        report_heading.setObjectName("sectionTitle")
+        body_layout.addWidget(report_heading)
+        self.report_text = QTextEdit()
+        self.report_text.setReadOnly(True)
+        self.report_text.setMinimumHeight(260)
+        self.report_text.setPlainText(
+            str(self.article.get("full_text") or self.article.get("content") or self.article.get("summary") or
+                "The publisher feed did not provide the full article text. Use Original Site to read the complete publisher report.")
         )
-        layout.addWidget(summary)
-
-        actions = QHBoxLayout()
-        actions.addStretch()
-        self.official_button = QPushButton("Open Official Website")
-        self.official_button.clicked.connect(self._open_official_article)
-        actions.addWidget(self.official_button)
-        layout.addLayout(actions)
-
-        divider = QFrame()
-        divider.setFrameShape(QFrame.Shape.HLine)
-        divider.setObjectName("separator")
-        layout.addWidget(divider)
-
-        ai_heading = QLabel("Ask IPVerity AI about this news")
-        ai_heading.setObjectName("sectionTitle")
-        layout.addWidget(ai_heading)
-        ai_caption = QLabel(
-            "Ask what happened, why it matters, or who may be affected. "
-            "AI replies in the language of your question and uses the available story summary."
-        )
-        ai_caption.setObjectName("muted")
-        ai_caption.setWordWrap(True)
-        layout.addWidget(ai_caption)
+        body_layout.addWidget(self.report_text)
+        self.article_status_label = QLabel("Loading full publisher article text…")
+        self.article_status_label.setObjectName("muted")
+        self.article_status_label.setWordWrap(True)
+        body_layout.addWidget(self.article_status_label)
+        self._article_content_worker = None
 
         self.chat_history = QTextEdit()
         self.chat_history.setReadOnly(True)
         self.chat_history.setPlaceholderText("Your questions and AI explanations will appear here.")
-        layout.addWidget(self.chat_history, 1)
+        self.chat_history.hide()
+        body_layout.addWidget(self.chat_history)
 
         composer = QHBoxLayout()
         self.question_input = QLineEdit()
         self.question_input.setPlaceholderText("Ask a question about this news…")
         self.question_input.returnPressed.connect(self._send_question)
+        self.question_input.hide()
         composer.addWidget(self.question_input, 1)
-        self.ask_button = QPushButton("Ask AI")
+        self.ask_button = QPushButton("Send")
         self.ask_button.clicked.connect(self._send_question)
+        self.ask_button.hide()
         composer.addWidget(self.ask_button)
-        layout.addLayout(composer)
+        body_layout.addLayout(composer)
+
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+
+        actions = QHBoxLayout()
+        self.official_button = QPushButton("Open Original Site")
+        self.official_button.setMinimumHeight(44)
+        self.official_button.setStyleSheet("font-weight:700;")
+        self.official_button.clicked.connect(self._open_official_article)
+        self.ask_ai_button = QPushButton("Ask AI")
+        self.ask_ai_button.setMinimumHeight(44)
+        self.ask_ai_button.clicked.connect(self._toggle_ai_panel)
+        actions.addWidget(self.official_button, 4)
+        actions.addWidget(self.ask_ai_button, 1)
+        root.addLayout(actions)
+
+    def start_article_fetch(self) -> None:
+        url = str(self.article.get("url", "")).strip()
+        if not url.startswith("https://"):
+            self.article_status_label.setText("Publisher text unavailable. Use Open Original Site.")
+            return
+        owner = self.parent()
+        worker = NewsArticleContentWorker(url, owner)
+        self._article_content_worker = worker
+        if owner is not None:
+            active = getattr(owner, "_news_article_workers", [])
+            active.append(worker)
+            owner._news_article_workers = active
+        worker.content_ready.connect(self._show_article_content)
+        worker.content_failed.connect(self._show_article_content_error)
+        worker.finished.connect(worker.deleteLater)
+        if owner is not None:
+            worker.finished.connect(lambda w=worker, o=owner: setattr(
+                o, "_news_article_workers", [item for item in getattr(o, "_news_article_workers", []) if item is not w]
+            ))
+        worker.start()
+
+    def _show_article_content(self, result: dict) -> None:
+        status = str(result.get("status", "summary_only_unavailable"))
+        text = str(result.get("text", "")).strip()
+        if status == "full_article" and text:
+            self.report_text.setPlainText(text)
+            self.article_status_label.setText("Full publisher article text loaded.")
+        else:
+            self.article_status_label.setText(
+                "The publisher did not provide readable full text (" + status.replace("_", " ") +
+                "). The feed summary is shown below; use Open Original Site for the complete article."
+            )
+
+    def _show_article_content_error(self, message: str) -> None:
+        self.article_status_label.setText(
+            "Full publisher text could not be loaded. " + str(message)[:180] +
+            " Use Open Original Site to read the complete article."
+        )
+
+    def _toggle_ai_panel(self) -> None:
+        visible = not self.chat_history.isVisible()
+        self.chat_history.setVisible(visible)
+        self.question_input.setVisible(visible)
+        self.ask_button.setVisible(visible)
+        self.ask_ai_button.setText("Hide AI" if visible else "Ask AI")
+        if visible:
+            self.question_input.setFocus()
 
     def _open_official_article(self) -> None:
         url = str(self.article.get("url", "")).strip()
@@ -1314,6 +1409,22 @@ class SupportEmailWorker(QObject):
             self.failed.emit(str(exc)[:220])
 
 
+class NewsArticleContentWorker(QThread):
+    content_ready = Signal(dict)
+    content_failed = Signal(str)
+
+    def __init__(self, article_url: str, parent=None) -> None:
+        super().__init__(parent)
+        self.article_url = article_url
+
+    def run(self) -> None:
+        try:
+            from ipverity.services.private_service import fetch_news_article_content
+            self.content_ready.emit(fetch_news_article_content(self.article_url, timeout=12.0))
+        except Exception as exc:
+            self.content_failed.emit(str(exc)[:220])
+
+
 class NewsFeedWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
@@ -1332,8 +1443,8 @@ class NewsFeedWorker(QObject):
                 request = Request(image_url, headers={"User-Agent": "IPVerity/0.3 news-thumbnail"})
                 with urlopen(request, timeout=3.0) as response:
                     content_type = response.headers.get("Content-Type", "").casefold()
-                    data = response.read(180_001)
-                if content_type.startswith("image/") and len(data) <= 180_000:
+                    data = response.read(2_000_001)
+                if content_type.startswith("image/") and len(data) <= 2_000_000:
                     entry["image_data"] = base64.b64encode(data).decode("ascii")
             except Exception:
                 continue
@@ -1377,6 +1488,78 @@ class FFraudEmailWorker(QObject):
             self.finished.emit(lookup_email(self.email, api_key=self.api_key, timeout=10.0))
         except Exception as exc:
             self.failed.emit(str(exc)[:220])
+
+
+class ProviderLogoWorker(QThread):
+    """Fetch official-site favicons off the UI thread for the integrations grid."""
+
+    logos_ready = Signal(dict)
+
+    def __init__(self, providers: dict[str, str], parent=None) -> None:
+        super().__init__(parent)
+        self.providers = dict(providers)
+
+    def run(self) -> None:
+        def fetch(item):
+            provider_id, domain = item
+            url = "https://www.google.com/s2/favicons?domain=" + domain + "&sz=128"
+            try:
+                request = Request(url, headers={"User-Agent": "IPVerity/0.2"})
+                with urlopen(request, timeout=4.0) as response:
+                    payload = response.read(128_000)
+                return provider_id, payload
+            except Exception:
+                return provider_id, b""
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            logos = dict(executor.map(fetch, self.providers.items()))
+        self.logos_ready.emit(logos)
+
+
+class BulkEmailCheckWorker(QObject):
+    finished = Signal(list)
+    failed = Signal(str)
+    progress = Signal(int, int)
+
+    def __init__(self, emails: list[str], api_key: str | None = None) -> None:
+        super().__init__()
+        self.emails = list(emails)
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            from ipverity.services.ffraud import lookup_email
+            rows: list[dict[str, Any]] = []
+            total = len(self.emails)
+            for index, address in enumerate(self.emails, 1):
+                domain = address.rsplit("@", 1)[-1].casefold() if "@" in address else ""
+                try:
+                    result = lookup_email(address, api_key=self.api_key, timeout=10.0)
+                    explicit = next((result.get(key) for key in (
+                        "is_valid", "valid", "email_valid", "deliverable"
+                    ) if isinstance(result.get(key), bool)), None)
+                    status = "Valid" if explicit is True else "Invalid" if explicit is False else "Unverified"
+                    rows.append({"email": address, "domain": domain, "status": status,
+                                 "detail": str(result.get("reason") or result.get("message") or "Provider response received")[:180]})
+                except Exception as exc:
+                    rows.append({"email": address, "domain": domain, "status": "Unverified",
+                                 "detail": str(exc)[:180]})
+                self.progress.emit(index, total)
+            self.finished.emit(rows)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
+class HoverMenuButton(QToolButton):
+    """Navigation menu that opens when the pointer reaches its tab."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+    def enterEvent(self, event) -> None:
+        if self.menu() is not None:
+            self.showMenu()
+        super().enterEvent(event)
 
 
 class ProxyBatchWorker(QObject):
@@ -1639,13 +1822,23 @@ class AnimatedGlobeWidget(QWidget):
         self._rotation_y = 0.0
         self._rotation_x = 0.0
         self._drag_position: QPoint | None = None
-        self.setMinimumSize(220, 220)
-        self.setMaximumHeight(250)
+        self.setMinimumSize(280, 230)
+        self.setMaximumHeight(280)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setMouseTracking(True)
         self._timer = QTimer(self)
-        self._timer.setInterval(120)
+        self._timer.setInterval(80)
         self._timer.timeout.connect(self._advance)
         self._timer.start()
+
+    def enterEvent(self, event) -> None:
+        self._timer.stop()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if self._drag_position is None:
+            self._timer.start()
+        super().leaveEvent(event)
 
     def _advance(self) -> None:
         # Gentle idle movement; user interaction remains in full control.
@@ -1687,7 +1880,7 @@ class AnimatedGlobeWidget(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        diameter = min(self.width(), self.height()) - 28
+        diameter = min(self.width(), self.height()) - 18
         if diameter <= 0:
             return
         x = (self.width() - diameter) / 2
@@ -1699,38 +1892,98 @@ class AnimatedGlobeWidget(QWidget):
         sphere.addEllipse(bounds)
         painter.setClipPath(sphere)
 
-        # Low-saturation graphite/blue palette keeps the dashboard calm.
         gradient = QRadialGradient(
-            center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45
+            center_x - radius * 0.30, center_y - radius * 0.34, radius * 1.45
         )
-        gradient.setColorAt(0.0, QColor("#9aa8b5"))
-        gradient.setColorAt(0.72, QColor("#687887"))
-        gradient.setColorAt(1.0, QColor("#354451"))
+        gradient.setColorAt(0.0, QColor("#ffffff"))
+        gradient.setColorAt(0.68, QColor("#e5e5e5"))
+        gradient.setColorAt(1.0, QColor("#b9b9b9"))
         painter.fillPath(sphere, gradient)
 
-        painter.setPen(QPen(QColor(220, 229, 235, 92), 1.0))
-        tilt = self._rotation_x
-        for latitude in (-0.72, -0.38, 0.0, 0.38, 0.72):
-            latitude_phase = latitude + tilt
-            height = max(5.0, diameter * 0.20 * abs(math.cos(latitude_phase)))
-            vertical_shift = math.sin(latitude_phase) * radius * 0.16
-            painter.drawEllipse(
-                QRectF(x + 2, center_y - height / 2 + vertical_shift, diameter - 4, height)
-            )
+        def project(longitude: float, latitude: float):
+            lon = math.radians(longitude) + self._rotation_y
+            lat = math.radians(latitude)
+            sin_x, cos_x = math.sin(self._rotation_x), math.cos(self._rotation_x)
+            cos_lat = math.cos(lat)
+            px = cos_lat * math.sin(lon)
+            py = math.sin(lat) * cos_x - cos_lat * math.cos(lon) * sin_x
+            depth = math.sin(lat) * sin_x + cos_lat * math.cos(lon) * cos_x
+            return QPointF(center_x + radius * px, center_y - radius * py), depth
 
-        for meridian in range(6):
-            phase = self._rotation_y + meridian * math.pi / 6
-            width = max(4.0, diameter * abs(math.cos(phase)))
-            horizontal_shift = math.sin(phase) * radius * 0.10
-            painter.drawEllipse(
-                QRectF(center_x - width / 2 + horizontal_shift, y + 2, width, diameter - 4)
-            )
+        # Subtle latitude / longitude guides sit behind country borders.
+        painter.setPen(QPen(QColor(95, 95, 95, 45), 0.7))
+        for latitude in (-60, -30, 0, 30, 60):
+            path = QPainterPath()
+            started = False
+            for longitude in range(-180, 181, 4):
+                point, depth = project(longitude, latitude)
+                if depth >= 0:
+                    if not started:
+                        path.moveTo(point)
+                        started = True
+                    else:
+                        path.lineTo(point)
+            if started:
+                painter.drawPath(path)
+        for longitude in range(-150, 180, 30):
+            path = QPainterPath()
+            started = False
+            for latitude in range(-88, 89, 3):
+                point, depth = project(longitude, latitude)
+                if depth >= 0:
+                    if not started:
+                        path.moveTo(point)
+                        started = True
+                    else:
+                        path.lineTo(point)
+            if started:
+                painter.drawPath(path)
+
+        country_fill = QColor("#d0d0d0")
+        country_edge = QColor("#626262")
+        painter.setPen(QPen(country_edge, 0.72))
+        painter.setBrush(country_fill)
+        labels = []
+        for country in COUNTRY_DATA:
+            largest_ring = None
+            largest_size = 0
+            for ring in country.get("polygons", []):
+                if len(ring) < 4:
+                    continue
+                path = QPainterPath()
+                visible = []
+                for longitude, latitude in ring:
+                    point, depth = project(longitude, latitude)
+                    if depth >= -0.015:
+                        visible.append(point)
+                if len(visible) < 3:
+                    continue
+                path.moveTo(visible[0])
+                for point in visible[1:]:
+                    path.lineTo(point)
+                path.closeSubpath()
+                painter.drawPath(path)
+                if len(ring) > largest_size:
+                    largest_ring, largest_size = ring, len(ring)
+            if largest_ring and country.get("rank", 9) <= 3 and country.get("pop", 0) >= 8_000_000:
+                lon = sum(point[0] for point in largest_ring[:-1]) / max(1, len(largest_ring) - 1)
+                lat = sum(point[1] for point in largest_ring[:-1]) / max(1, len(largest_ring) - 1)
+                label_point, depth = project(lon, lat)
+                if depth > 0.38:
+                    labels.append((depth, label_point, country.get("name", "")))
+
+        # Country labels are deliberately small and only shown where they remain legible.
+        painter.setPen(QPen(QColor("#333333"), 1))
+        font = painter.font()
+        font.setPointSizeF(5.6)
+        painter.setFont(font)
+        for _depth, point, name in sorted(labels, key=lambda item: item[0], reverse=True):
+            painter.drawText(point, str(name))
 
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(218, 228, 235, 150), 1.25))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor("#555555"), 1.1))
         painter.drawEllipse(bounds)
-        painter.setPen(QPen(QColor(205, 218, 228, 72), 1))
-        painter.drawArc(bounds.adjusted(-8, -8, 8, 8), 25 * 16, 125 * 16)
 
 
 class MainWindow(QMainWindow):
@@ -1793,7 +2046,28 @@ class MainWindow(QMainWindow):
         retry_timer = getattr(self, "_support_email_retry_timer", None)
         if retry_timer is not None:
             retry_timer.stop()
+        background_workers = []
+        logo_worker = getattr(self, "_provider_logo_worker", None)
+        if logo_worker is not None:
+            background_workers.append(logo_worker)
+        background_workers.extend(getattr(self, "_news_article_workers", []))
+        running = [worker for worker in background_workers if worker is not None and worker.isRunning()]
+        if running:
+            event.ignore()
+            if not getattr(self, "_close_after_background_workers", False):
+                self._close_after_background_workers = True
+                for worker in running:
+                    worker.finished.connect(self._close_when_background_workers_done)
+            return
         event.accept()
+
+    def _close_when_background_workers_done(self) -> None:
+        workers = [getattr(self, "_provider_logo_worker", None)]
+        workers.extend(getattr(self, "_news_article_workers", []))
+        if any(worker is not None and worker.isRunning() for worker in workers):
+            return
+        self._close_after_background_workers = False
+        self.close()
 
     def _close_after_support_email_worker(self) -> None:
         self._close_after_support_email = False
@@ -1876,6 +2150,8 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.help_page_widget, "Help")
         self.settings_page_widget = self._scroll_page(self._build_settings_tab())
         tabs.addTab(self.settings_page_widget, "Settings")
+        self.bulk_email_page_widget = self._scroll_page(self._build_bulk_email_tab())
+        tabs.addTab(self.bulk_email_page_widget, "Bulk Email Checker")
         support_page = self._scroll_page(self._build_support_tab())
         self.support_dialog = QDialog(self)
         self.support_dialog.setWindowTitle("IPVerity Support")
@@ -1902,6 +2178,64 @@ class MainWindow(QMainWindow):
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
         self.main_tabs.currentChanged.connect(self._show_license_navigation_notice)
+        self.main_tabs.currentChanged.connect(self._maybe_load_provider_logos)
+        # Keep the existing page widgets but replace the crowded tab strip with grouped navigation.
+        self.main_tabs.tabBar().hide()
+        self.main_tabs.tabBar().setTabVisible(5, False)   # Daily Proxy Connectivity is retired.
+        self.main_tabs.tabBar().setTabVisible(11, False)  # Help is available from the utility links.
+        nav_frame = QFrame()
+        nav_frame.setObjectName("panel")
+        nav_layout = QHBoxLayout(nav_frame)
+        nav_layout.setContentsMargins(8, 5, 8, 5)
+        nav_layout.setSpacing(6)
+        nav_style = (
+            "QToolButton { color:#26364b; background:transparent; border:0; border-radius:6px; "
+            "padding:8px 11px; font-size:12px; }"
+            "QToolButton:hover { background:#edf2f8; color:#b91c1c; }"
+        )
+        def add_page_nav(label: str, page_index: int) -> None:
+            button = QToolButton()
+            button.setText(label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(nav_style)
+            button.clicked.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
+            nav_layout.addWidget(button)
+        def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
+            button = HoverMenuButton()
+            button.setText(label + "  ▾")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(nav_style)
+            menu = QMenu(button)
+            for entry_label, page_index in entries:
+                action = menu.addAction(entry_label)
+                action.triggered.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
+            button.setMenu(menu)
+            nav_layout.addWidget(button)
+        add_page_nav("Dashboard", 0)
+        add_page_nav("Security News", 1)
+        add_group_nav("IP Lookup", [("IP Lookup", 2), ("Proxy Detector", 3), ("Previous Lookups", 4)])
+        add_group_nav("Bulk Proxy", [("Bulk Proxy Checker", 7), ("Auth Proxy Extractor", 8), ("Country / ASN / Network", 6)])
+        add_group_nav("Email Validator", [("Email Validator", 9), ("Bulk Email Checker", 13)])
+        add_group_nav("Reports", [("Custom Reports", 10)])
+        add_page_nav("Settings", 12)
+        nav_layout.addStretch(1)
+        root_layout.addWidget(nav_frame)
+        utility_row = QHBoxLayout()
+        utility_row.setSpacing(4)
+        def utility_link(label: str, callback) -> None:
+            link = QPushButton(label)
+            link.setFlat(True)
+            link.setCursor(Qt.CursorShape.PointingHandCursor)
+            link.setStyleSheet("QPushButton { color:#52647a; border:0; padding:2px 7px; font-size:10px; } QPushButton:hover { color:#b91c1c; text-decoration:underline; }")
+            link.clicked.connect(callback)
+            utility_row.addWidget(link)
+        utility_link("&About", self.show_about)
+        utility_link("&Privacy", self.show_policy_notice)
+        utility_link("&Terms", self.show_policy_notice)
+        utility_link("&Contact", lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
+        utility_link("&User Guide", self._show_user_guide_dialog)
+        utility_row.addStretch(1)
+        root_layout.addLayout(utility_row)
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -1927,16 +2261,6 @@ class MainWindow(QMainWindow):
         self.support_toast_timer.setSingleShot(True)
         self.support_toast_timer.timeout.connect(self._hide_support_toast)
 
-        help_menu = self.menuBar().addMenu("Help")
-        about_action = help_menu.addAction("About IPVerity")
-        about_action.triggered.connect(self.show_about)
-        support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
-        support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
-        policy_action = help_menu.addAction("Privacy & Terms")
-        policy_action.triggered.connect(self.show_policy_notice)
-        guide_action = help_menu.addAction("User Guide")
-        guide_action.triggered.connect(lambda: self.main_tabs.setCurrentWidget(self.help_page_widget))
-
         self.apply_theme(self.preferences.get("theme", "Light"))
         if self.preferences.get("policy_accepted_version") != "2026-12-09-policy-v1":
             QTimer.singleShot(0, self._show_first_run_policy)
@@ -1946,6 +2270,27 @@ class MainWindow(QMainWindow):
         self.refresh_dashboard()
         self.refresh_proxy_analytics()
 
+
+    def _show_user_guide_dialog(self) -> None:
+        source = self.help_page_widget.widget() if hasattr(self, "help_page_widget") else None
+        original = source.findChild(QTextEdit) if source is not None else None
+        dialog = QDialog(self)
+        dialog.setWindowTitle("IPVerity — Practical User Guide")
+        dialog.resize(980, 720)
+        layout = QVBoxLayout(dialog)
+        guide = QTextEdit()
+        guide.setReadOnly(True)
+        guide.setHtml(original.toHtml() if original is not None else "<h2>IPVerity User Guide</h2><p>Open the PDF guide from Help Centre.</p>")
+        layout.addWidget(guide, 1)
+        actions = QHBoxLayout()
+        pdf_button = QPushButton("Export Guide with Screenshots (PDF)")
+        pdf_button.clicked.connect(self._export_help_pdf)
+        actions.addWidget(pdf_button)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        actions.addWidget(close_button)
+        layout.addLayout(actions)
+        dialog.exec()
 
     def _position_support_button(self) -> None:
         button = getattr(self, "support_quick_button", None)
@@ -2078,8 +2423,15 @@ class MainWindow(QMainWindow):
         agree.clicked.connect(dialog.accept)
         buttons.addWidget(agree)
         layout.addLayout(buttons)
-        dialog.resize(1080, 780)
-        dialog.showMaximized()
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            width = min(1120, int(area.width() * 0.88))
+            height = min(820, int(area.height() * 0.88))
+            dialog.resize(width, height)
+            dialog.move(area.center().x() - width // 2, area.center().y() - height // 2)
+        else:
+            dialog.resize(980, 720)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.preferences["policy_accepted_version"] = "2026-12-09-policy-v1"
             self.preferences = save_preferences(self.preferences)
@@ -2158,6 +2510,15 @@ class MainWindow(QMainWindow):
                 QHeaderView::section { background: #1b385b; color: #e8f2ff; padding: 9px; border: 0; }
                 QScrollBar:vertical { background: #0d192a; width: 13px; margin: 2px; }
                 QScrollBar::handle:vertical { background: #315d87; min-height: 30px; border-radius: 5px; }
+                QGroupBox { margin-top: 12px; padding: 14px 10px 10px; font-weight: 600; }
+                QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #c9d9ee; }
+                QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus { border: 1px solid #21c9f3; }
+                QCheckBox, QRadioButton { spacing: 8px; padding: 3px; }
+                QProgressBar { border: 1px solid #345477; border-radius: 7px; background: #111f34; color: #e8f2ff; text-align: center; min-height: 16px; }
+                QProgressBar::chunk { background: #159eea; border-radius: 6px; }
+                QTableWidget::item { padding: 6px; }
+                QTableWidget::item:selected { background: #1c4770; color: #ffffff; }
+                QToolTip { background: #172b45; color: #f8fafc; border: 1px solid #45617f; padding: 5px; }
             """
         else:
             stylesheet = """
@@ -2182,6 +2543,15 @@ class MainWindow(QMainWindow):
                 QHeaderView::section { background: #f1f5f9; color: #111827; padding: 9px; border: 0; font-weight: 600; }
                 QScrollBar:vertical { background: #f1f5f9; width: 13px; margin: 2px; }
                 QScrollBar::handle:vertical { background: #cbd5e1; min-height: 30px; border-radius: 5px; }
+                QGroupBox { margin-top: 12px; padding: 14px 10px 10px; font-weight: 600; }
+                QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #334155; }
+                QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus { border: 1px solid #dc2626; }
+                QCheckBox, QRadioButton { spacing: 8px; padding: 3px; }
+                QProgressBar { border: 1px solid #cbd5e1; border-radius: 7px; background: #f8fafc; color: #334155; text-align: center; min-height: 16px; }
+                QProgressBar::chunk { background: #dc2626; border-radius: 6px; }
+                QTableWidget::item { padding: 6px; }
+                QTableWidget::item:selected { background: #fee2e2; color: #7f1d1d; }
+                QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
         self.setStyleSheet(stylesheet)
         self._active_theme = mode
@@ -2661,14 +3031,17 @@ class MainWindow(QMainWindow):
             for control in page.findChildren(QWidget):
                 if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
                     control.setEnabled(allowed)
-        # Keep only the license controls available in Settings while unactivated.
-        if settings_index >= 0 and hasattr(self, "activation_key_input"):
-            group = self.activation_key_input.parentWidget()
-            if group is not None:
-                group.setEnabled(True)
-            self.activation_key_input.setEnabled(True)
-            self.activation_connect_button.setEnabled(True)
-            self.activation_remove_button.setEnabled(self._license_active)
+        # Settings remains navigable, but only activation controls are interactive without a license.
+        if settings_index >= 0 and not self._license_active:
+            settings_page = tabs.widget(settings_index)
+            if settings_page is not None:
+                for control in settings_page.findChildren(QWidget):
+                    if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
+                        control.setEnabled(False)
+            if hasattr(self, "activation_key_input"):
+                self.activation_key_input.setEnabled(True)
+                self.activation_connect_button.setEnabled(True)
+                self.activation_remove_button.setEnabled(False)
         if hasattr(self, "support_quick_button"):
             self.support_quick_button.setEnabled(self._license_active)
 
@@ -3211,18 +3584,6 @@ class MainWindow(QMainWindow):
             card = QFrame()
             card.setObjectName("panel")
             card_layout = QVBoxLayout(card)
-            image_data = str(entry.get("image_data", ""))
-            if image_data:
-                try:
-                    thumbnail = QPixmap()
-                    if thumbnail.loadFromData(base64.b64decode(image_data, validate=True)):
-                        image_label = QLabel()
-                        image_label.setPixmap(thumbnail.scaledToWidth(520, Qt.TransformationMode.SmoothTransformation))
-                        image_label.setMaximumHeight(230)
-                        image_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
-                        card_layout.addWidget(image_label)
-                except Exception:
-                    pass
             category = str(entry.get("category", "Technology"))
             is_breaking = bool(entry.get("breaking"))
             category_label = QLabel(("BREAKING  ·  " if is_breaking else "") + category.upper())
@@ -3277,7 +3638,9 @@ class MainWindow(QMainWindow):
         )
         dialog.setModal(True)
         dialog.show()
+        dialog.start_article_fetch()
         if ask_ai:
+            dialog._toggle_ai_panel()
             dialog.question_input.setFocus()
         self._news_article_dialog = dialog
 
@@ -4292,6 +4655,165 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.network_table, 1)
         return tab
 
+    def _build_bulk_email_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        title = QLabel("Bulk Email Checker")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        note = QLabel(
+            "Paste a list or import a text/CSV file. IPVerity checks each address with the configured FFraud email service, "
+            "then separates provider-confirmed valid, invalid and unverified results."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.bulk_email_input = QTextEdit()
+        self.bulk_email_input.setPlaceholderText("Paste email addresses here — one address per line")
+        self.bulk_email_input.setMinimumHeight(150)
+        layout.addWidget(self.bulk_email_input)
+        controls = QHBoxLayout()
+        import_button = QPushButton("Import TXT / CSV")
+        import_button.clicked.connect(self.import_bulk_emails)
+        controls.addWidget(import_button)
+        self.bulk_email_check_button = QPushButton("Check Emails")
+        self.bulk_email_check_button.clicked.connect(self.start_bulk_email_check)
+        controls.addWidget(self.bulk_email_check_button)
+        self.bulk_email_progress = QProgressBar()
+        self.bulk_email_progress.setRange(0, 100)
+        self.bulk_email_progress.setValue(0)
+        controls.addWidget(self.bulk_email_progress, 1)
+        layout.addLayout(controls)
+        filter_row = QHBoxLayout()
+        filter_row.addWidget(QLabel("Domain filter"))
+        self.bulk_email_domain_filter = QLineEdit()
+        self.bulk_email_domain_filter.setPlaceholderText("e.g. company.com")
+        self.bulk_email_domain_filter.textChanged.connect(self.render_bulk_email_results)
+        filter_row.addWidget(self.bulk_email_domain_filter, 1)
+        layout.addLayout(filter_row)
+        self.bulk_email_status = QLabel("No bulk email check has been run.")
+        self.bulk_email_status.setObjectName("muted")
+        layout.addWidget(self.bulk_email_status)
+        self.bulk_email_table = QTableWidget(0, 4)
+        self.bulk_email_table.setHorizontalHeaderLabels(["EMAIL", "DOMAIN", "RESULT", "DETAIL"])
+        self.bulk_email_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.bulk_email_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.bulk_email_table.setAlternatingRowColors(True)
+        self.bulk_email_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.bulk_email_table.verticalHeader().setVisible(False)
+        layout.addWidget(self.bulk_email_table, 1)
+        exports = QHBoxLayout()
+        for label, status in (("Copy Valid", "Valid"), ("Copy Invalid", "Invalid"), ("Copy Unverified", "Unverified")):
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, value=status: self.copy_bulk_email_results(value))
+            exports.addWidget(button)
+        csv_button = QPushButton("Export CSV")
+        csv_button.clicked.connect(self.export_bulk_email_csv)
+        exports.addWidget(csv_button)
+        layout.addLayout(exports)
+        self._bulk_email_results: list[dict[str, str]] = []
+        return page
+
+    def import_bulk_emails(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import email list", "", "Text / CSV files (*.txt *.csv);;All files (*.*)")
+        if not path:
+            return
+        try:
+            content = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+            existing = self.bulk_email_input.toPlainText().strip()
+            self.bulk_email_input.setPlainText((existing + "\n" if existing else "") + content)
+            self.bulk_email_status.setText("Imported email list: " + Path(path).name)
+        except OSError as exc:
+            QMessageBox.warning(self, "Import failed", str(exc))
+
+    def start_bulk_email_check(self) -> None:
+        raw = self.bulk_email_input.toPlainText()
+        addresses = []
+        seen = set()
+        for token in raw.replace(",", "\n").replace(";", "\n").splitlines():
+            value = token.strip().strip('"').strip("'")
+            if value and value not in seen:
+                seen.add(value)
+                addresses.append(value)
+        if not addresses:
+            self.bulk_email_status.setText("Paste or import at least one email address.")
+            return
+        if len(addresses) > 100:
+            self.bulk_email_status.setText("Maximum 100 addresses per run. Split the list into smaller batches.")
+            return
+        valid_format = [value for value in addresses if "@" in value and value.count("@") == 1 and "." in value.rsplit("@", 1)[-1] and not any(ch.isspace() for ch in value)]
+        invalid_format = [{"email": value, "domain": value.rsplit("@", 1)[-1] if "@" in value else "", "status": "Invalid", "detail": "Invalid email format"} for value in addresses if value not in valid_format]
+        if not valid_format:
+            self._bulk_email_results = invalid_format
+            self.render_bulk_email_results()
+            self.bulk_email_status.setText(f"Completed: {len(invalid_format)} invalid-format addresses.")
+            return
+        try:
+            api_key = get_ffraud_key()
+        except CredentialStoreError:
+            api_key = None
+        self.bulk_email_check_button.setEnabled(False)
+        self.bulk_email_progress.setRange(0, len(valid_format))
+        self.bulk_email_progress.setValue(0)
+        self.bulk_email_status.setText(f"Checking {len(valid_format)} addresses with the email-intelligence service…")
+        worker = BulkEmailCheckWorker(valid_format, api_key)
+        worker.progress.connect(self._bulk_email_progress_changed)
+        self._start_thread(worker, lambda rows: self._bulk_email_check_finished(rows, invalid_format),
+                           self._bulk_email_check_failed)
+
+    def _bulk_email_progress_changed(self, current: int, total: int) -> None:
+        self.bulk_email_progress.setRange(0, max(1, total))
+        self.bulk_email_progress.setValue(current)
+
+    def _bulk_email_check_finished(self, rows: list[dict[str, Any]], invalid_format: list[dict[str, str]]) -> None:
+        self._bulk_email_results = invalid_format + [dict(row) for row in rows]
+        self.bulk_email_check_button.setEnabled(True)
+        self.render_bulk_email_results()
+        counts = {status: sum(row.get("status") == status for row in self._bulk_email_results)
+                  for status in ("Valid", "Invalid", "Unverified")}
+        self.bulk_email_status.setText(
+            f"Completed {len(self._bulk_email_results)} addresses · Valid {counts['Valid']} · "
+            f"Invalid {counts['Invalid']} · Unverified {counts['Unverified']}"
+        )
+
+    def _bulk_email_check_failed(self, message: str) -> None:
+        self.bulk_email_check_button.setEnabled(True)
+        self.bulk_email_status.setText("Bulk check failed: " + str(message)[:220])
+
+    def render_bulk_email_results(self, *_args) -> None:
+        rows = list(getattr(self, "_bulk_email_results", []))
+        domain_filter = self.bulk_email_domain_filter.text().strip().casefold() if hasattr(self, "bulk_email_domain_filter") else ""
+        if domain_filter:
+            rows = [row for row in rows if domain_filter in str(row.get("domain", "")).casefold()]
+        self.bulk_email_table.setRowCount(len(rows))
+        for row_index, row in enumerate(rows):
+            values = [row.get("email", ""), row.get("domain", ""), row.get("status", "Unverified"), row.get("detail", "")]
+            for column, value in enumerate(values):
+                self.bulk_email_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+
+    def copy_bulk_email_results(self, status: str) -> None:
+        domain_filter = self.bulk_email_domain_filter.text().strip().casefold()
+        values = [row["email"] for row in self._bulk_email_results
+                  if row.get("status") == status and (not domain_filter or domain_filter in row.get("domain", "").casefold())]
+        QApplication.clipboard().setText("\n".join(values))
+        self.bulk_email_status.setText(f"Copied {len(values)} {status.lower()} addresses.")
+
+    def export_bulk_email_csv(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Export bulk email results", "IPVerity-Bulk-Email-Results.csv", "CSV files (*.csv)")
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["Email", "Domain", "Result", "Detail"])
+                for row in self._bulk_email_results:
+                    writer.writerow([row.get("email", ""), row.get("domain", ""), row.get("status", ""), row.get("detail", "")])
+            self.bulk_email_status.setText("CSV exported: " + path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
+
     def _build_email_validator_tab(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -4361,6 +4883,7 @@ class MainWindow(QMainWindow):
         )
 
     def show_ffraud_email_result(self, result: dict[str, Any]) -> None:
+        self._last_email_result = dict(result)
         self.ffraud_email_check_button.setEnabled(True)
         self.ffraud_email_status.setText("Email intelligence check completed.")
         while self.ffraud_email_result_layout.count():
@@ -4400,30 +4923,171 @@ class MainWindow(QMainWindow):
     def _build_reports_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        title = QLabel("Lookup Reports")
+        title = QLabel("Custom Report Builder")
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
-        note = QLabel("Export the latest IP Quality Lookup as a standalone report. Run a lookup from Home first.")
+        note = QLabel(
+            "Choose which saved IP investigations, proxy tests and analytics to include. "
+            "The same selection can be exported as a branded PDF or a CSV file."
+        )
         note.setObjectName("muted")
         note.setWordWrap(True)
         layout.addWidget(note)
+
+        selection = QGroupBox("Include in report")
+        selection_layout = QVBoxLayout(selection)
+        self.report_lookup_check = QCheckBox("IP lookup history and investigation results")
+        self.report_lookup_check.setChecked(True)
+        self.report_proxy_check = QCheckBox("Proxy checker history (credentials remain masked)")
+        self.report_proxy_check.setChecked(True)
+        self.report_analytics_check = QCheckBox("Proxy quality and country / ASN / network analytics")
+        self.report_analytics_check.setChecked(True)
+        self.report_email_check = QCheckBox("Email validation results from this session")
+        for control in (self.report_lookup_check, self.report_proxy_check, self.report_analytics_check, self.report_email_check):
+            selection_layout.addWidget(control)
+        period_row = QHBoxLayout()
+        period_row.addWidget(QLabel("Analytics range"))
+        self.report_period = QComboBox()
+        self.report_period.addItem("Last 7 days", "7d")
+        self.report_period.addItem("Last 30 days", "30d")
+        self.report_period.addItem("All saved history", "all")
+        self.report_period.setCurrentIndex(1)
+        period_row.addWidget(self.report_period)
+        period_row.addStretch()
+        selection_layout.addLayout(period_row)
+        layout.addWidget(selection)
+
         actions = QHBoxLayout()
-        self.lookup_csv_button = QPushButton("Export latest lookup CSV")
+        self.custom_report_pdf_button = QPushButton("Build PDF Report")
+        self.custom_report_pdf_button.clicked.connect(lambda: self.export_custom_report("pdf"))
+        actions.addWidget(self.custom_report_pdf_button)
+        self.custom_report_csv_button = QPushButton("Export CSV Data")
+        self.custom_report_csv_button.clicked.connect(lambda: self.export_custom_report("csv"))
+        actions.addWidget(self.custom_report_csv_button)
+        layout.addLayout(actions)
+
+        latest = QGroupBox("Quick export — latest IP lookup")
+        latest_layout = QHBoxLayout(latest)
+        self.lookup_csv_button = QPushButton("Latest lookup CSV")
         self.lookup_csv_button.setEnabled(False)
         self.lookup_csv_button.clicked.connect(self.export_ip_lookup_csv_report)
-        actions.addWidget(self.lookup_csv_button)
-        self.lookup_pdf_button = QPushButton("Export latest lookup PDF")
+        latest_layout.addWidget(self.lookup_csv_button)
+        self.lookup_pdf_button = QPushButton("Latest lookup PDF")
         self.lookup_pdf_button.setEnabled(False)
         self.lookup_pdf_button.clicked.connect(self.export_ip_lookup_pdf_report)
-        actions.addWidget(self.lookup_pdf_button)
-        actions.addStretch()
-        layout.addLayout(actions)
-        self.report_status = QLabel("No lookup report available yet.")
-        self.report_status.setObjectName("muted")
-        layout.addWidget(self.report_status)
+        latest_layout.addWidget(self.lookup_pdf_button)
+        layout.addWidget(latest)
 
+        self.report_status = QLabel("Select at least one section to build a report.")
+        self.report_status.setObjectName("muted")
+        self.report_status.setWordWrap(True)
+        layout.addWidget(self.report_status)
         layout.addStretch()
         return tab
+
+    def _collect_custom_report_sections(self) -> list[tuple[str, list[dict[str, Any]]]]:
+        sections: list[tuple[str, list[dict[str, Any]]]] = []
+        if self.report_lookup_check.isChecked():
+            sections.append(("IP lookup history", all_lookup_history()))
+        if self.report_proxy_check.isChecked():
+            sections.append(("Proxy checker history", all_proxy_history()))
+        if self.report_analytics_check.isChecked():
+            analytics = proxy_quality_analytics(period=self.report_period.currentData() or "30d")
+            sections.append(("Proxy quality analytics", [
+                {"section": "Totals", **analytics.get("totals", {})},
+                *[{"section": "Daily", **row} for row in analytics.get("daily", [])],
+                *[{"section": "Country", **row} for row in analytics.get("countries", [])],
+                *[{"section": "ASN", **row} for row in analytics.get("asns", [])],
+                *[{"section": "Network", **row} for row in analytics.get("networks", [])],
+            ]))
+        if self.report_email_check.isChecked():
+            email_rows = list(getattr(self, "_bulk_email_results", []))
+            latest_email = getattr(self, "_last_email_result", None)
+            if isinstance(latest_email, dict) and latest_email:
+                email_rows.append({"section": "Single validator", **latest_email})
+            sections.append(("Email validation results", email_rows))
+        return sections
+
+    @staticmethod
+    def _report_cell(value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (dict, list, tuple)):
+            return str(value)
+        return str(value)
+
+    def export_custom_report(self, output_format: str) -> None:
+        if output_format not in {"pdf", "csv"}:
+            return
+        if not any((self.report_lookup_check.isChecked(), self.report_proxy_check.isChecked(),
+                    self.report_analytics_check.isChecked(), self.report_email_check.isChecked())):
+            self.report_status.setText("Select at least one report section.")
+            return
+        extension = output_format
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save custom IPVerity report",
+            "IPVerity-Custom-Report." + extension,
+            "PDF files (*.pdf)" if output_format == "pdf" else "CSV files (*.csv)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith("." + extension):
+            path += "." + extension
+        try:
+            sections = self._collect_custom_report_sections()
+            if output_format == "csv":
+                with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["IPVerity Custom Report"])
+                    writer.writerow(["Generated UTC", datetime.now(timezone.utc).isoformat()])
+                    for name, rows in sections:
+                        writer.writerow([])
+                        writer.writerow([name])
+                        if not rows:
+                            writer.writerow(["No saved records"])
+                            continue
+                        keys = sorted({key for row in rows for key in row})
+                        writer.writerow(keys)
+                        for row in rows:
+                            writer.writerow([self._report_cell(row.get(key)) for key in keys])
+            else:
+                from reportlab.lib import colors
+                from reportlab.lib.pagesizes import A4, landscape
+                from reportlab.lib.styles import getSampleStyleSheet
+                from reportlab.lib.units import mm
+                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+                styles = getSampleStyleSheet()
+                story = [
+                    Paragraph("IPVerity — Custom Investigation Report", styles["Title"]),
+                    Paragraph("CypherX Samii · Generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), styles["Normal"]),
+                    Spacer(1, 7 * mm),
+                ]
+                for name, rows in sections:
+                    story.append(Paragraph(name, styles["Heading2"]))
+                    if not rows:
+                        story.append(Paragraph("No saved records in this section.", styles["BodyText"]))
+                        continue
+                    keys = sorted({key for row in rows for key in row})[:8]
+                    data = [[str(key).replace("_", " ").title() for key in keys]]
+                    for row in rows[:250]:
+                        data.append([self._report_cell(row.get(key))[:180] for key in keys])
+                    table = Table(data, repeatRows=1, hAlign="LEFT")
+                    table.setStyle(TableStyle([
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf4")),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b4d")),
+                        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
+                        ("FONTSIZE", (0, 0), (-1, -1), 6.5),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ]))
+                    story.extend([table, Spacer(1, 5 * mm)])
+                    if len(rows) > 250:
+                        story.append(Paragraph(f"Showing first 250 of {len(rows)} records in this PDF section. Use CSV for the complete dataset.", styles["Italic"]))
+                SimpleDocTemplate(path, pagesize=landscape(A4), rightMargin=12*mm, leftMargin=12*mm,
+                                  topMargin=14*mm, bottomMargin=14*mm).build(story)
+            self.report_status.setText("Custom " + output_format.upper() + " report saved: " + path)
+        except (OSError, ImportError, TypeError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Report export failed", str(exc))
 
     def refresh_proxy_analytics(self) -> None:
         try:
@@ -4621,16 +5285,22 @@ class MainWindow(QMainWindow):
         guide = QTextEdit()
         guide.setReadOnly(True)
         guide.setHtml("""
-        <h2>1. First launch and activation</h2><p>Read Privacy &amp; Terms. Enter your license in Settings → Activation Key and select Connect. If you do not have a key yet, continue to Security News and Help; activate later from Settings. Each key may be restricted to one PC.</p>
-        <h2>2. Dashboard and Security News</h2><p>Dashboard summarizes saved activity. Security News can be read without an activation key. Open a story to visit its publisher.</p>
-        <h2>3. IP Lookup</h2><ol><li>Open IP Lookup and enter one IPv4 or IPv6 address.</li><li>Start the lookup and wait for available sources.</li><li>Review consolidated intelligence, network context, location estimate, risk indicators and source coverage.</li><li>Export a report if required.</li></ol>
-        <h2>4. Proxy Detector</h2><ol><li>Enter a supported proxy endpoint.</li><li>Supply credentials only for a proxy you are authorized to use.</li><li>Start the check and review connectivity, latency, exit IP and available intelligence.</li></ol>
-        <h2>5. History, analytics and reports</h2><p>Previous Lookups contains local history. Proxy quality and network pages summarize saved checks. Export important records before clearing history.</p>
-        <h2>6. Bulk Proxy Checker</h2><ol><li>Paste or import supported proxy entries.</li><li>Review valid and invalid input counts.</li><li>Choose available timeout, concurrency and filters.</li><li>Start the batch, monitor progress and export results if needed.</li></ol>
-        <h2>7. Email Validator</h2><p>Enter an email address you are authorized to validate, run the check and review the result. Validation does not prove ownership or consent.</p>
-        <h2>8. Settings and API integrations</h2><p>Use the provider tiles to configure optional API integrations from official provider accounts. Keep API keys private. Use the Activation Key section for your IPVerity license.</p>
-        <h2>9. Accuracy and safe use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test.</p>
-        <h2>10. Contact CypherX Samii</h2><p>Email: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a><br>WhatsApp: +92 339 3817860</p>
+        <h2>1. First launch and activation</h2>
+        <ol><li>Read Privacy &amp; Terms and select Agree &amp; Continue.</li><li>To activate now or later, open Settings → Activation Key.</li><li>Paste the key supplied by the IPVerity owner and select Connect. Each key is for one PC.</li><li>Without a key, Security News and User Guide remain available.</li></ol>
+        <h2>2. Dashboard and globe</h2><p>Use the 7 days / 30 days / All time selector to change the saved activity range. Hover over the globe to pause it, move away to resume, and drag to rotate manually.</p>
+        <h2>3. Security News</h2><ol><li>Open Security News and select a category or Refresh news.</li><li>Select a headline to open its full report page. The list itself has no pictures.</li><li>Use the fixed back arrow to return. At the bottom, choose Open Original Site or Ask AI.</li></ol>
+        <h2>4. IP Lookup</h2><ol><li>Hover over IP Lookup in the top navigation.</li><li>Select IP Lookup, enter one public IPv4 or IPv6 address and start the lookup.</li><li>Review the consolidated result, location estimate, ASN/network, risk indicators and source coverage.</li></ol>
+        <h2>5. Proxy Detector</h2><ol><li>Hover over IP Lookup and select Proxy Detector.</li><li>Enter a supported proxy endpoint and credentials only if authorized.</li><li>Start the check and review connectivity, latency, exit IP and available intelligence.</li></ol>
+        <h2>6. Previous Lookups</h2><p>Hover over IP Lookup and select Previous Lookups. Search records or use the date filters. History is saved locally; export important records before clearing it.</p>
+        <h2>7. Bulk Proxy Checker</h2><ol><li>Hover over Bulk Proxy and select Bulk Proxy Checker.</li><li>Paste or import proxy entries, review invalid-line warnings and choose the available filters.</li><li>Start the batch, monitor progress, review results and export the output.</li></ol>
+        <h2>8. Auth Proxy Extractor</h2><p>Hover over Bulk Proxy and select Auth Proxy Extractor. Paste or import authorized entries, choose the output format, review the preview, then copy or export. Never share proxy passwords.</p>
+        <h2>9. Country / ASN / Network</h2><p>Hover over Bulk Proxy and select Country / ASN / Network. Choose the range and comparison type to review country, ASN and network statistics from saved checks.</p>
+        <h2>10. Email Validator</h2><p>Hover over Email Validator and select Email Validator. Enter one address, run the check and review provider results. A result does not prove ownership or consent.</p>
+        <h2>11. Bulk Email Checker</h2><ol><li>Hover over Email Validator and select Bulk Email Checker.</li><li>Paste one address per line or import a TXT / CSV file, then select Check Emails.</li><li>Use Domain filter to narrow the list. Copy Valid, Copy Invalid or Copy Unverified, or export CSV.</li><li>Unverified means the provider did not confirm validity; it does not mean invalid.</li></ol>
+        <h2>12. Custom Reports</h2><ol><li>Hover over Reports and select Custom Reports.</li><li>Choose IP lookup history, proxy history and/or proxy quality analytics.</li><li>Choose the analytics range, then select Build PDF Report or Export CSV Data.</li></ol>
+        <h2>13. API Integrations and Settings</h2><p>Open Settings and select a provider icon to see its setup guide and official account link. Enter its API key and select Validate &amp; Connect. Keep keys private. Without a product license, only Activation Key controls are enabled.</p>
+        <h2>14. About, Privacy, Terms and Contact</h2><p>Use the compact utility links below the main header. User Guide opens this practical guide and its PDF export. Support: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a> | WhatsApp: +92 339 3817860.</p>
+        <h2>15. Accuracy and authorized use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess IP addresses, proxy endpoints and email addresses you own or are authorized to assess.</p>
         """)
         layout.addWidget(guide, 1)
         actions = QHBoxLayout()
@@ -4669,24 +5339,90 @@ class MainWindow(QMainWindow):
                 Spacer(1, 5 * mm),
             ]
             sections = [
-                ("1. First launch and activation", "Read Privacy &amp; Terms and select Agree &amp; Continue. Enter your key in Settings → Activation Key and choose Connect. Without a key, Security News and Help remain available. Activate later from Settings."),
-                ("2. Dashboard and Security News", "Dashboard summarizes saved activity. Security News is available without activation; open a story to visit its publisher."),
-                ("3. IP Lookup", "Enter one IPv4 or IPv6 address, start the lookup, review the consolidated result, network context, approximate location, risk indicators and source coverage, then export a report if needed."),
-                ("4. Proxy Detector", "Enter a supported proxy endpoint. Supply credentials only for a proxy you are authorized to use. Run the check and review connectivity, latency, exit IP and available intelligence."),
-                ("5. History and reports", "Use Previous Lookups for local history. Review proxy quality and network analytics. Export important records before clearing history."),
-                ("6. Bulk Proxy Checker", "Paste or import supported entries, review invalid input warnings, select available timeout/concurrency/filters, start the batch, monitor progress and export results."),
-                ("7. Email Validator", "Enter an email address you are authorized to validate, run the check and review its result. Validation does not prove ownership or consent."),
-                ("8. Settings and API integrations", "Use provider tiles and their setup guidance to connect optional API services. Keep API keys private. The Activation Key section is for your IPVerity product license."),
-                ("9. Accuracy and authorized use", "Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test."),
-                ("10. Support", "Email cypherXSamii@gmail.com or WhatsApp +92 339 3817860. Never send passwords, license-admin secrets, API keys, device tokens or proxy credentials."),
+                ("1. First launch and activation", "When IPVerity opens for the first time, read the Privacy &amp; Terms notice. Select Agree &amp; Continue to accept, or Close to leave protected features locked. To activate later, open Settings → Activation Key, paste the key supplied by the IPVerity owner, then select Connect. One key is assigned to one PC. Security News and the User Guide remain available without activation."),
+                ("2. Dashboard and globe", "Open Dashboard to review saved lookup and proxy activity. Use the activity-range selector to switch between 7 days, 30 days and all saved history. The globe rotates automatically; move the pointer over it to pause, move away to resume, and drag it with the mouse to rotate manually."),
+                ("3. Security News", "Open Security News and choose a category or select Refresh news. The headline list contains text only. Select a headline to open its full report page. Use the fixed back arrow to return to the list. Read the publisher text and image when the feed provides them. At the bottom, select Open Original Site to visit the publisher or Ask AI to ask a question about the story."),
+                ("4. IP Lookup", "Move the pointer over IP Lookup in the top navigation. Select IP Lookup from the menu. Enter one public IPv4 or IPv6 address and start the lookup. Review the consolidated result, approximate location, ASN/network details, risk indicators and source coverage. Use Reports when you want to include the result in a custom export."),
+                ("5. Proxy Detector", "Move the pointer over IP Lookup and select Proxy Detector. Enter a proxy endpoint in a supported format. Add credentials only for a proxy you own or are authorized to test. Start the check and review connection status, response time, exit IP and available risk intelligence."),
+                ("6. Previous Lookups", "Move the pointer over IP Lookup and select Previous Lookups. Search the saved records or use the date filters to narrow the list. Select a record to review it. Saved history is local to this PC; export important records before clearing history."),
+                ("7. Bulk Proxy Checker", "Move the pointer over Bulk Proxy and select Bulk Proxy Checker. Paste a list or use the import control. Review invalid-line warnings, choose the available protocol, IP-version and risk filters, then start the batch. Watch progress and review the working, failed and unrated results. Export the results when complete."),
+                ("8. Auth Proxy Extractor", "Move the pointer over Bulk Proxy and select Auth Proxy Extractor. Paste or import authorized proxy entries containing authentication details. Choose the output format and extraction options shown on screen, review the preview, then copy or export the extracted endpoints. Do not share proxy usernames or passwords."),
+                ("9. Country / ASN / Network", "Move the pointer over Bulk Proxy and select Country / ASN / Network. Choose the available analysis range and comparison type. Review country, ASN and network totals and working percentages. Use this page to compare the saved proxy-test history, not as a live internet-wide census."),
+                ("10. Email Validator", "Move the pointer over Email Validator and select Email Validator. Enter one address and select Check email intelligence. Review the fields returned by the connected service. A provider result is an indicator only; it does not prove that you own the address or have permission to contact it."),
+                ("11. Bulk Email Checker", "Move the pointer over Email Validator and select Bulk Email Checker. Paste one address per line or choose Import TXT / CSV. Select Check Emails and watch the progress bar. Results are separated into Valid, Invalid and Unverified. Enter part of a domain in Domain filter to narrow the table. Use Copy Valid, Copy Invalid or Copy Unverified to copy that group, or Export CSV to save the results. Unverified means the provider did not confirm validity; it is not the same as invalid."),
+                ("12. Custom Reports", "Move the pointer over Reports and select Custom Reports. Tick the sections to include: IP lookup history, proxy checker history, and proxy quality / country / ASN / network analytics. Choose the analytics time range. Select Build PDF Report for a formatted summary or Export CSV Data for the full tabular data. Use the Quick Export controls when you only need the latest IP lookup."),
+                ("13. API Integrations and Settings", "Open Settings to view API integrations. Select a provider tile to read its setup steps and open the provider's official account page. Enter its API key in the provider dialog and use Validate &amp; Connect. Provider icons are shortcuts to their integration tiles; hover or focus a tile to read its name and purpose. Keep API keys private. Without an active product license, only the Activation Key controls are available."),
+                ("14. About, Privacy, Terms and Contact", "Use the compact utility links under the main header to open About, Privacy, Terms, Contact or the User Guide. The User Guide dialog includes an Export Guide with Screenshots (PDF) action. For support, email cypherXSamii@gmail.com or WhatsApp +92 339 3817860. Never send passwords, license-admin secrets, API keys, device tokens or proxy credentials."),
+                ("15. Accuracy and authorized use", "Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Bulk email results depend on the configured provider and may be Unverified. Only assess IP addresses, proxy endpoints and email addresses you own or are authorized to assess."),
             ]
             for heading, body in sections:
                 story.append(Paragraph(heading, styles["Heading2"]))
                 story.append(Paragraph(body, styles["IPVBody"]))
             story.append(Spacer(1, 4 * mm))
+            story.append(Paragraph("Practical screen reference", styles["Heading1"]))
+            story.append(Paragraph(
+                "The following screenshots are captured from the installed IPVerity interface. "
+                "Use them to match each instruction to the correct screen and controls.",
+                styles["IPVBody"],
+            ))
+            from reportlab.platypus import Image as ReportImage
+            original_tab = self.main_tabs.currentIndex()
+            temporary_images: list[Path] = []
+            screenshot_pages = (
+                (0, "Dashboard"),
+                (1, "Security News"),
+                (2, "IP Lookup"),
+                (3, "Proxy Detector"),
+                (4, "Previous Lookups"),
+                (6, "Country / ASN / Network"),
+                (7, "Bulk Proxy Checker"),
+                (8, "Auth Proxy Extractor"),
+                (9, "Email Validator"),
+                (10, "Custom Reports"),
+                (12, "Settings and Activation"),
+                (13, "Bulk Email Checker"),
+            )
+            try:
+                for page_index, page_name in screenshot_pages:
+                    if page_index >= self.main_tabs.count():
+                        continue
+                    self.main_tabs.setCurrentIndex(page_index)
+                    QApplication.processEvents()
+                    page_widget = self.main_tabs.currentWidget()
+                    if page_widget is None:
+                        continue
+                    pixmap = page_widget.grab()
+                    if pixmap.isNull():
+                        continue
+                    image_path = Path(path).with_name(
+                        Path(path).stem + f"-guide-{page_index}.png"
+                    )
+                    if not pixmap.save(str(image_path), "PNG"):
+                        continue
+                    temporary_images.append(image_path)
+                    story.append(Paragraph(page_name, styles["Heading2"]))
+                    max_image_width = 174 * mm
+                    max_image_height = 150 * mm
+                    image_scale = min(
+                        max_image_width / max(1, pixmap.width()),
+                        max_image_height / max(1, pixmap.height()),
+                    )
+                    image_width = pixmap.width() * image_scale
+                    image_height = pixmap.height() * image_scale
+                    story.append(ReportImage(str(image_path), width=image_width, height=image_height))
+                    story.append(Spacer(1, 3 * mm))
+            finally:
+                self.main_tabs.setCurrentIndex(original_tab)
+                QApplication.processEvents()
+            story.append(Spacer(1, 4 * mm))
             story.append(Paragraph("Check. Analyze. Trust. — CypherX Samii", styles["IPVBody"]))
             doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
             doc.build(story)
+            for image_path in temporary_images:
+                try:
+                    image_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
         except Exception as exc:
             QMessageBox.warning(self, "PDF export failed", str(exc))
@@ -4709,6 +5445,7 @@ class MainWindow(QMainWindow):
 
         self.api_provider_tiles = {}
         self.api_provider_status = {}
+        self.api_provider_logo_labels = {}
         self.api_provider_pending = {}
         self.api_provider_dialogs = {}
         self.api_provider_dialog_status = {}
@@ -4739,13 +5476,13 @@ class MainWindow(QMainWindow):
                 % provider["color"]
             )
             logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            logo.setToolTip(provider["name"])
             top.addWidget(logo)
-            name = QLabel(provider["name"])
-            name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
-            name.setWordWrap(True)
-            name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-            top.addWidget(name, 1)
+            top.addStretch(1)
             tile_layout.addLayout(top)
+            tile.setAccessibleName(provider["name"])
+            tile.setToolTip(provider["name"] + " — " + provider["purpose"])
+            self.api_provider_logo_labels[provider_id] = logo
             status = QLabel()
             status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             tile_layout.addWidget(status)
@@ -4775,8 +5512,9 @@ class MainWindow(QMainWindow):
         other_logo.setStyleSheet("background:#475569; color:#ffffff; border-radius:10px; font-size:24px; font-weight:600;")
         other_logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         other_top.addWidget(other_logo)
-        other_name = QLabel("Other API")
-        other_name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
+        other_name = QLabel("＋")
+        other_name.setStyleSheet("font-weight:700; font-size:22px; color:#172b4d;")
+        other_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         other_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.custom_provider_tile_name = other_name
         other_top.addWidget(other_name, 1)
@@ -4788,6 +5526,11 @@ class MainWindow(QMainWindow):
         self.api_provider_grid.addWidget(other_tile, len(PROVIDER_ORDER) // 3, len(PROVIDER_ORDER) % 3)
         self.custom_provider_tile = other_tile
         self._refresh_custom_provider_tile()
+        self._provider_logo_domains = {
+            provider_id: (urlparse(PROVIDER_SETTINGS[provider_id]["signup"]).hostname or "")
+            for provider_id in PROVIDER_ORDER
+        }
+        self._provider_logos_loaded = False
 
         layout.addLayout(self.api_provider_grid)
         local_note = QLabel(
@@ -4879,6 +5622,32 @@ class MainWindow(QMainWindow):
         layout.addStretch()
         return tab
 
+    def _maybe_load_provider_logos(self, page_index: int) -> None:
+        if page_index != 12 or getattr(self, "_provider_logos_loaded", False):
+            return
+        self._provider_logos_loaded = True
+        domains = getattr(self, "_provider_logo_domains", {})
+        if not domains:
+            return
+        self._provider_logo_worker = ProviderLogoWorker(domains, self)
+        self._provider_logo_worker.logos_ready.connect(self._apply_provider_logos)
+        self._provider_logo_worker.finished.connect(self._provider_logo_worker.deleteLater)
+        self._provider_logo_worker.start()
+
+    def _apply_provider_logos(self, logos: dict) -> None:
+        for provider_id, payload in logos.items():
+            label = self.api_provider_logo_labels.get(provider_id)
+            if label is None or not payload:
+                continue
+            pixmap = QPixmap()
+            if pixmap.loadFromData(payload):
+                label.setText("")
+                label.setStyleSheet("background:transparent; border-radius:8px;")
+                label.setPixmap(pixmap.scaled(
+                    38, 38, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                ))
+
     def _provider_credential(self, provider_id: str) -> str | None:
         if provider_id == "ipqualityscore":
             return get_ipqualityscore_key()
@@ -4943,14 +5712,13 @@ class MainWindow(QMainWindow):
             connected = bool(get_provider_key("custom")) and bool(get_provider_key("verified_custom"))
         except CredentialStoreError:
             connected = False
-        custom_name = str(self.preferences.get("custom_provider_name") or "").strip()
         if hasattr(self, "custom_provider_tile_name"):
-            self.custom_provider_tile_name.setText(custom_name or "Other API")
+            self.custom_provider_tile_name.setToolTip("Custom API integration")
         if connected:
             self.custom_provider_tile_status.setText("● Connected")
             self.custom_provider_tile_status.setStyleSheet("color:#15803d; font-weight:600; font-size:11px;")
         else:
-            self.custom_provider_tile_status.setText("Name · API Key · Integrate")
+            self.custom_provider_tile_status.setText("Configure integration")
             self.custom_provider_tile_status.setStyleSheet("color:#64748b; font-size:11px;")
 
     def open_api_provider_dialog(self, provider_id: str) -> None:

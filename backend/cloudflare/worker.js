@@ -820,6 +820,21 @@ const DEFAULT_ARTICLE_HOSTS = [
   "bleepingcomputer.com",
   "cisa.gov",
   "krebsonsecurity.com",
+  "news.google.com",
+  "techcrunch.com",
+  "securityweek.com",
+  "therecord.media",
+  "darkreading.com",
+  "wired.com",
+  "arstechnica.com",
+  "theverge.com",
+  "zdnet.com",
+  "reuters.com",
+  "apnews.com",
+  "bbc.com",
+  "microsoft.com",
+  "blog.google",
+  "cloudflare.com",
 ];
 const articleTextCache = new Map();
 const ARTICLE_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -1211,6 +1226,14 @@ export default {
       }
       if (request.method === "POST" && path === "/v1/devices/enroll") {
         return fail(410, "Open Settings → Activation Key and connect with a valid license key.");
+      }
+
+      if (request.method === "GET" && path === "/v1/news/article") {
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        await rateLimit(env.DB, `news-article-public:${ip}`, 12, 60);
+        const articleUrl = url.searchParams.get("url") || "";
+        const articleContent = await fetchOfficialArticleText(articleUrl, env);
+        return reply(articleContent);
       }
 
       const deviceHash = await authenticate(request, env);
