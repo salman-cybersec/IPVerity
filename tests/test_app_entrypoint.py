@@ -1236,6 +1236,21 @@ def test_unlicensed_settings_only_leave_activation_controls_enabled():
     assert "self.activation_connect_button.setEnabled(True)" in source
 
 
+def test_worker_auth_failures_are_not_mislabeled_as_revoked_activation_tokens():
+    source = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert 'elif path == "/v1/licenses/activate":' in source
+    assert "deploy the current backend/cloudflare/worker.js" in source
+    assert 'elif status == 404:' in source
+
+
+def test_news_feed_preserves_long_article_text_and_publisher_image():
+    feed = Path("src/ipverity/services/news_feed.py").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert '"full_text": _text(article_text or summary, 6000)' in feed
+    assert '"image": str(item.get("image", ""))' in service
+    assert 'data = response.read(2_000_001)' in Path("src/ipverity/app.py").read_text(encoding="utf-8")
+
+
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     status = source.split("def _refresh_support_connection_status", 1)[1].split("def _close_support_ticket_as_resolved", 1)[0]
