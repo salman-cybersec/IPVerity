@@ -96,23 +96,66 @@ jobs:
 
           New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
           $marker = Join-Path $dataDir "installer-preservation-test.txt"
+          $database = Join-Path $dataDir "ipverity.sqlite3"
+          $preferences = Join-Path $dataDir "preferences.json"
           Set-Content -Path $marker -Value "IPVerity user data preservation check" -Encoding UTF8
+          Set-Content -Path $preferences -Value '{"theme":"light","installer_test":"preserve-me"}' -Encoding UTF8
+
+          @'
+          import json, sqlite3, sys
+          path = sys.argv[1]
+          with sqlite3.connect(path) as db:
+              db.execute("CREATE TABLE ip_lookups (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, checked_at TEXT NOT NULL, source TEXT NOT NULL, result_json TEXT NOT NULL)")
+              db.execute("CREATE TABLE proxy_checks (id INTEGER PRIMARY KEY AUTOINCREMENT, checked_at TEXT NOT NULL, proxy TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT NOT NULL)")
+              db.execute("INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)", ("1.1.1.1", "2026-12-09T00:00:00+00:00", "installer-test", json.dumps({"ip":"1.1.1.1","source":"installer-test"})))
+              db.execute("INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)", ("2026-12-09T00:00:00+00:00", "http://127.0.0.1:8080", "working", json.dumps({"proxy":"http://127.0.0.1:8080","status":"working"})))
+          '@ | python - $database
+          if ($LASTEXITCODE -ne 0) { throw "Could not seed the real IPVerity SQLite history database." }
 
           $upgrade = Start-Process -FilePath $setup -ArgumentList $installArgs -Wait -PassThru
           if ($upgrade.ExitCode -ne 0) { throw "In-place upgrade failed with exit code $($upgrade.ExitCode)." }
           if (-not (Test-Path $appExe)) { throw "Application executable is missing after upgrade." }
-          if (-not (Test-Path $marker)) { throw "User data was not preserved during upgrade." }
+          if (-not (Test-Path $marker)) { throw "User data marker was not preserved during upgrade." }
+          if (-not (Test-Path $database)) { throw "SQLite history database was not preserved during upgrade." }
+          if (-not (Test-Path $preferences)) { throw "Preferences were not preserved during upgrade." }
+
+          @'
+          import json, sqlite3, sys
+          with sqlite3.connect(sys.argv[1]) as db:
+              lookups = db.execute("SELECT COUNT(*) FROM ip_lookups WHERE ip='1.1.1.1'").fetchone()[0]
+              proxies = db.execute("SELECT COUNT(*) FROM proxy_checks WHERE proxy='http://127.0.0.1:8080'").fetchone()[0]
+          with open(sys.argv[2], encoding="utf-8") as f:
+              prefs = json.load(f)
+          if lookups != 1 or proxies != 1 or prefs.get("installer_test") != "preserve-me":
+              raise SystemExit("Real lookup/proxy history or preferences changed during upgrade.")
+          '@ | python - $database $preferences
+          if ($LASTEXITCODE -ne 0) { throw "Real user data verification failed after upgrade." }
 
           $uninstaller = Join-Path $appDir "unins000.exe"
           if (-not (Test-Path $uninstaller)) { throw "Inno Setup uninstaller was not created." }
           $remove = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Uninstall failed with exit code $($remove.ExitCode)." }
           if (Test-Path $appDir) { throw "Application install directory still exists after uninstall." }
-          if (-not (Test-Path $marker)) { throw "User data was removed during uninstall." }
+          if (-not (Test-Path $marker)) { throw "User data marker was removed during uninstall." }
+          if (-not (Test-Path $database)) { throw "SQLite history database was removed during uninstall." }
+          if (-not (Test-Path $preferences)) { throw "Preferences were removed during uninstall." }
           if (Test-Path $desktopShortcut) { throw "Desktop shortcut remained after uninstall." }
           if (Test-Path $startShortcut) { throw "Start Menu shortcut remained after uninstall." }
+
+          @'
+          import json, sqlite3, sys
+          with sqlite3.connect(sys.argv[1]) as db:
+              lookups = db.execute("SELECT COUNT(*) FROM ip_lookups WHERE ip='1.1.1.1'").fetchone()[0]
+              proxies = db.execute("SELECT COUNT(*) FROM proxy_checks WHERE proxy='http://127.0.0.1:8080'").fetchone()[0]
+          with open(sys.argv[2], encoding="utf-8") as f:
+              prefs = json.load(f)
+          if lookups != 1 or proxies != 1 or prefs.get("installer_test") != "preserve-me":
+              raise SystemExit("Real lookup/proxy history or preferences changed during uninstall.")
+          '@ | python - $database $preferences
+          if ($LASTEXITCODE -ne 0) { throw "Real user data verification failed after uninstall." }
+
           Remove-Item -Path $dataDir -Recurse -Force
-          Write-Host "Verified fresh install, desktop and Start Menu shortcuts, in-place upgrade, uninstall, and preservation of user data."
+          Write-Host "Verified fresh install, shortcuts, upgrade, uninstall, and preservation of actual SQLite lookup/proxy history plus preferences."
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v6
