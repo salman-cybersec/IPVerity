@@ -2090,7 +2090,7 @@ class MainWindow(QMainWindow):
         utility_link("Privacy", self.show_policy_notice)
         utility_link("Terms", self.show_policy_notice)
         utility_link("Contact", lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
-        utility_link("User Guide", lambda: self.main_tabs.setCurrentIndex(11))
+        utility_link("User Guide", self._show_user_guide_dialog)
         utility_row.addStretch(1)
         root_layout.addLayout(utility_row)
         root_layout.addWidget(tabs)
@@ -2127,6 +2127,27 @@ class MainWindow(QMainWindow):
         self.refresh_dashboard()
         self.refresh_proxy_analytics()
 
+
+    def _show_user_guide_dialog(self) -> None:
+        source = self.help_page_widget.widget() if hasattr(self, "help_page_widget") else None
+        original = source.findChild(QTextEdit) if source is not None else None
+        dialog = QDialog(self)
+        dialog.setWindowTitle("IPVerity — Practical User Guide")
+        dialog.resize(980, 720)
+        layout = QVBoxLayout(dialog)
+        guide = QTextEdit()
+        guide.setReadOnly(True)
+        guide.setHtml(original.toHtml() if original is not None else "<h2>IPVerity User Guide</h2><p>Open the PDF guide from Help Centre.</p>")
+        layout.addWidget(guide, 1)
+        actions = QHBoxLayout()
+        pdf_button = QPushButton("Export Guide with Screenshots (PDF)")
+        pdf_button.clicked.connect(self._export_help_pdf)
+        actions.addWidget(pdf_button)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        actions.addWidget(close_button)
+        layout.addLayout(actions)
+        dialog.exec()
 
     def _position_support_button(self) -> None:
         button = getattr(self, "support_quick_button", None)
@@ -5500,7 +5521,7 @@ class MainWindow(QMainWindow):
             self.custom_provider_tile_status.setText("● Connected")
             self.custom_provider_tile_status.setStyleSheet("color:#15803d; font-weight:600; font-size:11px;")
         else:
-            self.custom_provider_tile_status.setText("Name · API Key · Integrate")
+            self.custom_provider_tile_status.setText("Configure integration")
             self.custom_provider_tile_status.setStyleSheet("color:#64748b; font-size:11px;")
 
     def open_api_provider_dialog(self, provider_id: str) -> None:
