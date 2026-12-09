@@ -358,3 +358,27 @@ def test_legacy_worker_hostname_is_migrated(monkeypatch):
 def test_default_worker_hostname_matches_wrangler_name(monkeypatch):
     monkeypatch.delenv("IPVERITY_SERVICE_URL", raising=False)
     assert private_service.service_base_url() == "https://ipverity-private-service.sa53155810.workers.dev"
+
+
+
+def test_public_news_article_fetch_uses_bounded_worker_route(monkeypatch):
+    observed = {}
+
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        observed.update(method=method, path=path, token=token, timeout=timeout)
+        return {"status": "full_article", "text": "Publisher article text"}
+
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    result = private_service.fetch_news_article_content("https://thehackernews.com/story")
+    assert result == {"status": "full_article", "text": "Publisher article text"}
+    assert observed == {
+        "method": "GET",
+        "path": "/v1/news/article?url=https%3A%2F%2Fthehackernews.com%2Fstory",
+        "token": None,
+        "timeout": 12.0,
+    }
+
+
+def test_public_news_article_fetch_rejects_non_https_urls():
+    with pytest.raises(ValueError, match="HTTPS"):
+        private_service.fetch_news_article_content("http://example.com/story")
