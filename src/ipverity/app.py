@@ -292,12 +292,20 @@ class NewsArticleDialog(QDialog):
         if not url.startswith("https://"):
             self.article_status_label.setText("Publisher text unavailable. Use Open Original Site.")
             return
-        worker = NewsArticleContentWorker(url, self)
+        owner = self.parent()
+        worker = NewsArticleContentWorker(url, owner)
         self._article_content_worker = worker
+        if owner is not None:
+            active = getattr(owner, "_news_article_workers", [])
+            active.append(worker)
+            owner._news_article_workers = active
         worker.content_ready.connect(self._show_article_content)
         worker.content_failed.connect(self._show_article_content_error)
         worker.finished.connect(worker.deleteLater)
-        worker.finished.connect(lambda: setattr(self, "_article_content_worker", None))
+        if owner is not None:
+            worker.finished.connect(lambda w=worker, o=owner: setattr(
+                o, "_news_article_workers", [item for item in getattr(o, "_news_article_workers", []) if item is not w]
+            ))
         worker.start()
 
     def _show_article_content(self, result: dict) -> None:
