@@ -5496,9 +5496,8 @@ class MainWindow(QMainWindow):
             connected = bool(get_provider_key("custom")) and bool(get_provider_key("verified_custom"))
         except CredentialStoreError:
             connected = False
-        custom_name = str(self.preferences.get("custom_provider_name") or "").strip()
         if hasattr(self, "custom_provider_tile_name"):
-            self.custom_provider_tile_name.setText(custom_name or "Other API")
+            self.custom_provider_tile_name.setToolTip("Custom API integration")
         if connected:
             self.custom_provider_tile_status.setText("● Connected")
             self.custom_provider_tile_status.setStyleSheet("color:#15803d; font-weight:600; font-size:11px;")
