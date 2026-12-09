@@ -1431,6 +1431,31 @@ class FFraudEmailWorker(QObject):
             self.failed.emit(str(exc)[:220])
 
 
+class ProviderLogoWorker(QThread):
+    """Fetch official-site favicons off the UI thread for the integrations grid."""
+
+    logos_ready = Signal(dict)
+
+    def __init__(self, providers: dict[str, str], parent=None) -> None:
+        super().__init__(parent)
+        self.providers = dict(providers)
+
+    def run(self) -> None:
+        def fetch(item):
+            provider_id, domain = item
+            url = "https://www.google.com/s2/favicons?domain=" + domain + "&sz=128"
+            try:
+                request = Request(url, headers={"User-Agent": "IPVerity/0.2"})
+                with urlopen(request, timeout=4.0) as response:
+                    payload = response.read(128_000)
+                return provider_id, payload
+            except Exception:
+                return provider_id, b""
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            logos = dict(executor.map(fetch, self.providers.items()))
+        self.logos_ready.emit(logos)
+
+
 class BulkEmailCheckWorker(QObject):
     finished = Signal(list)
     failed = Signal(str)
@@ -5211,6 +5236,7 @@ class MainWindow(QMainWindow):
 
         self.api_provider_tiles = {}
         self.api_provider_status = {}
+        self.api_provider_logo_labels = {}
         self.api_provider_pending = {}
         self.api_provider_dialogs = {}
         self.api_provider_dialog_status = {}
@@ -5241,13 +5267,13 @@ class MainWindow(QMainWindow):
                 % provider["color"]
             )
             logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            logo.setToolTip(provider["name"])
             top.addWidget(logo)
-            name = QLabel(provider["name"])
-            name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
-            name.setWordWrap(True)
-            name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-            top.addWidget(name, 1)
+            top.addStretch(1)
             tile_layout.addLayout(top)
+            tile.setAccessibleName(provider["name"])
+            tile.setToolTip(provider["name"] + " — " + provider["purpose"])
+            self.api_provider_logo_labels[provider_id] = logo
             status = QLabel()
             status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             tile_layout.addWidget(status)
@@ -5277,8 +5303,9 @@ class MainWindow(QMainWindow):
         other_logo.setStyleSheet("background:#475569; color:#ffffff; border-radius:10px; font-size:24px; font-weight:600;")
         other_logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         other_top.addWidget(other_logo)
-        other_name = QLabel("Other API")
-        other_name.setStyleSheet("font-weight:700; font-size:13px; color:#172b4d;")
+        other_name = QLabel("＋")
+        other_name.setStyleSheet("font-weight:700; font-size:22px; color:#172b4d;")
+        other_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         other_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.custom_provider_tile_name = other_name
         other_top.addWidget(other_name, 1)
@@ -5290,6 +5317,16 @@ class MainWindow(QMainWindow):
         self.api_provider_grid.addWidget(other_tile, len(PROVIDER_ORDER) // 3, len(PROVIDER_ORDER) % 3)
         self.custom_provider_tile = other_tile
         self._refresh_custom_provider_tile()
+        logo_domains = {
+            provider_id: (urlparse(PROVIDER_SETTINGS[provider_id]["signup"]).hostname or "")
+            for provider_id in PROVIDER_ORDER
+        }
+        self._provider_logo_worker = ProviderLogoWorker(
+            {provider_id: domain for provider_id, domain in logo_domains.items() if domain}, self
+        )
+        self._provider_logo_worker.logos_ready.connect(self._apply_provider_logos)
+        self._provider_logo_worker.finished.connect(self._provider_logo_worker.deleteLater)
+        self._provider_logo_worker.start()
 
         layout.addLayout(self.api_provider_grid)
         local_note = QLabel(
@@ -5380,6 +5417,20 @@ class MainWindow(QMainWindow):
 
         layout.addStretch()
         return tab
+
+    def _apply_provider_logos(self, logos: dict) -> None:
+        for provider_id, payload in logos.items():
+            label = self.api_provider_logo_labels.get(provider_id)
+            if label is None or not payload:
+                continue
+            pixmap = QPixmap()
+            if pixmap.loadFromData(payload):
+                label.setText("")
+                label.setStyleSheet("background:transparent; border-radius:8px;")
+                label.setPixmap(pixmap.scaled(
+                    38, 38, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                ))
 
     def _provider_credential(self, provider_id: str) -> str | None:
         if provider_id == "ipqualityscore":
