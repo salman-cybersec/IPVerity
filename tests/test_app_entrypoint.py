@@ -1166,12 +1166,27 @@ def test_activation_key_is_last_settings_section_and_connect_remove_are_wired():
     assert "self.activation_remove_button.clicked.connect(self.remove_activation_key)" in settings
 
 
-def test_unlicensed_app_keeps_only_settings_available_and_support_locked():
+def test_unlicensed_app_keeps_navigation_news_help_and_activation_reachable():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "def _apply_access_gate(self)" in source
-    assert "tabs.setTabEnabled(index, self._license_active or index == settings_index)" in source
-    assert "Activate IPVerity with a valid key before using Support." in source
+    assert "tabs.setEnabled(True)" in source
+    assert "allowed = (self._license_active and policy_accepted) or index in {1, 11} or index == settings_index" in source
+    assert "self.activation_key_input.setEnabled(True)" in source
+    assert "self.activation_connect_button.setEnabled(True)" in source
+    assert "self.support_quick_button.setEnabled(self._license_active)" in source
+    assert "Activation required to run this feature." in source
     assert "self._refresh_license_status()" in source
+
+
+def test_first_run_legal_page_and_help_centre_are_present():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _show_first_run_policy(self)" in source
+    assert "dialog.showMaximized()" in source
+    assert "Agree & Continue" in source
+    assert "def _policy_html(self)" in source
+    assert "def _build_help_tab(self)" in source
+    assert "def _export_help_pdf(self)" in source
+    assert 'tabs.addTab(self.help_page_widget, "Help")' in source
 
 
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
