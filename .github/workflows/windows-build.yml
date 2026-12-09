@@ -105,8 +105,8 @@ jobs:
           import json, sqlite3, sys
           path = sys.argv[1]
           with sqlite3.connect(path) as db:
-              db.execute("CREATE TABLE ip_lookups (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, checked_at TEXT NOT NULL, source TEXT NOT NULL, result_json TEXT NOT NULL)")
-              db.execute("CREATE TABLE proxy_checks (id INTEGER PRIMARY KEY AUTOINCREMENT, checked_at TEXT NOT NULL, proxy TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT NOT NULL)")
+              db.execute("CREATE TABLE IF NOT EXISTS ip_lookups (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, checked_at TEXT NOT NULL, source TEXT NOT NULL, result_json TEXT NOT NULL)")
+              db.execute("CREATE TABLE IF NOT EXISTS proxy_checks (id INTEGER PRIMARY KEY AUTOINCREMENT, checked_at TEXT NOT NULL, proxy TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT NOT NULL)")
               db.execute("INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)", ("1.1.1.1", "2026-12-09T00:00:00+00:00", "installer-test", json.dumps({"ip":"1.1.1.1","source":"installer-test"})))
               db.execute("INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)", ("2026-12-09T00:00:00+00:00", "http://127.0.0.1:8080", "working", json.dumps({"proxy":"http://127.0.0.1:8080","status":"working"})))
           '@ | python - $database
