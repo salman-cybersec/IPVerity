@@ -3092,11 +3092,35 @@ class MainWindow(QMainWindow):
         self.activation_status_label.setText("Checking license status with IPVerity…")
         worker = _LicenseStatusWorker(token, self)
         self._license_status_worker = worker
-        worker.succeeded.connect(self._license_status_succeeded)
-        worker.failed.connect(self._license_status_failed)
+        # A status request can outlive a reactivation. Ignore its result if
+        # the saved device token has changed while the request was in flight.
+        worker.succeeded.connect(
+            lambda info, checked_token=token: self._license_status_succeeded_for_token(checked_token, info)
+        )
+        worker.failed.connect(
+            lambda message, checked_token=token: self._license_status_failed_for_token(checked_token, message)
+        )
         worker.finished.connect(worker.deleteLater)
         worker.finished.connect(self._license_status_finished)
         worker.start()
+
+    def _license_status_succeeded_for_token(self, checked_token: str, license_info: dict) -> None:
+        try:
+            current_token = get_private_device_token()
+        except Exception:
+            return
+        if current_token != checked_token:
+            return
+        self._license_status_succeeded(license_info)
+
+    def _license_status_failed_for_token(self, checked_token: str, message: str) -> None:
+        try:
+            current_token = get_private_device_token()
+        except Exception:
+            return
+        if current_token != checked_token:
+            return
+        self._license_status_failed(message)
 
     def _license_status_succeeded(self, license_info: dict) -> None:
         self._license_info = dict(license_info)
