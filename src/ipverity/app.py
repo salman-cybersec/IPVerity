@@ -24,7 +24,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinea
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
-    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu, QToolButton,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -1431,6 +1431,49 @@ class FFraudEmailWorker(QObject):
             self.failed.emit(str(exc)[:220])
 
 
+class BulkEmailCheckWorker(QObject):
+    finished = Signal(list)
+    failed = Signal(str)
+    progress = Signal(int, int)
+
+    def __init__(self, emails: list[str], api_key: str | None = None) -> None:
+        super().__init__()
+        self.emails = list(emails)
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            from ipverity.services.ffraud import lookup_email
+            rows: list[dict[str, Any]] = []
+            total = len(self.emails)
+            for index, address in enumerate(self.emails, 1):
+                domain = address.rsplit("@", 1)[-1].casefold() if "@" in address else ""
+                try:
+                    result = lookup_email(address, api_key=self.api_key, timeout=10.0)
+                    explicit = next((result.get(key) for key in (
+                        "is_valid", "valid", "email_valid", "deliverable"
+                    ) if isinstance(result.get(key), bool)), None)
+                    status = "Valid" if explicit is True else "Invalid" if explicit is False else "Unverified"
+                    rows.append({"email": address, "domain": domain, "status": status,
+                                 "detail": str(result.get("reason") or result.get("message") or "Provider response received")[:180]})
+                except Exception as exc:
+                    rows.append({"email": address, "domain": domain, "status": "Unverified",
+                                 "detail": str(exc)[:180]})
+                self.progress.emit(index, total)
+            self.finished.emit(rows)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:220])
+
+
+class HoverMenuButton(QToolButton):
+    """Navigation menu that opens when the pointer reaches its tab."""
+
+    def enterEvent(self, event) -> None:
+        if self.menu() is not None:
+            self.showMenu()
+        super().enterEvent(event)
+
+
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
     connectivity_ready = Signal(list, list)
@@ -1938,6 +1981,8 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.help_page_widget, "Help")
         self.settings_page_widget = self._scroll_page(self._build_settings_tab())
         tabs.addTab(self.settings_page_widget, "Settings")
+        self.bulk_email_page_widget = self._scroll_page(self._build_bulk_email_tab())
+        tabs.addTab(self.bulk_email_page_widget, "Bulk Email Checker")
         support_page = self._scroll_page(self._build_support_tab())
         self.support_dialog = QDialog(self)
         self.support_dialog.setWindowTitle("IPVerity Support")
@@ -1964,6 +2009,63 @@ class MainWindow(QMainWindow):
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
         self.main_tabs.currentChanged.connect(self._show_license_navigation_notice)
+        # Keep the existing page widgets but replace the crowded tab strip with grouped navigation.
+        self.main_tabs.tabBar().hide()
+        self.main_tabs.tabBar().setTabVisible(5, False)   # Daily Proxy Connectivity is retired.
+        self.main_tabs.tabBar().setTabVisible(11, False)  # Help is available from the utility links.
+        nav_frame = QFrame()
+        nav_frame.setObjectName("panel")
+        nav_layout = QHBoxLayout(nav_frame)
+        nav_layout.setContentsMargins(8, 5, 8, 5)
+        nav_layout.setSpacing(6)
+        nav_style = (
+            "QToolButton { color:#26364b; background:transparent; border:0; border-radius:6px; "
+            "padding:8px 11px; font-size:12px; }"
+            "QToolButton:hover { background:#edf2f8; color:#b91c1c; }"
+        )
+        def add_page_nav(label: str, page_index: int) -> None:
+            button = QToolButton()
+            button.setText(label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(nav_style)
+            button.clicked.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
+            nav_layout.addWidget(button)
+        def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
+            button = HoverMenuButton()
+            button.setText(label + "  ▾")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(nav_style)
+            menu = QMenu(button)
+            for entry_label, page_index in entries:
+                action = menu.addAction(entry_label)
+                action.triggered.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
+            button.setMenu(menu)
+            nav_layout.addWidget(button)
+        add_page_nav("Dashboard", 0)
+        add_page_nav("Security News", 1)
+        add_group_nav("IP Lookup", [("IP Lookup", 2), ("Proxy Detector", 3), ("Previous Lookups", 4)])
+        add_group_nav("Bulk Proxy", [("Bulk Proxy Checker", 7), ("Auth Proxy Extractor", 8), ("Country / ASN / Network", 6)])
+        add_group_nav("Email Validator", [("Email Validator", 9), ("Bulk Email Checker", 13)])
+        add_group_nav("Reports", [("Custom Reports", 10)])
+        add_page_nav("Settings", 12)
+        nav_layout.addStretch(1)
+        root_layout.addWidget(nav_frame)
+        utility_row = QHBoxLayout()
+        utility_row.setSpacing(4)
+        def utility_link(label: str, callback) -> None:
+            link = QPushButton(label)
+            link.setFlat(True)
+            link.setCursor(Qt.CursorShape.PointingHandCursor)
+            link.setStyleSheet("QPushButton { color:#52647a; border:0; padding:2px 7px; font-size:10px; } QPushButton:hover { color:#b91c1c; text-decoration:underline; }")
+            link.clicked.connect(callback)
+            utility_row.addWidget(link)
+        utility_link("About", self.show_about)
+        utility_link("Privacy", self.show_policy_notice)
+        utility_link("Terms", self.show_policy_notice)
+        utility_link("Contact", lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
+        utility_link("User Guide", lambda: self.main_tabs.setCurrentIndex(11))
+        utility_row.addStretch(1)
+        root_layout.addLayout(utility_row)
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -1988,16 +2090,6 @@ class MainWindow(QMainWindow):
         self.support_toast_timer = QTimer(self)
         self.support_toast_timer.setSingleShot(True)
         self.support_toast_timer.timeout.connect(self._hide_support_toast)
-
-        help_menu = self.menuBar().addMenu("Help")
-        about_action = help_menu.addAction("About IPVerity")
-        about_action.triggered.connect(self.show_about)
-        support_action = help_menu.addAction("Contact support — cypherxsamii@gmail.com")
-        support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
-        policy_action = help_menu.addAction("Privacy & Terms")
-        policy_action.triggered.connect(self.show_policy_notice)
-        guide_action = help_menu.addAction("User Guide")
-        guide_action.triggered.connect(lambda: self.main_tabs.setCurrentWidget(self.help_page_widget))
 
         self.apply_theme(self.preferences.get("theme", "Light"))
         if self.preferences.get("policy_accepted_version") != "2026-12-09-policy-v1":
@@ -4348,6 +4440,164 @@ class MainWindow(QMainWindow):
         self.network_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.network_table, 1)
         return tab
+
+    def _build_bulk_email_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        title = QLabel("Bulk Email Checker")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        note = QLabel(
+            "Paste a list or import a text/CSV file. IPVerity checks each address with the configured FFraud email service, "
+            "then separates provider-confirmed valid, invalid and unverified results."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.bulk_email_input = QTextEdit()
+        self.bulk_email_input.setPlaceholderText("Paste email addresses here — one address per line")
+        self.bulk_email_input.setMinimumHeight(150)
+        layout.addWidget(self.bulk_email_input)
+        controls = QHBoxLayout()
+        import_button = QPushButton("Import TXT / CSV")
+        import_button.clicked.connect(self.import_bulk_emails)
+        controls.addWidget(import_button)
+        self.bulk_email_check_button = QPushButton("Check Emails")
+        self.bulk_email_check_button.clicked.connect(self.start_bulk_email_check)
+        controls.addWidget(self.bulk_email_check_button)
+        self.bulk_email_progress = QProgressBar()
+        self.bulk_email_progress.setRange(0, 100)
+        self.bulk_email_progress.setValue(0)
+        controls.addWidget(self.bulk_email_progress, 1)
+        layout.addLayout(controls)
+        filter_row = QHBoxLayout()
+        filter_row.addWidget(QLabel("Domain filter"))
+        self.bulk_email_domain_filter = QLineEdit()
+        self.bulk_email_domain_filter.setPlaceholderText("e.g. company.com")
+        self.bulk_email_domain_filter.textChanged.connect(self.render_bulk_email_results)
+        filter_row.addWidget(self.bulk_email_domain_filter, 1)
+        layout.addLayout(filter_row)
+        self.bulk_email_status = QLabel("No bulk email check has been run.")
+        self.bulk_email_status.setObjectName("muted")
+        layout.addWidget(self.bulk_email_status)
+        self.bulk_email_table = QTableWidget(0, 4)
+        self.bulk_email_table.setHorizontalHeaderLabels(["EMAIL", "DOMAIN", "RESULT", "DETAIL"])
+        self.bulk_email_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.bulk_email_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.bulk_email_table.setAlternatingRowColors(True)
+        self.bulk_email_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.bulk_email_table.verticalHeader().setVisible(False)
+        layout.addWidget(self.bulk_email_table, 1)
+        exports = QHBoxLayout()
+        for label, status in (("Copy Valid", "Valid"), ("Copy Invalid", "Invalid"), ("Copy Unverified", "Unverified")):
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, value=status: self.copy_bulk_email_results(value))
+            exports.addWidget(button)
+        csv_button = QPushButton("Export CSV")
+        csv_button.clicked.connect(self.export_bulk_email_csv)
+        exports.addWidget(csv_button)
+        layout.addLayout(exports)
+        self._bulk_email_results: list[dict[str, str]] = []
+        return page
+
+    def import_bulk_emails(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import email list", "", "Text / CSV files (*.txt *.csv);;All files (*.*)")
+        if not path:
+            return
+        try:
+            content = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+            existing = self.bulk_email_input.toPlainText().strip()
+            self.bulk_email_input.setPlainText((existing + "\n" if existing else "") + content)
+            self.bulk_email_status.setText("Imported email list: " + Path(path).name)
+        except OSError as exc:
+            QMessageBox.warning(self, "Import failed", str(exc))
+
+    def start_bulk_email_check(self) -> None:
+        raw = self.bulk_email_input.toPlainText()
+        addresses = []
+        seen = set()
+        for token in raw.replace(",", "\n").replace(";", "\n").splitlines():
+            value = token.strip().strip('"').strip("'")
+            if value and value not in seen:
+                seen.add(value)
+                addresses.append(value)
+        if not addresses:
+            self.bulk_email_status.setText("Paste or import at least one email address.")
+            return
+        if len(addresses) > 100:
+            self.bulk_email_status.setText("Maximum 100 addresses per run. Split the list into smaller batches.")
+            return
+        valid_format = [value for value in addresses if "@" in value and value.count("@") == 1 and "." in value.rsplit("@", 1)[-1] and not any(ch.isspace() for ch in value)]
+        invalid_format = [{"email": value, "domain": value.rsplit("@", 1)[-1] if "@" in value else "", "status": "Invalid", "detail": "Invalid email format"} for value in addresses if value not in valid_format]
+        if not valid_format:
+            self._bulk_email_results = invalid_format
+            self.render_bulk_email_results()
+            self.bulk_email_status.setText(f"Completed: {len(invalid_format)} invalid-format addresses.")
+            return
+        try:
+            api_key = get_ffraud_key()
+        except CredentialStoreError:
+            api_key = None
+        self.bulk_email_check_button.setEnabled(False)
+        self.bulk_email_progress.setRange(0, len(valid_format))
+        self.bulk_email_progress.setValue(0)
+        self.bulk_email_status.setText(f"Checking {len(valid_format)} addresses with the email-intelligence service…")
+        worker = BulkEmailCheckWorker(valid_format, api_key)
+        self._start_thread(worker, lambda rows: self._bulk_email_check_finished(rows, invalid_format),
+                           self._bulk_email_check_failed)
+
+    def _bulk_email_progress_changed(self, current: int, total: int) -> None:
+        self.bulk_email_progress.setRange(0, max(1, total))
+        self.bulk_email_progress.setValue(current)
+
+    def _bulk_email_check_finished(self, rows: list[dict[str, Any]], invalid_format: list[dict[str, str]]) -> None:
+        self._bulk_email_results = invalid_format + [dict(row) for row in rows]
+        self.bulk_email_check_button.setEnabled(True)
+        self.render_bulk_email_results()
+        counts = {status: sum(row.get("status") == status for row in self._bulk_email_results)
+                  for status in ("Valid", "Invalid", "Unverified")}
+        self.bulk_email_status.setText(
+            f"Completed {len(self._bulk_email_results)} addresses · Valid {counts['Valid']} · "
+            f"Invalid {counts['Invalid']} · Unverified {counts['Unverified']}"
+        )
+
+    def _bulk_email_check_failed(self, message: str) -> None:
+        self.bulk_email_check_button.setEnabled(True)
+        self.bulk_email_status.setText("Bulk check failed: " + str(message)[:220])
+
+    def render_bulk_email_results(self, *_args) -> None:
+        rows = list(getattr(self, "_bulk_email_results", []))
+        domain_filter = self.bulk_email_domain_filter.text().strip().casefold() if hasattr(self, "bulk_email_domain_filter") else ""
+        if domain_filter:
+            rows = [row for row in rows if domain_filter in str(row.get("domain", "")).casefold()]
+        self.bulk_email_table.setRowCount(len(rows))
+        for row_index, row in enumerate(rows):
+            values = [row.get("email", ""), row.get("domain", ""), row.get("status", "Unverified"), row.get("detail", "")]
+            for column, value in enumerate(values):
+                self.bulk_email_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+
+    def copy_bulk_email_results(self, status: str) -> None:
+        domain_filter = self.bulk_email_domain_filter.text().strip().casefold()
+        values = [row["email"] for row in self._bulk_email_results
+                  if row.get("status") == status and (not domain_filter or domain_filter in row.get("domain", "").casefold())]
+        QApplication.clipboard().setText("\n".join(values))
+        self.bulk_email_status.setText(f"Copied {len(values)} {status.lower()} addresses.")
+
+    def export_bulk_email_csv(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Export bulk email results", "IPVerity-Bulk-Email-Results.csv", "CSV files (*.csv)")
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["Email", "Domain", "Result", "Detail"])
+                for row in self._bulk_email_results:
+                    writer.writerow([row.get("email", ""), row.get("domain", ""), row.get("status", ""), row.get("detail", "")])
+            self.bulk_email_status.setText("CSV exported: " + path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
 
     def _build_email_validator_tab(self) -> QWidget:
         page = QWidget()
