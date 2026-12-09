@@ -1251,6 +1251,22 @@ def test_news_feed_preserves_long_article_text_and_publisher_image():
     assert 'data = response.read(2_000_001)' in Path("src/ipverity/app.py").read_text(encoding="utf-8")
 
 
+def test_globe_uses_public_domain_country_boundaries_and_labels():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    data = Path("src/ipverity/world_countries.py").read_text(encoding="utf-8")
+    assert "from ipverity.world_countries import COUNTRY_DATA" in source
+    assert "for country in COUNTRY_DATA" in source
+    assert "painter.drawText(point, str(name))" in source
+    assert "Natural Earth" in data
+
+
+def test_navigation_user_guide_link_opens_compact_dialog():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'utility_link("User Guide", self._show_user_guide_dialog)' in source
+    assert "def _show_user_guide_dialog(self)" in source
+    assert "Export Guide with Screenshots (PDF)" in source
+
+
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     status = source.split("def _refresh_support_connection_status", 1)[1].split("def _close_support_ticket_as_resolved", 1)[0]
