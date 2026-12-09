@@ -2595,17 +2595,31 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
     def _apply_access_gate(self) -> None:
-        """Keep all navigation reachable so customers can read News, Help and activate."""
+        """Keep tabs navigable while disabling protected controls until activation."""
         tabs = getattr(self, "main_tabs", None)
         if tabs is None:
             return
         tabs.setEnabled(True)
+        settings_index = tabs.indexOf(getattr(self, "settings_page_widget", None))
         for index in range(tabs.count()):
             tabs.setTabEnabled(index, True)
-        if hasattr(self, "support_quick_button"):
-            self.support_quick_button.setEnabled(True)
-        if hasattr(self, "activation_remove_button"):
+            page = tabs.widget(index)
+            if page is None:
+                continue
+            allowed = self._license_active or index == 1 or index == settings_index
+            for control in page.findChildren(QWidget):
+                if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
+                    control.setEnabled(allowed)
+        # Keep only the license controls available in Settings while unactivated.
+        if settings_index >= 0 and hasattr(self, "activation_key_input"):
+            group = self.activation_key_input.parentWidget()
+            if group is not None:
+                group.setEnabled(True)
+            self.activation_key_input.setEnabled(True)
+            self.activation_connect_button.setEnabled(True)
             self.activation_remove_button.setEnabled(self._license_active)
+        if hasattr(self, "support_quick_button"):
+            self.support_quick_button.setEnabled(self._license_active)
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
