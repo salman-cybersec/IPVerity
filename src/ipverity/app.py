@@ -2046,7 +2046,28 @@ class MainWindow(QMainWindow):
         retry_timer = getattr(self, "_support_email_retry_timer", None)
         if retry_timer is not None:
             retry_timer.stop()
+        background_workers = []
+        logo_worker = getattr(self, "_provider_logo_worker", None)
+        if logo_worker is not None:
+            background_workers.append(logo_worker)
+        background_workers.extend(getattr(self, "_news_article_workers", []))
+        running = [worker for worker in background_workers if worker is not None and worker.isRunning()]
+        if running:
+            event.ignore()
+            if not getattr(self, "_close_after_background_workers", False):
+                self._close_after_background_workers = True
+                for worker in running:
+                    worker.finished.connect(self._close_when_background_workers_done)
+            return
         event.accept()
+
+    def _close_when_background_workers_done(self) -> None:
+        workers = [getattr(self, "_provider_logo_worker", None)]
+        workers.extend(getattr(self, "_news_article_workers", []))
+        if any(worker is not None and worker.isRunning() for worker in workers):
+            return
+        self._close_after_background_workers = False
+        self.close()
 
     def _close_after_support_email_worker(self) -> None:
         self._close_after_support_email = False
