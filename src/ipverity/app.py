@@ -5253,10 +5253,14 @@ class MainWindow(QMainWindow):
                 (1, "Security News"),
                 (2, "IP Lookup"),
                 (3, "Proxy Detector"),
+                (4, "Previous Lookups"),
+                (6, "Country / ASN / Network"),
                 (7, "Bulk Proxy Checker"),
+                (8, "Auth Proxy Extractor"),
                 (9, "Email Validator"),
-                (10, "Reports"),
+                (10, "Custom Reports"),
                 (12, "Settings and Activation"),
+                (13, "Bulk Email Checker"),
             )
             try:
                 for page_index, page_name in screenshot_pages:
