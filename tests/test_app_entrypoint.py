@@ -1267,6 +1267,14 @@ def test_navigation_user_guide_link_opens_compact_dialog():
     assert "Export Guide with Screenshots (PDF)" in source
 
 
+def test_private_service_migrates_legacy_worker_hostname():
+    config = Path("src/ipverity/build_config.py").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert "https://ipverity-private-service.sa53155810.workers.dev" in config
+    assert "winter-sky-b9acip-verity-private-service.sa53155810.workers.dev" in service
+    assert "value = DEFAULT_PRIVATE_SERVICE_URL.rstrip(\"/\")" in service
+
+
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     status = source.split("def _refresh_support_connection_status", 1)[1].split("def _close_support_ticket_as_resolved", 1)[0]
