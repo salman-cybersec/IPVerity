@@ -18,6 +18,13 @@ class PrivateServiceError(RuntimeError):
 
 def service_base_url() -> str | None:
     value = (os.getenv("IPVERITY_SERVICE_URL", "").strip() or DEFAULT_PRIVATE_SERVICE_URL).strip().rstrip("/")
+    # Migrate the previous Worker hostname transparently; the deployed Worker
+    # and wrangler.toml now use the canonical ipverity-private-service name.
+    legacy_hosts = {
+        "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev",
+    }
+    if value in legacy_hosts:
+        value = DEFAULT_PRIVATE_SERVICE_URL.rstrip("/")
     if not value:
         return None
     parsed = urlparse(value)
