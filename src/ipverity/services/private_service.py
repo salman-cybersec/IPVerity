@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from urllib.parse import quote
 import re
 from urllib.parse import urlparse
 
@@ -218,6 +219,23 @@ def ask_news_assistant(article: dict, messages: list[dict], *, device_token: str
         "topic": str(result.get("topic") or "news_ai"),
         "usage": result.get("usage") if isinstance(result.get("usage"), dict) else {},
     }
+
+def fetch_news_article_content(article_url: str, *, timeout: float = 12.0) -> dict:
+    """Retrieve bounded article text from a publisher allowed by the Worker policy."""
+    from urllib.parse import urlparse
+    parsed = urlparse(str(article_url).strip())
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("A valid HTTPS publisher URL is required.")
+    result = _request(
+        "GET", "/v1/news/article?url=" + quote(article_url, safe=""),
+        timeout=timeout,
+    )
+    if not isinstance(result, dict):
+        raise PrivateServiceError("The news article service returned an invalid response.")
+    status = str(result.get("status") or "summary_only_unavailable")[:80]
+    text = str(result.get("text") or "")[:12000]
+    return {"status": status, "text": text}
+
 
 def fetch_central_security_news(*, device_token: str) -> dict:
     """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
