@@ -177,7 +177,7 @@ async function exportActivityCsv(){
    const details=x.action==='license.renamed'?[d.previous_name,d.new_name].filter(Boolean).join(' -> '):(d.trial_days?'Trial: '+d.trial_days+' days':'');
    return [x.created_at||'',x.action||'',x.actor||'',x.customer_name||'',x.key_hint||'',plan,x.status||'',x.device_label||'',details];
   });
-   const csv='\uFEFF'+[headers,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n');
+   const csv='\\uFEFF'+[headers,...rows].map(row=>row.map(csvCell).join(',')).join('\\r\\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
   a.href=url;a.download='ipverity-license-activity-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
   say('Exported '+rows.length+' activity events to CSV.'+(total>5000?' The export is limited to the latest 5,000 matching events.':''));
