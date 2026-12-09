@@ -217,7 +217,8 @@ def fetch_central_security_news(*, device_token: str) -> dict:
         safe_items.append({
             "title": str(item.get("title", "Untitled story"))[:180],
             "url": url,
-            "summary": str(item.get("summary", ""))[:360],
+            "summary": str(item.get("summary", ""))[:600],
+            "full_text": str(item.get("full_text", ""))[:6000],
             "published": str(item.get("published", ""))[:80],
             "source": str(item.get("source", "News feed"))[:100],
             "image": str(item.get("image", ""))[:2048]
