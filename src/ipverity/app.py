@@ -5261,7 +5261,7 @@ class MainWindow(QMainWindow):
         <h2>13. API Integrations and Settings</h2><p>Open Settings and select a provider icon to see its setup guide and official account link. Enter its API key and select Validate &amp; Connect. Keep keys private. Without a product license, only Activation Key controls are enabled.</p>
         <h2>14. About, Privacy, Terms and Contact</h2><p>Use the compact utility links below the main header. User Guide opens this practical guide and its PDF export. Support: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a> | WhatsApp: +92 339 3817860.</p>
         <h2>15. Accuracy and authorized use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess IP addresses, proxy endpoints and email addresses you own or are authorized to assess.</p>
-        """))
+        """)
         layout.addWidget(guide, 1)
         actions = QHBoxLayout()
         policy = QPushButton("Privacy & Terms")
