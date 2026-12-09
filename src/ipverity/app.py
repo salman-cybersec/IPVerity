@@ -4619,9 +4619,59 @@ class MainWindow(QMainWindow):
         policy = QPushButton("Privacy & Terms")
         policy.clicked.connect(self.show_policy_notice)
         actions.addWidget(policy)
+        pdf_button = QPushButton("Export Practical User Guide PDF")
+        pdf_button.clicked.connect(self._export_help_pdf)
+        actions.addWidget(pdf_button)
         actions.addStretch()
         layout.addLayout(actions)
         return page
+
+    def _export_help_pdf(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save IPVerity Practical User Guide", "IPVerity-Practical-User-Guide.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.enums import TA_LEFT
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import mm
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            styles = getSampleStyleSheet()
+            styles.add(ParagraphStyle(name="IPVTitle", parent=styles["Title"], textColor=colors.HexColor("#b91c1c"), alignment=TA_LEFT))
+            styles.add(ParagraphStyle(name="IPVBody", parent=styles["BodyText"], leading=15, spaceAfter=7))
+            story = [
+                Paragraph("IPVerity — Practical User Guide", styles["IPVTitle"]),
+                Paragraph("IP Intelligence &amp; Quality Analysis | Published by CypherX Samii", styles["IPVBody"]),
+                Paragraph("Support: cypherXSamii@gmail.com | WhatsApp: +92 339 3817860", styles["IPVBody"]),
+                Spacer(1, 5 * mm),
+            ]
+            sections = [
+                ("1. First launch and activation", "Read Privacy &amp; Terms and select Agree &amp; Continue. Enter your key in Settings → Activation Key and choose Connect. Without a key, Security News and Help remain available. Activate later from Settings."),
+                ("2. Dashboard and Security News", "Dashboard summarizes saved activity. Security News is available without activation; open a story to visit its publisher."),
+                ("3. IP Lookup", "Enter one IPv4 or IPv6 address, start the lookup, review the consolidated result, network context, approximate location, risk indicators and source coverage, then export a report if needed."),
+                ("4. Proxy Detector", "Enter a supported proxy endpoint. Supply credentials only for a proxy you are authorized to use. Run the check and review connectivity, latency, exit IP and available intelligence."),
+                ("5. History and reports", "Use Previous Lookups for local history. Review proxy quality and network analytics. Export important records before clearing history."),
+                ("6. Bulk Proxy Checker", "Paste or import supported entries, review invalid input warnings, select available timeout/concurrency/filters, start the batch, monitor progress and export results."),
+                ("7. Email Validator", "Enter an email address you are authorized to validate, run the check and review its result. Validation does not prove ownership or consent."),
+                ("8. Settings and API integrations", "Use provider tiles and their setup guidance to connect optional API services. Keep API keys private. The Activation Key section is for your IPVerity product license."),
+                ("9. Accuracy and authorized use", "Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test."),
+                ("10. Support", "Email cypherXSamii@gmail.com or WhatsApp +92 339 3817860. Never send passwords, license-admin secrets, API keys, device tokens or proxy credentials."),
+            ]
+            for heading, body in sections:
+                story.append(Paragraph(heading, styles["Heading2"]))
+                story.append(Paragraph(body, styles["IPVBody"]))
+            story.append(Spacer(1, 4 * mm))
+            story.append(Paragraph("Check. Analyze. Trust. — CypherX Samii", styles["IPVBody"]))
+            doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
+            doc.build(story)
+            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
+        except Exception as exc:
+            QMessageBox.warning(self, "PDF export failed", str(exc))
 
     def _build_settings_tab(self) -> QWidget:
         """Build the provider-only settings page with a three-column integration grid."""
