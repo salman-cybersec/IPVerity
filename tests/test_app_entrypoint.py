@@ -207,6 +207,14 @@ def test_help_contact_remains_available_outside_api_integrations_settings():
     assert "FFraud" not in settings
 
 
+def test_provider_favicons_load_only_when_settings_is_opened():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "self.main_tabs.currentChanged.connect(self._maybe_load_provider_logos)" in source
+    loader = source.split("def _maybe_load_provider_logos", 1)[1].split("def _apply_provider_logos", 1)[0]
+    assert "if page_index != 12" in loader
+    assert "self._provider_logo_worker.start()" in loader
+
+
 def test_settings_page_is_a_guided_15_provider_api_integration_grid():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     from ipverity.provider_settings import PROVIDER_ORDER
