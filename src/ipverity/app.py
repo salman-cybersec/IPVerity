@@ -1917,7 +1917,7 @@ class AnimatedGlobeWidget(QWidget):
         font = painter.font()
         font.setPointSizeF(5.6)
         painter.setFont(font)
-        for _depth, point, name in sorted(labels, reverse=True):
+        for _depth, point, name in sorted(labels, key=lambda item: item[0], reverse=True):
             painter.drawText(point, str(name))
 
         painter.setClipping(False)
