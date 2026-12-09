@@ -2140,8 +2140,15 @@ class MainWindow(QMainWindow):
         agree.clicked.connect(dialog.accept)
         buttons.addWidget(agree)
         layout.addLayout(buttons)
-        dialog.resize(1080, 780)
-        dialog.showMaximized()
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            width = min(1120, int(area.width() * 0.88))
+            height = min(820, int(area.height() * 0.88))
+            dialog.resize(width, height)
+            dialog.move(area.center().x() - width // 2, area.center().y() - height // 2)
+        else:
+            dialog.resize(980, 720)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.preferences["policy_accepted_version"] = "2026-12-09-policy-v1"
             self.preferences = save_preferences(self.preferences)
@@ -4450,30 +4457,164 @@ class MainWindow(QMainWindow):
     def _build_reports_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        title = QLabel("Lookup Reports")
+        title = QLabel("Custom Report Builder")
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
-        note = QLabel("Export the latest IP Quality Lookup as a standalone report. Run a lookup from Home first.")
+        note = QLabel(
+            "Choose which saved IP investigations, proxy tests and analytics to include. "
+            "The same selection can be exported as a branded PDF or a CSV file."
+        )
         note.setObjectName("muted")
         note.setWordWrap(True)
         layout.addWidget(note)
+
+        selection = QGroupBox("Include in report")
+        selection_layout = QVBoxLayout(selection)
+        self.report_lookup_check = QCheckBox("IP lookup history and investigation results")
+        self.report_lookup_check.setChecked(True)
+        self.report_proxy_check = QCheckBox("Proxy checker history (credentials remain masked)")
+        self.report_proxy_check.setChecked(True)
+        self.report_analytics_check = QCheckBox("Proxy quality and country / ASN / network analytics")
+        self.report_analytics_check.setChecked(True)
+        for control in (self.report_lookup_check, self.report_proxy_check, self.report_analytics_check):
+            selection_layout.addWidget(control)
+        period_row = QHBoxLayout()
+        period_row.addWidget(QLabel("Analytics range"))
+        self.report_period = QComboBox()
+        self.report_period.addItem("Last 7 days", "7d")
+        self.report_period.addItem("Last 30 days", "30d")
+        self.report_period.addItem("All saved history", "all")
+        self.report_period.setCurrentIndex(1)
+        period_row.addWidget(self.report_period)
+        period_row.addStretch()
+        selection_layout.addLayout(period_row)
+        layout.addWidget(selection)
+
         actions = QHBoxLayout()
-        self.lookup_csv_button = QPushButton("Export latest lookup CSV")
+        self.custom_report_pdf_button = QPushButton("Build PDF Report")
+        self.custom_report_pdf_button.clicked.connect(lambda: self.export_custom_report("pdf"))
+        actions.addWidget(self.custom_report_pdf_button)
+        self.custom_report_csv_button = QPushButton("Export CSV Data")
+        self.custom_report_csv_button.clicked.connect(lambda: self.export_custom_report("csv"))
+        actions.addWidget(self.custom_report_csv_button)
+        layout.addLayout(actions)
+
+        latest = QGroupBox("Quick export — latest IP lookup")
+        latest_layout = QHBoxLayout(latest)
+        self.lookup_csv_button = QPushButton("Latest lookup CSV")
         self.lookup_csv_button.setEnabled(False)
         self.lookup_csv_button.clicked.connect(self.export_ip_lookup_csv_report)
-        actions.addWidget(self.lookup_csv_button)
-        self.lookup_pdf_button = QPushButton("Export latest lookup PDF")
+        latest_layout.addWidget(self.lookup_csv_button)
+        self.lookup_pdf_button = QPushButton("Latest lookup PDF")
         self.lookup_pdf_button.setEnabled(False)
         self.lookup_pdf_button.clicked.connect(self.export_ip_lookup_pdf_report)
-        actions.addWidget(self.lookup_pdf_button)
-        actions.addStretch()
-        layout.addLayout(actions)
-        self.report_status = QLabel("No lookup report available yet.")
-        self.report_status.setObjectName("muted")
-        layout.addWidget(self.report_status)
+        latest_layout.addWidget(self.lookup_pdf_button)
+        layout.addWidget(latest)
 
+        self.report_status = QLabel("Select at least one section to build a report.")
+        self.report_status.setObjectName("muted")
+        self.report_status.setWordWrap(True)
+        layout.addWidget(self.report_status)
         layout.addStretch()
         return tab
+
+    def _collect_custom_report_sections(self) -> list[tuple[str, list[dict[str, Any]]]]:
+        sections: list[tuple[str, list[dict[str, Any]]]] = []
+        if self.report_lookup_check.isChecked():
+            sections.append(("IP lookup history", all_lookup_history()))
+        if self.report_proxy_check.isChecked():
+            sections.append(("Proxy checker history", all_proxy_history()))
+        if self.report_analytics_check.isChecked():
+            analytics = proxy_quality_analytics(period=self.report_period.currentData() or "30d")
+            sections.append(("Proxy quality analytics", [
+                {"section": "Totals", **analytics.get("totals", {})},
+                *[{"section": "Daily", **row} for row in analytics.get("daily", [])],
+                *[{"section": "Country", **row} for row in analytics.get("countries", [])],
+                *[{"section": "ASN", **row} for row in analytics.get("asns", [])],
+                *[{"section": "Network", **row} for row in analytics.get("networks", [])],
+            ]))
+        return sections
+
+    @staticmethod
+    def _report_cell(value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (dict, list, tuple)):
+            return str(value)
+        return str(value)
+
+    def export_custom_report(self, output_format: str) -> None:
+        if output_format not in {"pdf", "csv"}:
+            return
+        if not any((self.report_lookup_check.isChecked(), self.report_proxy_check.isChecked(),
+                    self.report_analytics_check.isChecked())):
+            self.report_status.setText("Select at least one report section.")
+            return
+        extension = output_format
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save custom IPVerity report",
+            "IPVerity-Custom-Report." + extension,
+            "PDF files (*.pdf)" if output_format == "pdf" else "CSV files (*.csv)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith("." + extension):
+            path += "." + extension
+        try:
+            sections = self._collect_custom_report_sections()
+            if output_format == "csv":
+                with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["IPVerity Custom Report"])
+                    writer.writerow(["Generated UTC", datetime.now(timezone.utc).isoformat()])
+                    for name, rows in sections:
+                        writer.writerow([])
+                        writer.writerow([name])
+                        if not rows:
+                            writer.writerow(["No saved records"])
+                            continue
+                        keys = sorted({key for row in rows for key in row})
+                        writer.writerow(keys)
+                        for row in rows:
+                            writer.writerow([self._report_cell(row.get(key)) for key in keys])
+            else:
+                from reportlab.lib import colors
+                from reportlab.lib.pagesizes import A4, landscape
+                from reportlab.lib.styles import getSampleStyleSheet
+                from reportlab.lib.units import mm
+                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+                styles = getSampleStyleSheet()
+                story = [
+                    Paragraph("IPVerity — Custom Investigation Report", styles["Title"]),
+                    Paragraph("CypherX Samii · Generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), styles["Normal"]),
+                    Spacer(1, 7 * mm),
+                ]
+                for name, rows in sections:
+                    story.append(Paragraph(name, styles["Heading2"]))
+                    if not rows:
+                        story.append(Paragraph("No saved records in this section.", styles["BodyText"]))
+                        continue
+                    keys = sorted({key for row in rows for key in row})[:8]
+                    data = [[str(key).replace("_", " ").title() for key in keys]]
+                    for row in rows[:250]:
+                        data.append([self._report_cell(row.get(key))[:180] for key in keys])
+                    table = Table(data, repeatRows=1, hAlign="LEFT")
+                    table.setStyle(TableStyle([
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf4")),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b4d")),
+                        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
+                        ("FONTSIZE", (0, 0), (-1, -1), 6.5),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ]))
+                    story.extend([table, Spacer(1, 5 * mm)])
+                    if len(rows) > 250:
+                        story.append(Paragraph(f"Showing first 250 of {len(rows)} records in this PDF section. Use CSV for the complete dataset.", styles["Italic"]))
+                SimpleDocTemplate(path, pagesize=landscape(A4), rightMargin=12*mm, leftMargin=12*mm,
+                                  topMargin=14*mm, bottomMargin=14*mm).build(story)
+            self.report_status.setText("Custom " + output_format.upper() + " report saved: " + path)
+        except (OSError, ImportError, TypeError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Report export failed", str(exc))
 
     def refresh_proxy_analytics(self) -> None:
         try:
