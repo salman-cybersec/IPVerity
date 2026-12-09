@@ -160,6 +160,24 @@ jobs:
           Remove-Item -Path $dataDir -Recurse -Force
           Write-Host "Verified fresh install, shortcuts, upgrade, uninstall, and preservation of actual SQLite lookup/proxy history plus preferences."
 
+      - name: Package Windows portable ZIP
+        shell: powershell
+        run: |
+          $portable = "dist/IPVerity-Windows-Portable-x64.zip"
+          if (Test-Path $portable) { Remove-Item $portable -Force }
+          Compress-Archive -Path "dist/IPVerity/*" -DestinationPath $portable -CompressionLevel Optimal
+          $archive = Get-Item $portable
+          if (-not $archive.Exists -or $archive.Length -lt 1048576) { throw "Portable ZIP is missing or unexpectedly small." }
+          Write-Host "Created $($archive.FullName) ($($archive.Length) bytes)."
+
+      - name: Upload Windows portable ZIP
+        uses: actions/upload-artifact@v6
+        with:
+          name: IPVerity-Windows-Portable-x64
+          path: dist/IPVerity-Windows-Portable-x64.zip
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v6
         with:
