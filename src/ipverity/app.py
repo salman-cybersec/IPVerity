@@ -2036,32 +2036,72 @@ class MainWindow(QMainWindow):
         self.support_dialog.raise_()
         self.support_dialog.activateWindow()
 
+    def _policy_html(self) -> str:
+        return (
+            "<h1>IPVerity — Privacy Notice &amp; Terms of Service</h1>"
+            "<p><b>Publisher:</b> CypherX Samii · <b>Effective:</b> 9 December 2026</p>"
+            "<h2>Local data</h2><p>Preferences, lookup history, proxy-check history and support ticket history are stored locally under your Windows user profile. Optional provider credentials are stored using Windows Credential Manager where supported. Local data is designed to remain through upgrades and uninstall; back up important records.</p>"
+            "<h2>Online requests</h2><p>IP lookup sends submitted IP addresses to relevant intelligence sources. Proxy checks send endpoints and required connection data to check services. Email validation sends the submitted address to its validation service. News refresh requests public news content. Third-party services apply their own privacy policies, terms, retention and availability.</p>"
+            "<h2>AI support and support email</h2><p>When you send a support message, recent conversation context is sent over HTTPS to the IPVerity private service and Cloudflare Workers AI. Support history is also stored locally. When a ticket closes or is escalated, collected contact details, ticket metadata and transcript may be emailed to cypherXSamii@gmail.com. Never enter passwords, activation keys, API keys, proxy passwords or device tokens into support chat.</p>"
+            "<h2>License and device activation</h2><p>Licensed features require a valid activation key. The licensing service validates the key and associates it with a device fingerprint to enforce the one-PC rule. Plan and expiry details are checked online. Security News and Help remain available without activation.</p>"
+            "<h2>Accuracy and authorized use</h2><p>Geolocation is approximate. Risk, VPN, proxy, Tor and hosting indicators are signals, not proof. Missing data is not a zero-risk result. Only assess IP addresses, proxy endpoints, email addresses, networks and systems that you own or are explicitly authorized to test.</p>"
+            "<h2>Terms of Service</h2><p>Use of licensed features is subject to the plan assigned to your activation key. Do not share, resell or bypass device restrictions. External services and networks may be unavailable. You are responsible for submitted data and decisions made using results. To the extent permitted by law, CypherX Samii is not responsible for decisions based solely on automated scores or approximate geolocation.</p>"
+            "<h2>Contact</h2><p>Support: <a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a> · WhatsApp: <b>+92 339 3817860</b>.</p>"
+            "<p><i>By selecting Agree &amp; Continue, you accept this notice and agree to use IPVerity only for lawful, authorized purposes.</i></p>"
+        )
+
+    def _show_first_run_policy(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Welcome to IPVerity — Privacy & Terms")
+        layout = QVBoxLayout(dialog)
+        heading = QLabel("Welcome to IPVerity")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        note = QLabel("Read the complete notice below. You can review it again from Help → Privacy & Terms.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        document = QTextEdit()
+        document.setReadOnly(True)
+        document.setHtml(self._policy_html())
+        layout.addWidget(document, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.reject)
+        buttons.addWidget(close_button)
+        agree = QPushButton("Agree & Continue")
+        agree.clicked.connect(dialog.accept)
+        buttons.addWidget(agree)
+        layout.addLayout(buttons)
+        dialog.resize(1080, 780)
+        dialog.showMaximized()
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.preferences["policy_accepted_version"] = "2026-12-09-policy-v1"
+            self.preferences = save_preferences(self.preferences)
+            self._apply_access_gate()
+            if not self._license_active:
+                self.main_tabs.setCurrentWidget(self.settings_page_widget)
+            self.statusBar().showMessage("Terms accepted. Enter your activation key in Settings when ready. Security News and Help remain free.", 9000)
+        else:
+            self.statusBar().showMessage("Privacy & Terms were not accepted. Protected features remain unavailable.", 8000)
+
     def accept_first_run_policy(self) -> None:
-        """Persist explicit first-install policy acceptance."""
-        self.preferences["policy_accepted_version"] = "2026-12-07-online-ai"
-        self.preferences = save_preferences(self.preferences)
-        self.consent_banner.hide()
-        self._apply_access_gate()
-        self.statusBar().showMessage("Privacy notice accepted. Activate IPVerity with your license key to unlock the software.", 7000)
+        """Compatibility handler for the legacy consent control."""
+        self._show_first_run_policy()
 
     def show_policy_notice(self) -> None:
-        QMessageBox.information(
-            self,
-            "IPVerity Privacy & Terms",
-            "LOCAL DATA: Lookup history, preferences, and support history are stored on this PC. "
-            "Optional provider keys are stored in Windows Credential Manager.\n\n"
-            "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
-            "the minimum data needed to the relevant services.\n\n"
-            "ONLINE AI SUPPORT: When you send a support message, the latest 12 chat messages are sent over HTTPS to the IPVerity private service and Cloudflare Workers AI to generate a reply. The private service authenticates this PC and applies rate limits. Chat history is also stored locally. Do not enter passwords, API keys, proxy credentials, device tokens, or other secrets. Cloudflare processes the submitted text under its own service terms and privacy practices. If the online service is unavailable, IPVerity shows a connection error and does not use offline AI answers.\n\n"
-            "SUPPORT EMAIL: When any support ticket closes (whether AI-resolved, customer-closed, "
-            "inactive, or escalated), your saved name, Gmail, phone/WhatsApp, installation ID, "
-            "ticket number, timestamps, close reason, and complete transcript are emailed to "
-            "cypherXSamii@gmail.com. These details are saved locally on this PC for future support sessions.\n\n"
-            "AUTHORIZED USE: Assess only IP addresses, proxies, networks, and systems you own "
-            "or have permission to test.\n\n"
-            "ACCURACY: Geolocation is approximate. Risk indicators are not proof of wrongdoing. "
-            "Unavailable data must not be interpreted as a zero-risk result."
-        )
+        dialog = QDialog(self)
+        dialog.setWindowTitle("IPVerity Privacy Notice & Terms of Service")
+        dialog.resize(1080, 780)
+        layout = QVBoxLayout(dialog)
+        document = QTextEdit()
+        document.setReadOnly(True)
+        document.setHtml(self._policy_html())
+        layout.addWidget(document, 1)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
+        dialog.exec()
 
     def show_about(self) -> None:
         QMessageBox.about(
@@ -2611,7 +2651,8 @@ class MainWindow(QMainWindow):
             page = tabs.widget(index)
             if page is None:
                 continue
-            allowed = self._license_active or index == 1 or index == settings_index
+            policy_accepted = self.preferences.get("policy_accepted_version") == "2026-12-09-policy-v1"
+            allowed = (self._license_active and policy_accepted) or index in {1, 11} or index == settings_index
             for control in page.findChildren(QWidget):
                 if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
                     control.setEnabled(allowed)
