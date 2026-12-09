@@ -5379,10 +5379,14 @@ class MainWindow(QMainWindow):
                         continue
                     temporary_images.append(image_path)
                     story.append(Paragraph(page_name, styles["Heading2"]))
-                    image_width = 255 * mm
-                    image_height = image_width * pixmap.height() / max(1, pixmap.width())
-                    if image_height > 155 * mm:
-                        image_height = 155 * mm
+                    max_image_width = 174 * mm
+                    max_image_height = 150 * mm
+                    image_scale = min(
+                        max_image_width / max(1, pixmap.width()),
+                        max_image_height / max(1, pixmap.height()),
+                    )
+                    image_width = pixmap.width() * image_scale
+                    image_height = pixmap.height() * image_scale
                     story.append(ReportImage(str(image_path), width=image_width, height=image_height))
                     story.append(Spacer(1, 3 * mm))
             finally:
