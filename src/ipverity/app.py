@@ -4782,6 +4782,7 @@ class MainWindow(QMainWindow):
         )
 
     def show_ffraud_email_result(self, result: dict[str, Any]) -> None:
+        self._last_email_result = dict(result)
         self.ffraud_email_check_button.setEnabled(True)
         self.ffraud_email_status.setText("Email intelligence check completed.")
         while self.ffraud_email_result_layout.count():
@@ -4840,7 +4841,8 @@ class MainWindow(QMainWindow):
         self.report_proxy_check.setChecked(True)
         self.report_analytics_check = QCheckBox("Proxy quality and country / ASN / network analytics")
         self.report_analytics_check.setChecked(True)
-        for control in (self.report_lookup_check, self.report_proxy_check, self.report_analytics_check):
+        self.report_email_check = QCheckBox("Email validation results from this session")
+        for control in (self.report_lookup_check, self.report_proxy_check, self.report_analytics_check, self.report_email_check):
             selection_layout.addWidget(control)
         period_row = QHBoxLayout()
         period_row.addWidget(QLabel("Analytics range"))
@@ -4897,6 +4899,12 @@ class MainWindow(QMainWindow):
                 *[{"section": "ASN", **row} for row in analytics.get("asns", [])],
                 *[{"section": "Network", **row} for row in analytics.get("networks", [])],
             ]))
+        if self.report_email_check.isChecked():
+            email_rows = list(getattr(self, "_bulk_email_results", []))
+            latest_email = getattr(self, "_last_email_result", None)
+            if isinstance(latest_email, dict) and latest_email:
+                email_rows.append({"section": "Single validator", **latest_email})
+            sections.append(("Email validation results", email_rows))
         return sections
 
     @staticmethod
@@ -4911,7 +4919,7 @@ class MainWindow(QMainWindow):
         if output_format not in {"pdf", "csv"}:
             return
         if not any((self.report_lookup_check.isChecked(), self.report_proxy_check.isChecked(),
-                    self.report_analytics_check.isChecked())):
+                    self.report_analytics_check.isChecked(), self.report_email_check.isChecked())):
             self.report_status.setText("Select at least one report section.")
             return
         extension = output_format
