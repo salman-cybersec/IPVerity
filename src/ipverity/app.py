@@ -1857,7 +1857,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button = QPushButton("Agree & Continue")
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
-        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07-online-ai")
+        self.consent_banner.hide()
         root_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
@@ -1937,6 +1937,10 @@ class MainWindow(QMainWindow):
         guide_action.triggered.connect(lambda: self.main_tabs.setCurrentWidget(self.help_page_widget))
 
         self.apply_theme(self.preferences.get("theme", "Light"))
+        if self.preferences.get("policy_accepted_version") != "2026-12-09-policy-v1":
+            QTimer.singleShot(0, self._show_first_run_policy)
+        elif not self._license_active:
+            self.main_tabs.setCurrentWidget(self.settings_page_widget)
         self.statusBar().showMessage("Local history enabled")
         self.refresh_dashboard()
         self.refresh_proxy_analytics()
