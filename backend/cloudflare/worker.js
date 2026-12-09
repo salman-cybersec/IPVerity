@@ -820,6 +820,21 @@ const DEFAULT_ARTICLE_HOSTS = [
   "bleepingcomputer.com",
   "cisa.gov",
   "krebsonsecurity.com",
+  "news.google.com",
+  "techcrunch.com",
+  "securityweek.com",
+  "therecord.media",
+  "darkreading.com",
+  "wired.com",
+  "arstechnica.com",
+  "theverge.com",
+  "zdnet.com",
+  "reuters.com",
+  "apnews.com",
+  "bbc.com",
+  "microsoft.com",
+  "blog.google",
+  "cloudflare.com",
 ];
 const articleTextCache = new Map();
 const ARTICLE_CACHE_TTL_MS = 10 * 60 * 1000;
