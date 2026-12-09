@@ -2157,6 +2157,7 @@ class MainWindow(QMainWindow):
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
         self.main_tabs.currentChanged.connect(self._show_license_navigation_notice)
+        self.main_tabs.currentChanged.connect(self._maybe_load_provider_logos)
         # Keep the existing page widgets but replace the crowded tab strip with grouped navigation.
         self.main_tabs.tabBar().hide()
         self.main_tabs.tabBar().setTabVisible(5, False)   # Daily Proxy Connectivity is retired.
@@ -5504,16 +5505,11 @@ class MainWindow(QMainWindow):
         self.api_provider_grid.addWidget(other_tile, len(PROVIDER_ORDER) // 3, len(PROVIDER_ORDER) % 3)
         self.custom_provider_tile = other_tile
         self._refresh_custom_provider_tile()
-        logo_domains = {
+        self._provider_logo_domains = {
             provider_id: (urlparse(PROVIDER_SETTINGS[provider_id]["signup"]).hostname or "")
             for provider_id in PROVIDER_ORDER
         }
-        self._provider_logo_worker = ProviderLogoWorker(
-            {provider_id: domain for provider_id, domain in logo_domains.items() if domain}, self
-        )
-        self._provider_logo_worker.logos_ready.connect(self._apply_provider_logos)
-        self._provider_logo_worker.finished.connect(self._provider_logo_worker.deleteLater)
-        self._provider_logo_worker.start()
+        self._provider_logos_loaded = False
 
         layout.addLayout(self.api_provider_grid)
         local_note = QLabel(
@@ -5604,6 +5600,18 @@ class MainWindow(QMainWindow):
 
         layout.addStretch()
         return tab
+
+    def _maybe_load_provider_logos(self, page_index: int) -> None:
+        if page_index != 12 or getattr(self, "_provider_logos_loaded", False):
+            return
+        self._provider_logos_loaded = True
+        domains = getattr(self, "_provider_logo_domains", {})
+        if not domains:
+            return
+        self._provider_logo_worker = ProviderLogoWorker(domains, self)
+        self._provider_logo_worker.logos_ready.connect(self._apply_provider_logos)
+        self._provider_logo_worker.finished.connect(self._provider_logo_worker.deleteLater)
+        self._provider_logo_worker.start()
 
     def _apply_provider_logos(self, logos: dict) -> None:
         for provider_id, payload in logos.items():
