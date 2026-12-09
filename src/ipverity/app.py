@@ -1468,6 +1468,10 @@ class BulkEmailCheckWorker(QObject):
 class HoverMenuButton(QToolButton):
     """Navigation menu that opens when the pointer reaches its tab."""
 
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
     def enterEvent(self, event) -> None:
         if self.menu() is not None:
             self.showMenu()
@@ -4543,6 +4547,7 @@ class MainWindow(QMainWindow):
         self.bulk_email_progress.setValue(0)
         self.bulk_email_status.setText(f"Checking {len(valid_format)} addresses with the email-intelligence service…")
         worker = BulkEmailCheckWorker(valid_format, api_key)
+        worker.progress.connect(self._bulk_email_progress_changed)
         self._start_thread(worker, lambda rows: self._bulk_email_check_finished(rows, invalid_format),
                            self._bulk_email_check_failed)
 
