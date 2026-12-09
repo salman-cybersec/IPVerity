@@ -1195,6 +1195,17 @@ def test_first_run_legal_page_and_help_centre_are_present():
     assert 'tabs.addTab(self.help_page_widget, "Help")' in source
 
 
+def test_news_full_report_fetches_allowlisted_publisher_text():
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    assert "class NewsArticleContentWorker(QThread)" in app
+    assert "dialog.start_article_fetch()" in app
+    assert 'path === "/v1/news/article"' in worker
+    assert "fetchOfficialArticleText(articleUrl, env)" in worker
+    assert "def fetch_news_article_content(article_url: str" in service
+
+
 def test_news_listing_hides_images_and_full_report_has_fixed_actions():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     listing = source.split("def _render_security_news", 1)[1].split("def _open_news_article", 1)[0]
