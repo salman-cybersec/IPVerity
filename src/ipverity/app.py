@@ -86,6 +86,7 @@ from ipverity.storage import (
     save_investigation_case, save_lookup, save_proxy_checks,
 )
 from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
+from ipverity.world_countries import COUNTRY_DATA
 
 
 class _SupportChatWorker(QThread):
@@ -1819,7 +1820,7 @@ class AnimatedGlobeWidget(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        diameter = min(self.width(), self.height()) - 28
+        diameter = min(self.width(), self.height()) - 18
         if diameter <= 0:
             return
         x = (self.width() - diameter) / 2
@@ -1831,38 +1832,98 @@ class AnimatedGlobeWidget(QWidget):
         sphere.addEllipse(bounds)
         painter.setClipPath(sphere)
 
-        # Monochrome globe: neutral grayscale, with no accent colour.
         gradient = QRadialGradient(
-            center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45
+            center_x - radius * 0.30, center_y - radius * 0.34, radius * 1.45
         )
-        gradient.setColorAt(0.0, QColor("#f2f2f2"))
-        gradient.setColorAt(0.72, QColor("#b8b8b8"))
-        gradient.setColorAt(1.0, QColor("#777777"))
+        gradient.setColorAt(0.0, QColor("#ffffff"))
+        gradient.setColorAt(0.68, QColor("#e5e5e5"))
+        gradient.setColorAt(1.0, QColor("#b9b9b9"))
         painter.fillPath(sphere, gradient)
 
-        painter.setPen(QPen(QColor(75, 75, 75, 115), 1.0))
-        tilt = self._rotation_x
-        for latitude in (-0.72, -0.38, 0.0, 0.38, 0.72):
-            latitude_phase = latitude + tilt
-            height = max(5.0, diameter * 0.20 * abs(math.cos(latitude_phase)))
-            vertical_shift = math.sin(latitude_phase) * radius * 0.16
-            painter.drawEllipse(
-                QRectF(x + 2, center_y - height / 2 + vertical_shift, diameter - 4, height)
-            )
+        def project(longitude: float, latitude: float):
+            lon = math.radians(longitude) + self._rotation_y
+            lat = math.radians(latitude)
+            sin_x, cos_x = math.sin(self._rotation_x), math.cos(self._rotation_x)
+            cos_lat = math.cos(lat)
+            px = cos_lat * math.sin(lon)
+            py = math.sin(lat) * cos_x - cos_lat * math.cos(lon) * sin_x
+            depth = math.sin(lat) * sin_x + cos_lat * math.cos(lon) * cos_x
+            return QPointF(center_x + radius * px, center_y - radius * py), depth
 
-        for meridian in range(6):
-            phase = self._rotation_y + meridian * math.pi / 6
-            width = max(4.0, diameter * abs(math.cos(phase)))
-            horizontal_shift = math.sin(phase) * radius * 0.10
-            painter.drawEllipse(
-                QRectF(center_x - width / 2 + horizontal_shift, y + 2, width, diameter - 4)
-            )
+        # Subtle latitude / longitude guides sit behind country borders.
+        painter.setPen(QPen(QColor(95, 95, 95, 45), 0.7))
+        for latitude in (-60, -30, 0, 30, 60):
+            path = QPainterPath()
+            started = False
+            for longitude in range(-180, 181, 4):
+                point, depth = project(longitude, latitude)
+                if depth >= 0:
+                    if not started:
+                        path.moveTo(point)
+                        started = True
+                    else:
+                        path.lineTo(point)
+            if started:
+                painter.drawPath(path)
+        for longitude in range(-150, 180, 30):
+            path = QPainterPath()
+            started = False
+            for latitude in range(-88, 89, 3):
+                point, depth = project(longitude, latitude)
+                if depth >= 0:
+                    if not started:
+                        path.moveTo(point)
+                        started = True
+                    else:
+                        path.lineTo(point)
+            if started:
+                painter.drawPath(path)
+
+        country_fill = QColor("#d0d0d0")
+        country_edge = QColor("#626262")
+        painter.setPen(QPen(country_edge, 0.72))
+        painter.setBrush(country_fill)
+        labels = []
+        for country in COUNTRY_DATA:
+            largest_ring = None
+            largest_size = 0
+            for ring in country.get("polygons", []):
+                if len(ring) < 4:
+                    continue
+                path = QPainterPath()
+                visible = []
+                for longitude, latitude in ring:
+                    point, depth = project(longitude, latitude)
+                    if depth >= -0.015:
+                        visible.append(point)
+                if len(visible) < 3:
+                    continue
+                path.moveTo(visible[0])
+                for point in visible[1:]:
+                    path.lineTo(point)
+                path.closeSubpath()
+                painter.drawPath(path)
+                if len(ring) > largest_size:
+                    largest_ring, largest_size = ring, len(ring)
+            if largest_ring and country.get("rank", 9) <= 3 and country.get("pop", 0) >= 8_000_000:
+                lon = sum(point[0] for point in largest_ring[:-1]) / max(1, len(largest_ring) - 1)
+                lat = sum(point[1] for point in largest_ring[:-1]) / max(1, len(largest_ring) - 1)
+                label_point, depth = project(lon, lat)
+                if depth > 0.38:
+                    labels.append((depth, label_point, country.get("name", "")))
+
+        # Country labels are deliberately small and only shown where they remain legible.
+        painter.setPen(QPen(QColor("#333333"), 1))
+        font = painter.font()
+        font.setPointSizeF(5.6)
+        painter.setFont(font)
+        for _depth, point, name in sorted(labels, reverse=True):
+            painter.drawText(point, str(name))
 
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(65, 65, 65, 180), 1.25))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor("#555555"), 1.1))
         painter.drawEllipse(bounds)
-        painter.setPen(QPen(QColor(80, 80, 80, 90), 1))
-        painter.drawArc(bounds.adjusted(-8, -8, 8, 8), 25 * 16, 125 * 16)
 
 
 class MainWindow(QMainWindow):
