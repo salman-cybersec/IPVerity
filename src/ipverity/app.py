@@ -229,10 +229,8 @@ class NewsArticleDialog(QDialog):
                     image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
                     image_label.setMinimumHeight(220)
                     image_label.setMaximumHeight(390)
-                    image_label.setPixmap(original.scaled(
-                        1600, 390, Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    ))
+                    # Keep the publisher's original image pixels; the report scrolls if needed.
+                    image_label.setPixmap(original)
                     image_label.setToolTip("Original article image")
                     body_layout.addWidget(image_label)
             except (ValueError, TypeError):
@@ -1384,8 +1382,8 @@ class NewsFeedWorker(QObject):
                 request = Request(image_url, headers={"User-Agent": "IPVerity/0.3 news-thumbnail"})
                 with urlopen(request, timeout=3.0) as response:
                     content_type = response.headers.get("Content-Type", "").casefold()
-                    data = response.read(180_001)
-                if content_type.startswith("image/") and len(data) <= 180_000:
+                    data = response.read(2_000_001)
+                if content_type.startswith("image/") and len(data) <= 2_000_000:
                     entry["image_data"] = base64.b64encode(data).decode("ascii")
             except Exception:
                 continue
