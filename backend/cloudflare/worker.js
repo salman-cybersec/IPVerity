@@ -1213,6 +1213,14 @@ export default {
         return fail(410, "Open Settings → Activation Key and connect with a valid license key.");
       }
 
+      if (request.method === "GET" && path === "/v1/news/article") {
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        await rateLimit(env.DB, `news-article-public:${ip}`, 12, 60);
+        const articleUrl = url.searchParams.get("url") || "";
+        const articleContent = await fetchOfficialArticleText(articleUrl, env);
+        return reply(articleContent);
+      }
+
       const deviceHash = await authenticate(request, env);
       if (!deviceHash) return fail(401, "This PC is not enrolled or its device token was revoked.");
 
