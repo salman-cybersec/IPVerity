@@ -1210,6 +1210,32 @@ def test_custom_report_builder_supports_selected_pdf_and_csv_sections():
     assert "Export CSV Data" in source
 
 
+def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "class HoverMenuButton(QToolButton)" in source
+    assert 'add_group_nav("IP Lookup"' in source
+    assert 'add_group_nav("Bulk Proxy"' in source
+    assert 'add_group_nav("Email Validator"' in source
+    assert 'tabs.tabBar().setTabVisible(5, False)' in source
+    assert 'tabs.tabBar().setTabVisible(11, False)' in source
+
+
+def test_bulk_email_checker_supports_import_domain_filter_and_copy():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "class BulkEmailCheckWorker(QObject)" in source
+    assert "def _build_bulk_email_tab(self)" in source
+    assert "def import_bulk_emails(self)" in source
+    assert "def start_bulk_email_check(self)" in source
+    assert "def copy_bulk_email_results(self, status: str)" in source
+    assert "def export_bulk_email_csv(self)" in source
+
+
+def test_unlicensed_settings_only_leave_activation_controls_enabled():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "Settings remains navigable, but only activation controls are interactive without a license." in source
+    assert "self.activation_connect_button.setEnabled(True)" in source
+
+
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     status = source.split("def _refresh_support_connection_status", 1)[1].split("def _close_support_ticket_as_resolved", 1)[0]
