@@ -289,12 +289,15 @@ async function activateLicense(payload, env) {
     "WHERE key_hash=? AND status='active' AND (bound_fingerprint IS NULL OR bound_fingerprint=?)"
   ).bind(fingerprint, activationTime.toISOString(), expiresAt, keyHash, fingerprint).run();
   if (!bound.meta?.changes) return fail(409, "This activation key is already linked to another PC.");
-  // Keep exactly one usable device token per license, including after same-PC reactivation.
-  await env.DB.prepare("UPDATE devices SET revoked=1 WHERE license_hash=? AND revoked=0").bind(keyHash).run();
+  // Persist the replacement token before revoking the previous one. If the
+  // insert fails, the existing device remains usable instead of locking out
+  // the customer after a partially completed reactivation.
   const token = randomToken();
   const tokenHash = await sha256(token);
   const deviceLabel = safeText(payload.device_label || "IPVerity Desktop", 80);
   await env.DB.prepare("INSERT INTO devices (token_hash, device_label, created_at, revoked, license_hash) VALUES (?, ?, ?, 0, ?)").bind(tokenHash, deviceLabel, new Date().toISOString(), keyHash).run();
+  // Keep exactly one usable device token per license, excluding the new token.
+  await env.DB.prepare("UPDATE devices SET revoked=1 WHERE license_hash=? AND token_hash<>? AND revoked=0").bind(keyHash, tokenHash).run();
   await recordLicenseActivity(env.DB, { license_hash:keyHash, key_hint:license.key_hint, customer_name:license.customer_name, action:"device.activated", actor:"device", plan_after:license.plan, status:"active", device_label:deviceLabel, fingerprint_hint:fingerprint.slice(0,8) });
   return reply({
     device_token: token,
