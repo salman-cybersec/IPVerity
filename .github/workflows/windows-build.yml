@@ -77,6 +77,43 @@ jobs:
           $setup = Get-Item "dist/IPVerity-Setup-Windows-x64.exe"
           if (-not $setup.Exists -or $setup.Length -lt 1048576) { throw "Installer is missing or unexpectedly small." }
           Write-Host "Created $($setup.FullName) ($($setup.Length) bytes)."
+      - name: Test installer install, upgrade, shortcuts and data-preserving uninstall
+        shell: powershell
+        run: |
+          $setup = (Resolve-Path "dist/IPVerity-Setup-Windows-x64.exe").Path
+          $appDir = Join-Path $env:LOCALAPPDATA "Programs\\IPVerity"
+          $appExe = Join-Path $appDir "IPVerity.exe"
+          $dataDir = Join-Path $env:LOCALAPPDATA "IPVerity"
+          $desktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "IPVerity.lnk"
+          $startShortcut = Join-Path $env:APPDATA "Microsoft\\Windows\\Start Menu\\Programs\\IPVerity.lnk"
+          $installArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/TASKS=desktopicon")
+
+          $install = Start-Process -FilePath $setup -ArgumentList $installArgs -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Fresh installation failed with exit code $($install.ExitCode)." }
+          if (-not (Test-Path $appExe)) { throw "Installed application executable is missing." }
+          if (-not (Test-Path $desktopShortcut)) { throw "Desktop shortcut was not created." }
+          if (-not (Test-Path $startShortcut)) { throw "Start Menu shortcut was not created." }
+
+          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+          $marker = Join-Path $dataDir "installer-preservation-test.txt"
+          Set-Content -Path $marker -Value "IPVerity user data preservation check" -Encoding UTF8
+
+          $upgrade = Start-Process -FilePath $setup -ArgumentList $installArgs -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "In-place upgrade failed with exit code $($upgrade.ExitCode)." }
+          if (-not (Test-Path $appExe)) { throw "Application executable is missing after upgrade." }
+          if (-not (Test-Path $marker)) { throw "User data was not preserved during upgrade." }
+
+          $uninstaller = Join-Path $appDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Inno Setup uninstaller was not created." }
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Uninstall failed with exit code $($remove.ExitCode)." }
+          if (Test-Path $appDir) { throw "Application install directory still exists after uninstall." }
+          if (-not (Test-Path $marker)) { throw "User data was removed during uninstall." }
+          if (Test-Path $desktopShortcut) { throw "Desktop shortcut remained after uninstall." }
+          if (Test-Path $startShortcut) { throw "Start Menu shortcut remained after uninstall." }
+          Remove-Item -Path $dataDir -Recurse -Force
+          Write-Host "Verified fresh install, desktop and Start Menu shortcuts, in-place upgrade, uninstall, and preservation of user data."
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v6
         with:
