@@ -14,7 +14,7 @@ def test_application_metadata_and_about_dialog_are_available():
     assert 'setApplicationName("IPVerity")' in source
     assert 'setOrganizationName("CypherX Samii")' in source
     assert 'setApplicationVersion("0.1.0")' in source
-    assert 'addAction("About IPVerity")' in source
+    assert 'utility_link("About", self.show_about)' in source
     assert "def show_about(self)" in source
     assert "Lookup history and preferences are stored locally" in source
 
@@ -792,7 +792,9 @@ def test_windows_workflow_builds_a_real_installer_not_a_portable_zip():
 def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
-    assert "self._timer.setInterval(120)" in globe
+    assert "self._timer.setInterval(80)" in globe
+    assert "self._timer.stop()" in globe
+    assert "self._timer.start()" in globe
     assert "self._rotation_y = (self._rotation_y + 0.009)" in globe
     assert "def _rotate_by_drag(self, delta_x: int, delta_y: int)" in globe
     assert "delta_x * 0.009" in globe
