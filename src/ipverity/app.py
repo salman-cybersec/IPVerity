@@ -1857,7 +1857,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button = QPushButton("Agree & Continue")
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
-        self.consent_banner.setVisible(self.preferences.get("policy_accepted_version") != "2026-12-07-online-ai")
+        self.consent_banner.hide()
         root_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
@@ -1872,7 +1872,10 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_auth_proxy_tab()), "Auth Proxy Extractor")
         tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
-        tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
+        self.help_page_widget = self._scroll_page(self._build_help_tab())
+        tabs.addTab(self.help_page_widget, "Help")
+        self.settings_page_widget = self._scroll_page(self._build_settings_tab())
+        tabs.addTab(self.settings_page_widget, "Settings")
         support_page = self._scroll_page(self._build_support_tab())
         self.support_dialog = QDialog(self)
         self.support_dialog.setWindowTitle("IPVerity Support")
@@ -1897,7 +1900,8 @@ class MainWindow(QMainWindow):
         )
         support_quick_button.clicked.connect(self.open_support_dialog)
         self.main_tabs = tabs
-        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai")
+        self.main_tabs.setEnabled(True)
+        self.main_tabs.currentChanged.connect(self._show_license_navigation_notice)
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -1930,8 +1934,14 @@ class MainWindow(QMainWindow):
         support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
         policy_action = help_menu.addAction("Privacy & Terms")
         policy_action.triggered.connect(self.show_policy_notice)
+        guide_action = help_menu.addAction("User Guide")
+        guide_action.triggered.connect(lambda: self.main_tabs.setCurrentWidget(self.help_page_widget))
 
         self.apply_theme(self.preferences.get("theme", "Light"))
+        if self.preferences.get("policy_accepted_version") != "2026-12-09-policy-v1":
+            QTimer.singleShot(0, self._show_first_run_policy)
+        elif not self._license_active:
+            self.main_tabs.setCurrentWidget(self.settings_page_widget)
         self.statusBar().showMessage("Local history enabled")
         self.refresh_dashboard()
         self.refresh_proxy_analytics()
@@ -2031,32 +2041,72 @@ class MainWindow(QMainWindow):
         self.support_dialog.raise_()
         self.support_dialog.activateWindow()
 
+    def _policy_html(self) -> str:
+        return (
+            "<h1>IPVerity — Privacy Notice &amp; Terms of Service</h1>"
+            "<p><b>Publisher:</b> CypherX Samii · <b>Effective:</b> 9 December 2026</p>"
+            "<h2>Local data</h2><p>Preferences, lookup history, proxy-check history and support ticket history are stored locally under your Windows user profile. Optional provider credentials are stored using Windows Credential Manager where supported. Local data is designed to remain through upgrades and uninstall; back up important records.</p>"
+            "<h2>Online requests</h2><p>IP lookup sends submitted IP addresses to relevant intelligence sources. Proxy checks send endpoints and required connection data to check services. Email validation sends the submitted address to its validation service. News refresh requests public news content. Third-party services apply their own privacy policies, terms, retention and availability.</p>"
+            "<h2>AI support and support email</h2><p>When you send a support message, recent conversation context is sent over HTTPS to the IPVerity private service and Cloudflare Workers AI. Support history is also stored locally. When a ticket closes or is escalated, collected contact details, ticket metadata and transcript may be emailed to cypherXSamii@gmail.com. Never enter passwords, activation keys, API keys, proxy passwords or device tokens into support chat.</p>"
+            "<h2>License and device activation</h2><p>Licensed features require a valid activation key. The licensing service validates the key and associates it with a device fingerprint to enforce the one-PC rule. Plan and expiry details are checked online. Security News and Help remain available without activation.</p>"
+            "<h2>Accuracy and authorized use</h2><p>Geolocation is approximate. Risk, VPN, proxy, Tor and hosting indicators are signals, not proof. Missing data is not a zero-risk result. Only assess IP addresses, proxy endpoints, email addresses, networks and systems that you own or are explicitly authorized to test.</p>"
+            "<h2>Terms of Service</h2><p>Use of licensed features is subject to the plan assigned to your activation key. Do not share, resell or bypass device restrictions. External services and networks may be unavailable. You are responsible for submitted data and decisions made using results. To the extent permitted by law, CypherX Samii is not responsible for decisions based solely on automated scores or approximate geolocation.</p>"
+            "<h2>Contact</h2><p>Support: <a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a> · WhatsApp: <b>+92 339 3817860</b>.</p>"
+            "<p><i>By selecting Agree &amp; Continue, you accept this notice and agree to use IPVerity only for lawful, authorized purposes.</i></p>"
+        )
+
+    def _show_first_run_policy(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Welcome to IPVerity — Privacy & Terms")
+        layout = QVBoxLayout(dialog)
+        heading = QLabel("Welcome to IPVerity")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        note = QLabel("Read the complete notice below. You can review it again from Help → Privacy & Terms.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        document = QTextEdit()
+        document.setReadOnly(True)
+        document.setHtml(self._policy_html())
+        layout.addWidget(document, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.reject)
+        buttons.addWidget(close_button)
+        agree = QPushButton("Agree & Continue")
+        agree.clicked.connect(dialog.accept)
+        buttons.addWidget(agree)
+        layout.addLayout(buttons)
+        dialog.resize(1080, 780)
+        dialog.showMaximized()
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.preferences["policy_accepted_version"] = "2026-12-09-policy-v1"
+            self.preferences = save_preferences(self.preferences)
+            self._apply_access_gate()
+            if not self._license_active:
+                self.main_tabs.setCurrentWidget(self.settings_page_widget)
+            self.statusBar().showMessage("Terms accepted. Enter your activation key in Settings when ready. Security News and Help remain free.", 9000)
+        else:
+            self.statusBar().showMessage("Privacy & Terms were not accepted. Protected features remain unavailable.", 8000)
+
     def accept_first_run_policy(self) -> None:
-        """Persist explicit first-install policy acceptance."""
-        self.preferences["policy_accepted_version"] = "2026-12-07-online-ai"
-        self.preferences = save_preferences(self.preferences)
-        self.consent_banner.hide()
-        self._apply_access_gate()
-        self.statusBar().showMessage("Privacy notice accepted. Activate IPVerity with your license key to unlock the software.", 7000)
+        """Compatibility handler for the legacy consent control."""
+        self._show_first_run_policy()
 
     def show_policy_notice(self) -> None:
-        QMessageBox.information(
-            self,
-            "IPVerity Privacy & Terms",
-            "LOCAL DATA: Lookup history, preferences, and support history are stored on this PC. "
-            "Optional provider keys are stored in Windows Credential Manager.\n\n"
-            "NETWORK REQUESTS: IP lookups, news refreshes, and selected provider features send "
-            "the minimum data needed to the relevant services.\n\n"
-            "ONLINE AI SUPPORT: When you send a support message, the latest 12 chat messages are sent over HTTPS to the IPVerity private service and Cloudflare Workers AI to generate a reply. The private service authenticates this PC and applies rate limits. Chat history is also stored locally. Do not enter passwords, API keys, proxy credentials, device tokens, or other secrets. Cloudflare processes the submitted text under its own service terms and privacy practices. If the online service is unavailable, IPVerity shows a connection error and does not use offline AI answers.\n\n"
-            "SUPPORT EMAIL: When any support ticket closes (whether AI-resolved, customer-closed, "
-            "inactive, or escalated), your saved name, Gmail, phone/WhatsApp, installation ID, "
-            "ticket number, timestamps, close reason, and complete transcript are emailed to "
-            "cypherXSamii@gmail.com. These details are saved locally on this PC for future support sessions.\n\n"
-            "AUTHORIZED USE: Assess only IP addresses, proxies, networks, and systems you own "
-            "or have permission to test.\n\n"
-            "ACCURACY: Geolocation is approximate. Risk indicators are not proof of wrongdoing. "
-            "Unavailable data must not be interpreted as a zero-risk result."
-        )
+        dialog = QDialog(self)
+        dialog.setWindowTitle("IPVerity Privacy Notice & Terms of Service")
+        dialog.resize(1080, 780)
+        layout = QVBoxLayout(dialog)
+        document = QTextEdit()
+        document.setReadOnly(True)
+        document.setHtml(self._policy_html())
+        layout.addWidget(document, 1)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
+        dialog.exec()
 
     def show_about(self) -> None:
         QMessageBox.about(
@@ -2595,21 +2645,49 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
     def _apply_access_gate(self) -> None:
-        """Keep Settings available for activation while locking every other page."""
+        """Keep tabs navigable while disabling protected controls until activation."""
         tabs = getattr(self, "main_tabs", None)
         if tabs is None:
             return
-        policy_accepted = self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai"
-        tabs.setEnabled(policy_accepted)
-        if not policy_accepted:
-            return
-        settings_index = tabs.indexOf(getattr(self, "settings_page_widget", None)) if hasattr(self, "settings_page_widget") else tabs.count() - 1
+        tabs.setEnabled(True)
+        settings_index = tabs.indexOf(getattr(self, "settings_page_widget", None))
         for index in range(tabs.count()):
-            tabs.setTabEnabled(index, self._license_active or index == settings_index)
+            tabs.setTabEnabled(index, True)
+            page = tabs.widget(index)
+            if page is None:
+                continue
+            policy_accepted = self.preferences.get("policy_accepted_version") == "2026-12-09-policy-v1"
+            allowed = (self._license_active and policy_accepted) or index in {1, 11} or index == settings_index
+            for control in page.findChildren(QWidget):
+                if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
+                    control.setEnabled(allowed)
+        # Keep only the license controls available in Settings while unactivated.
+        if settings_index >= 0 and hasattr(self, "activation_key_input"):
+            group = self.activation_key_input.parentWidget()
+            if group is not None:
+                group.setEnabled(True)
+            self.activation_key_input.setEnabled(True)
+            self.activation_connect_button.setEnabled(True)
+            self.activation_remove_button.setEnabled(self._license_active)
         if hasattr(self, "support_quick_button"):
             self.support_quick_button.setEnabled(self._license_active)
-        if hasattr(self, "activation_remove_button"):
-            self.activation_remove_button.setEnabled(self._license_active)
+
+    def _show_license_navigation_notice(self, index: int) -> None:
+        if self._license_active and self.preferences.get("policy_accepted_version") == "2026-12-09-policy-v1":
+            return
+        if index in {1, 11}:
+            return
+        settings_index = self.main_tabs.indexOf(getattr(self, "settings_page_widget", None))
+        if index == settings_index:
+            self.statusBar().showMessage(
+                "Enter your IPVerity activation key below. No key yet? Security News and Help remain free.",
+                10000,
+            )
+        else:
+            self.statusBar().showMessage(
+                "Activation required to run this feature. Open Settings → Activation Key or contact cypherXSamii@gmail.com | WhatsApp +92 339 3817860.",
+                12000,
+            )
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
@@ -4529,6 +4607,89 @@ class MainWindow(QMainWindow):
 
     def show_cloudflare_usage_error(self, message: str) -> None:
         self.cloudflare_usage_status.setText("Cloudflare usage check failed: " + str(message)[:220])
+
+    def _build_help_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        title = QLabel("IPVerity Help Centre")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        description = QLabel("Practical A-to-Z guidance for IP lookups, proxy checks, history, reports, settings, activation and safe use.")
+        description.setWordWrap(True)
+        description.setObjectName("muted")
+        layout.addWidget(description)
+        guide = QTextEdit()
+        guide.setReadOnly(True)
+        guide.setHtml("""
+        <h2>1. First launch and activation</h2><p>Read Privacy &amp; Terms. Enter your license in Settings → Activation Key and select Connect. If you do not have a key yet, continue to Security News and Help; activate later from Settings. Each key may be restricted to one PC.</p>
+        <h2>2. Dashboard and Security News</h2><p>Dashboard summarizes saved activity. Security News can be read without an activation key. Open a story to visit its publisher.</p>
+        <h2>3. IP Lookup</h2><ol><li>Open IP Lookup and enter one IPv4 or IPv6 address.</li><li>Start the lookup and wait for available sources.</li><li>Review consolidated intelligence, network context, location estimate, risk indicators and source coverage.</li><li>Export a report if required.</li></ol>
+        <h2>4. Proxy Detector</h2><ol><li>Enter a supported proxy endpoint.</li><li>Supply credentials only for a proxy you are authorized to use.</li><li>Start the check and review connectivity, latency, exit IP and available intelligence.</li></ol>
+        <h2>5. History, analytics and reports</h2><p>Previous Lookups contains local history. Proxy quality and network pages summarize saved checks. Export important records before clearing history.</p>
+        <h2>6. Bulk Proxy Checker</h2><ol><li>Paste or import supported proxy entries.</li><li>Review valid and invalid input counts.</li><li>Choose available timeout, concurrency and filters.</li><li>Start the batch, monitor progress and export results if needed.</li></ol>
+        <h2>7. Email Validator</h2><p>Enter an email address you are authorized to validate, run the check and review the result. Validation does not prove ownership or consent.</p>
+        <h2>8. Settings and API integrations</h2><p>Use the provider tiles to configure optional API integrations from official provider accounts. Keep API keys private. Use the Activation Key section for your IPVerity license.</p>
+        <h2>9. Accuracy and safe use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test.</p>
+        <h2>10. Contact CypherX Samii</h2><p>Email: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a><br>WhatsApp: +92 339 3817860</p>
+        """)
+        layout.addWidget(guide, 1)
+        actions = QHBoxLayout()
+        policy = QPushButton("Privacy & Terms")
+        policy.clicked.connect(self.show_policy_notice)
+        actions.addWidget(policy)
+        pdf_button = QPushButton("Export Practical User Guide PDF")
+        pdf_button.clicked.connect(self._export_help_pdf)
+        actions.addWidget(pdf_button)
+        actions.addStretch()
+        layout.addLayout(actions)
+        return page
+
+    def _export_help_pdf(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save IPVerity Practical User Guide", "IPVerity-Practical-User-Guide.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.enums import TA_LEFT
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import mm
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            styles = getSampleStyleSheet()
+            styles.add(ParagraphStyle(name="IPVTitle", parent=styles["Title"], textColor=colors.HexColor("#b91c1c"), alignment=TA_LEFT))
+            styles.add(ParagraphStyle(name="IPVBody", parent=styles["BodyText"], leading=15, spaceAfter=7))
+            story = [
+                Paragraph("IPVerity — Practical User Guide", styles["IPVTitle"]),
+                Paragraph("IP Intelligence &amp; Quality Analysis | Published by CypherX Samii", styles["IPVBody"]),
+                Paragraph("Support: cypherXSamii@gmail.com | WhatsApp: +92 339 3817860", styles["IPVBody"]),
+                Spacer(1, 5 * mm),
+            ]
+            sections = [
+                ("1. First launch and activation", "Read Privacy &amp; Terms and select Agree &amp; Continue. Enter your key in Settings → Activation Key and choose Connect. Without a key, Security News and Help remain available. Activate later from Settings."),
+                ("2. Dashboard and Security News", "Dashboard summarizes saved activity. Security News is available without activation; open a story to visit its publisher."),
+                ("3. IP Lookup", "Enter one IPv4 or IPv6 address, start the lookup, review the consolidated result, network context, approximate location, risk indicators and source coverage, then export a report if needed."),
+                ("4. Proxy Detector", "Enter a supported proxy endpoint. Supply credentials only for a proxy you are authorized to use. Run the check and review connectivity, latency, exit IP and available intelligence."),
+                ("5. History and reports", "Use Previous Lookups for local history. Review proxy quality and network analytics. Export important records before clearing history."),
+                ("6. Bulk Proxy Checker", "Paste or import supported entries, review invalid input warnings, select available timeout/concurrency/filters, start the batch, monitor progress and export results."),
+                ("7. Email Validator", "Enter an email address you are authorized to validate, run the check and review its result. Validation does not prove ownership or consent."),
+                ("8. Settings and API integrations", "Use provider tiles and their setup guidance to connect optional API services. Keep API keys private. The Activation Key section is for your IPVerity product license."),
+                ("9. Accuracy and authorized use", "Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test."),
+                ("10. Support", "Email cypherXSamii@gmail.com or WhatsApp +92 339 3817860. Never send passwords, license-admin secrets, API keys, device tokens or proxy credentials."),
+            ]
+            for heading, body in sections:
+                story.append(Paragraph(heading, styles["Heading2"]))
+                story.append(Paragraph(body, styles["IPVBody"]))
+            story.append(Spacer(1, 4 * mm))
+            story.append(Paragraph("Check. Analyze. Trust. — CypherX Samii", styles["IPVBody"]))
+            doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
+            doc.build(story)
+            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
+        except Exception as exc:
+            QMessageBox.warning(self, "PDF export failed", str(exc))
 
     def _build_settings_tab(self) -> QWidget:
         """Build the provider-only settings page with a three-column integration grid."""
