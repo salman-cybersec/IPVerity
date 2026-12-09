@@ -2488,6 +2488,15 @@ class MainWindow(QMainWindow):
                 QHeaderView::section { background: #1b385b; color: #e8f2ff; padding: 9px; border: 0; }
                 QScrollBar:vertical { background: #0d192a; width: 13px; margin: 2px; }
                 QScrollBar::handle:vertical { background: #315d87; min-height: 30px; border-radius: 5px; }
+                QGroupBox { margin-top: 12px; padding: 14px 10px 10px; font-weight: 600; }
+                QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #c9d9ee; }
+                QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus { border: 1px solid #21c9f3; }
+                QCheckBox, QRadioButton { spacing: 8px; padding: 3px; }
+                QProgressBar { border: 1px solid #345477; border-radius: 7px; background: #111f34; color: #e8f2ff; text-align: center; min-height: 16px; }
+                QProgressBar::chunk { background: #159eea; border-radius: 6px; }
+                QTableWidget::item { padding: 6px; }
+                QTableWidget::item:selected { background: #1c4770; color: #ffffff; }
+                QToolTip { background: #172b45; color: #f8fafc; border: 1px solid #45617f; padding: 5px; }
             """
         else:
             stylesheet = """
@@ -2512,6 +2521,15 @@ class MainWindow(QMainWindow):
                 QHeaderView::section { background: #f1f5f9; color: #111827; padding: 9px; border: 0; font-weight: 600; }
                 QScrollBar:vertical { background: #f1f5f9; width: 13px; margin: 2px; }
                 QScrollBar::handle:vertical { background: #cbd5e1; min-height: 30px; border-radius: 5px; }
+                QGroupBox { margin-top: 12px; padding: 14px 10px 10px; font-weight: 600; }
+                QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #334155; }
+                QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus { border: 1px solid #dc2626; }
+                QCheckBox, QRadioButton { spacing: 8px; padding: 3px; }
+                QProgressBar { border: 1px solid #cbd5e1; border-radius: 7px; background: #f8fafc; color: #334155; text-align: center; min-height: 16px; }
+                QProgressBar::chunk { background: #dc2626; border-radius: 6px; }
+                QTableWidget::item { padding: 6px; }
+                QTableWidget::item:selected { background: #fee2e2; color: #7f1d1d; }
+                QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
         self.setStyleSheet(stylesheet)
         self._active_theme = mode
