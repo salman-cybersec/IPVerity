@@ -802,7 +802,9 @@ def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
     assert "mousePressEvent" in globe
     assert "mouseMoveEvent" in globe
     assert "mouseReleaseEvent" in globe
-    assert 'QColor("#9aa8b5")' in globe
+    assert 'QColor("#ffffff")' in globe
+    assert 'country_fill = QColor("#d0d0d0")' in globe
+    assert "for country in COUNTRY_DATA" in globe
     assert "application.setQuitOnLastWindowClosed(True)" in source
 
 
