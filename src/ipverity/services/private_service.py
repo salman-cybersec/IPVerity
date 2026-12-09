@@ -220,6 +220,8 @@ def fetch_central_security_news(*, device_token: str) -> dict:
             "summary": str(item.get("summary", ""))[:360],
             "published": str(item.get("published", ""))[:80],
             "source": str(item.get("source", "News feed"))[:100],
+            "image": str(item.get("image", ""))[:2048]
+            if isinstance(item.get("image"), str) and item.get("image", "").startswith("https://") else "",
         })
     return {
         "items": safe_items,
