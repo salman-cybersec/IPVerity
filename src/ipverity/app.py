@@ -163,7 +163,7 @@ class _NewsChatWorker(QThread):
 
 
 class NewsArticleDialog(QDialog):
-    """In-app news detail page with an official-source link and contextual AI chat."""
+    """Full-page in-app news report with a fixed back control and contextual AI."""
 
     def __init__(self, article: dict, device_token: str, parent=None) -> None:
         super().__init__(parent)
@@ -171,74 +171,126 @@ class NewsArticleDialog(QDialog):
         self.device_token = device_token
         self.messages: list[dict[str, str]] = []
         self._chat_worker: _NewsChatWorker | None = None
-        self.setWindowTitle("IPVerity News")
+        self.setWindowTitle("IPVerity News Report")
         self.setWindowIcon(parent.windowIcon() if parent is not None else QIcon())
-        self.resize(760, 680)
-        self.setMinimumSize(520, 480)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            self.resize(int(area.width() * 0.90), int(area.height() * 0.90))
+        else:
+            self.resize(1180, 820)
+        self.setMinimumSize(760, 600)
 
-        layout = QVBoxLayout(self)
-        heading = QLabel(str(self.article.get("title", "News article"))[:180])
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 14, 18, 16)
+        root.setSpacing(10)
+
+        # Fixed header remains visible while the report itself scrolls.
+        header = QHBoxLayout()
+        self.back_button = QPushButton("←")
+        self.back_button.setAccessibleName("Back to Security News")
+        self.back_button.setToolTip("Back to Security News")
+        self.back_button.setFixedSize(42, 38)
+        self.back_button.setStyleSheet("font-size:22px; font-weight:700;")
+        self.back_button.clicked.connect(self.reject)
+        header.addWidget(self.back_button)
+        page_label = QLabel("SECURITY NEWS  /  FULL REPORT")
+        page_label.setObjectName("tagline")
+        header.addWidget(page_label)
+        header.addStretch()
+        root.addLayout(header)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(8, 8, 8, 12)
+        body_layout.setSpacing(14)
+
+        heading = QLabel(str(self.article.get("title", "News article"))[:220])
         heading.setObjectName("pageTitle")
         heading.setWordWrap(True)
-        layout.addWidget(heading)
+        body_layout.addWidget(heading)
 
         metadata = QLabel(
             str(self.article.get("source", "News feed"))[:100]
             + "  ·  " + str(self.article.get("published", "Date not provided"))[:32]
         )
         metadata.setObjectName("muted")
-        metadata.setWordWrap(True)
-        layout.addWidget(metadata)
+        body_layout.addWidget(metadata)
 
-        summary_heading = QLabel("Story overview")
-        summary_heading.setObjectName("sectionTitle")
-        layout.addWidget(summary_heading)
-        summary = QTextEdit()
-        summary.setReadOnly(True)
-        summary.setMaximumHeight(150)
-        summary.setPlainText(
-            str(self.article.get("summary", "")).strip()
-            or "The news feed did not provide a summary for this article."
+        image_data = str(self.article.get("image_data", "")).strip()
+        if image_data:
+            try:
+                original = QPixmap()
+                if original.loadFromData(base64.b64decode(image_data, validate=True)):
+                    image_label = QLabel()
+                    image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    image_label.setMinimumHeight(220)
+                    image_label.setMaximumHeight(390)
+                    image_label.setPixmap(original.scaled(
+                        1600, 390, Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    ))
+                    image_label.setToolTip("Original article image")
+                    body_layout.addWidget(image_label)
+            except (ValueError, TypeError):
+                pass
+
+        report_heading = QLabel("Full report")
+        report_heading.setObjectName("sectionTitle")
+        body_layout.addWidget(report_heading)
+        self.report_text = QTextEdit()
+        self.report_text.setReadOnly(True)
+        self.report_text.setMinimumHeight(260)
+        self.report_text.setPlainText(
+            str(self.article.get("full_text") or self.article.get("content") or self.article.get("summary") or
+                "The publisher feed did not provide the full article text. Use Original Site to read the complete publisher report.")
         )
-        layout.addWidget(summary)
-
-        actions = QHBoxLayout()
-        actions.addStretch()
-        self.official_button = QPushButton("Open Official Website")
-        self.official_button.clicked.connect(self._open_official_article)
-        actions.addWidget(self.official_button)
-        layout.addLayout(actions)
-
-        divider = QFrame()
-        divider.setFrameShape(QFrame.Shape.HLine)
-        divider.setObjectName("separator")
-        layout.addWidget(divider)
-
-        ai_heading = QLabel("Ask IPVerity AI about this news")
-        ai_heading.setObjectName("sectionTitle")
-        layout.addWidget(ai_heading)
-        ai_caption = QLabel(
-            "Ask what happened, why it matters, or who may be affected. "
-            "AI replies in the language of your question and uses the available story summary."
-        )
-        ai_caption.setObjectName("muted")
-        ai_caption.setWordWrap(True)
-        layout.addWidget(ai_caption)
+        body_layout.addWidget(self.report_text)
 
         self.chat_history = QTextEdit()
         self.chat_history.setReadOnly(True)
         self.chat_history.setPlaceholderText("Your questions and AI explanations will appear here.")
-        layout.addWidget(self.chat_history, 1)
+        self.chat_history.hide()
+        body_layout.addWidget(self.chat_history)
 
         composer = QHBoxLayout()
         self.question_input = QLineEdit()
         self.question_input.setPlaceholderText("Ask a question about this news…")
         self.question_input.returnPressed.connect(self._send_question)
+        self.question_input.hide()
         composer.addWidget(self.question_input, 1)
-        self.ask_button = QPushButton("Ask AI")
+        self.ask_button = QPushButton("Send")
         self.ask_button.clicked.connect(self._send_question)
+        self.ask_button.hide()
         composer.addWidget(self.ask_button)
-        layout.addLayout(composer)
+        body_layout.addLayout(composer)
+
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+
+        actions = QHBoxLayout()
+        self.official_button = QPushButton("Open Original Site")
+        self.official_button.setMinimumHeight(44)
+        self.official_button.setStyleSheet("font-weight:700;")
+        self.official_button.clicked.connect(self._open_official_article)
+        self.ask_ai_button = QPushButton("Ask AI")
+        self.ask_ai_button.setMinimumHeight(44)
+        self.ask_ai_button.clicked.connect(self._toggle_ai_panel)
+        actions.addWidget(self.official_button, 4)
+        actions.addWidget(self.ask_ai_button, 1)
+        root.addLayout(actions)
+
+    def _toggle_ai_panel(self) -> None:
+        visible = not self.chat_history.isVisible()
+        self.chat_history.setVisible(visible)
+        self.question_input.setVisible(visible)
+        self.ask_button.setVisible(visible)
+        self.ask_ai_button.setText("Hide AI" if visible else "Ask AI")
+        if visible:
+            self.question_input.setFocus()
 
     def _open_official_article(self) -> None:
         url = str(self.article.get("url", "")).strip()
@@ -1639,13 +1691,23 @@ class AnimatedGlobeWidget(QWidget):
         self._rotation_y = 0.0
         self._rotation_x = 0.0
         self._drag_position: QPoint | None = None
-        self.setMinimumSize(220, 220)
-        self.setMaximumHeight(250)
+        self.setMinimumSize(280, 230)
+        self.setMaximumHeight(280)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setMouseTracking(True)
         self._timer = QTimer(self)
-        self._timer.setInterval(120)
+        self._timer.setInterval(80)
         self._timer.timeout.connect(self._advance)
         self._timer.start()
+
+    def enterEvent(self, event) -> None:
+        self._timer.stop()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if self._drag_position is None:
+            self._timer.start()
+        super().leaveEvent(event)
 
     def _advance(self) -> None:
         # Gentle idle movement; user interaction remains in full control.
@@ -1699,16 +1761,16 @@ class AnimatedGlobeWidget(QWidget):
         sphere.addEllipse(bounds)
         painter.setClipPath(sphere)
 
-        # Low-saturation graphite/blue palette keeps the dashboard calm.
+        # Monochrome globe: neutral grayscale, with no accent colour.
         gradient = QRadialGradient(
             center_x - radius * 0.32, center_y - radius * 0.38, radius * 1.45
         )
-        gradient.setColorAt(0.0, QColor("#9aa8b5"))
-        gradient.setColorAt(0.72, QColor("#687887"))
-        gradient.setColorAt(1.0, QColor("#354451"))
+        gradient.setColorAt(0.0, QColor("#f2f2f2"))
+        gradient.setColorAt(0.72, QColor("#b8b8b8"))
+        gradient.setColorAt(1.0, QColor("#777777"))
         painter.fillPath(sphere, gradient)
 
-        painter.setPen(QPen(QColor(220, 229, 235, 92), 1.0))
+        painter.setPen(QPen(QColor(75, 75, 75, 115), 1.0))
         tilt = self._rotation_x
         for latitude in (-0.72, -0.38, 0.0, 0.38, 0.72):
             latitude_phase = latitude + tilt
@@ -1727,9 +1789,9 @@ class AnimatedGlobeWidget(QWidget):
             )
 
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(218, 228, 235, 150), 1.25))
+        painter.setPen(QPen(QColor(65, 65, 65, 180), 1.25))
         painter.drawEllipse(bounds)
-        painter.setPen(QPen(QColor(205, 218, 228, 72), 1))
+        painter.setPen(QPen(QColor(80, 80, 80, 90), 1))
         painter.drawArc(bounds.adjusted(-8, -8, 8, 8), 25 * 16, 125 * 16)
 
 
@@ -3211,18 +3273,6 @@ class MainWindow(QMainWindow):
             card = QFrame()
             card.setObjectName("panel")
             card_layout = QVBoxLayout(card)
-            image_data = str(entry.get("image_data", ""))
-            if image_data:
-                try:
-                    thumbnail = QPixmap()
-                    if thumbnail.loadFromData(base64.b64decode(image_data, validate=True)):
-                        image_label = QLabel()
-                        image_label.setPixmap(thumbnail.scaledToWidth(520, Qt.TransformationMode.SmoothTransformation))
-                        image_label.setMaximumHeight(230)
-                        image_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
-                        card_layout.addWidget(image_label)
-                except Exception:
-                    pass
             category = str(entry.get("category", "Technology"))
             is_breaking = bool(entry.get("breaking"))
             category_label = QLabel(("BREAKING  ·  " if is_breaking else "") + category.upper())
