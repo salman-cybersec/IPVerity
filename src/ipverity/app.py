@@ -2595,19 +2595,15 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
     def _apply_access_gate(self) -> None:
-        """Keep Settings available for activation while locking every other page."""
+        """Keep all navigation reachable so customers can read News, Help and activate."""
         tabs = getattr(self, "main_tabs", None)
         if tabs is None:
             return
-        policy_accepted = self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai"
-        tabs.setEnabled(policy_accepted)
-        if not policy_accepted:
-            return
-        settings_index = tabs.indexOf(getattr(self, "settings_page_widget", None)) if hasattr(self, "settings_page_widget") else tabs.count() - 1
+        tabs.setEnabled(True)
         for index in range(tabs.count()):
-            tabs.setTabEnabled(index, self._license_active or index == settings_index)
+            tabs.setTabEnabled(index, True)
         if hasattr(self, "support_quick_button"):
-            self.support_quick_button.setEnabled(self._license_active)
+            self.support_quick_button.setEnabled(True)
         if hasattr(self, "activation_remove_button"):
             self.activation_remove_button.setEnabled(self._license_active)
 
