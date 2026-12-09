@@ -1872,7 +1872,10 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scroll_page(self._build_auth_proxy_tab()), "Auth Proxy Extractor")
         tabs.addTab(self._scroll_page(self._build_email_validator_tab()), "Email Validator")
         tabs.addTab(self._scroll_page(self._build_reports_tab()), "Reports")
-        tabs.addTab(self._scroll_page(self._build_settings_tab()), "Settings")
+        self.help_page_widget = self._scroll_page(self._build_help_tab())
+        tabs.addTab(self.help_page_widget, "Help")
+        self.settings_page_widget = self._scroll_page(self._build_settings_tab())
+        tabs.addTab(self.settings_page_widget, "Settings")
         support_page = self._scroll_page(self._build_support_tab())
         self.support_dialog = QDialog(self)
         self.support_dialog.setWindowTitle("IPVerity Support")
@@ -1897,7 +1900,7 @@ class MainWindow(QMainWindow):
         )
         support_quick_button.clicked.connect(self.open_support_dialog)
         self.main_tabs = tabs
-        self.main_tabs.setEnabled(self.preferences.get("policy_accepted_version") == "2026-12-07-online-ai")
+        self.main_tabs.setEnabled(True)
         root_layout.addWidget(tabs)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -1930,6 +1933,8 @@ class MainWindow(QMainWindow):
         support_action.triggered.connect(lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
         policy_action = help_menu.addAction("Privacy & Terms")
         policy_action.triggered.connect(self.show_policy_notice)
+        guide_action = help_menu.addAction("User Guide")
+        guide_action.triggered.connect(lambda: self.main_tabs.setCurrentWidget(self.help_page_widget))
 
         self.apply_theme(self.preferences.get("theme", "Light"))
         self.statusBar().showMessage("Local history enabled")
@@ -4539,6 +4544,39 @@ class MainWindow(QMainWindow):
 
     def show_cloudflare_usage_error(self, message: str) -> None:
         self.cloudflare_usage_status.setText("Cloudflare usage check failed: " + str(message)[:220])
+
+    def _build_help_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        title = QLabel("IPVerity Help Centre")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        description = QLabel("Practical A-to-Z guidance for IP lookups, proxy checks, history, reports, settings, activation and safe use.")
+        description.setWordWrap(True)
+        description.setObjectName("muted")
+        layout.addWidget(description)
+        guide = QTextEdit()
+        guide.setReadOnly(True)
+        guide.setHtml("""
+        <h2>1. First launch and activation</h2><p>Read Privacy &amp; Terms. Enter your license in Settings → Activation Key and select Connect. If you do not have a key yet, continue to Security News and Help; activate later from Settings. Each key may be restricted to one PC.</p>
+        <h2>2. Dashboard and Security News</h2><p>Dashboard summarizes saved activity. Security News can be read without an activation key. Open a story to visit its publisher.</p>
+        <h2>3. IP Lookup</h2><ol><li>Open IP Lookup and enter one IPv4 or IPv6 address.</li><li>Start the lookup and wait for available sources.</li><li>Review consolidated intelligence, network context, location estimate, risk indicators and source coverage.</li><li>Export a report if required.</li></ol>
+        <h2>4. Proxy Detector</h2><ol><li>Enter a supported proxy endpoint.</li><li>Supply credentials only for a proxy you are authorized to use.</li><li>Start the check and review connectivity, latency, exit IP and available intelligence.</li></ol>
+        <h2>5. History, analytics and reports</h2><p>Previous Lookups contains local history. Proxy quality and network pages summarize saved checks. Export important records before clearing history.</p>
+        <h2>6. Bulk Proxy Checker</h2><ol><li>Paste or import supported proxy entries.</li><li>Review valid and invalid input counts.</li><li>Choose available timeout, concurrency and filters.</li><li>Start the batch, monitor progress and export results if needed.</li></ol>
+        <h2>7. Email Validator</h2><p>Enter an email address you are authorized to validate, run the check and review the result. Validation does not prove ownership or consent.</p>
+        <h2>8. Settings and API integrations</h2><p>Use the provider tiles to configure optional API integrations from official provider accounts. Keep API keys private. Use the Activation Key section for your IPVerity license.</p>
+        <h2>9. Accuracy and safe use</h2><p>Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Only assess systems and data you own or are authorized to test.</p>
+        <h2>10. Contact CypherX Samii</h2><p>Email: <a href="mailto:cypherXSamii@gmail.com">cypherXSamii@gmail.com</a><br>WhatsApp: +92 339 3817860</p>
+        """)
+        layout.addWidget(guide, 1)
+        actions = QHBoxLayout()
+        policy = QPushButton("Privacy & Terms")
+        policy.clicked.connect(self.show_policy_notice)
+        actions.addWidget(policy)
+        actions.addStretch()
+        layout.addLayout(actions)
+        return page
 
     def _build_settings_tab(self) -> QWidget:
         """Build the provider-only settings page with a three-column integration grid."""
