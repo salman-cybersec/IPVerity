@@ -1232,8 +1232,8 @@ def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
     assert 'add_group_nav("IP Lookup"' in source
     assert 'add_group_nav("Bulk Proxy"' in source
     assert 'add_group_nav("Email Validator"' in source
-    assert 'tabs.tabBar().setTabVisible(5, False)' in source
-    assert 'tabs.tabBar().setTabVisible(11, False)' in source
+    assert 'self.main_tabs.tabBar().setTabVisible(5, False)' in source
+    assert 'self.main_tabs.tabBar().setTabVisible(11, False)' in source
 
 
 def test_bulk_email_checker_supports_import_domain_filter_and_copy():
