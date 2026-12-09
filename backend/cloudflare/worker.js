@@ -158,7 +158,7 @@ function renderActivity(events){
  el('activityPrev').disabled=activityPage<=1;el('activityNext').disabled=activityPage>=Math.max(1,Math.ceil(activityTotal/50));
 }
 async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/licenses/activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
- function csvCell(value){let s=String(value??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+ function csvCell(value){let s=String(value??'');const first=s.charCodeAt(0);if(s[0]==='='||s[0]==='+'||s[0]==='-'||s[0]==='@'||first===9||first===13)s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 async function exportActivityCsv(){
  const button=el('activityExport'),q=el('activitySearch').value.trim(),action=el('activityAction').value;
  button.disabled=true;button.textContent='Preparing CSV…';
