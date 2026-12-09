@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from pathlib import Path
 
 from ipverity.services import private_service
 
@@ -382,3 +383,11 @@ def test_public_news_article_fetch_uses_bounded_worker_route(monkeypatch):
 def test_public_news_article_fetch_rejects_non_https_urls():
     with pytest.raises(ValueError, match="HTTPS"):
         private_service.fetch_news_article_content("http://example.com/story")
+
+
+
+def test_windows_build_workflow_defaults_and_migrates_legacy_worker_url():
+    workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+    assert '$canonical = "https://ipverity-private-service.sa53155810.workers.dev"' in workflow
+    assert '$legacy = "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev"' in workflow
+    assert 'if ($url -ieq $legacy) { $url = $canonical }' in workflow
