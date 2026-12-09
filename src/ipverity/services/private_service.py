@@ -55,7 +55,21 @@ def _request(method: str, path: str, *, token: str | None = None,
         except ValueError:
             pass
         if status == 401:
-            detail = "This PC is not enrolled or its device token was revoked."
+            if token:
+                detail = "This PC's saved device token is invalid or revoked. Reconnect with an owner-issued activation key."
+            elif path == "/v1/licenses/activate":
+                detail = (
+                    "The deployed licensing service rejected the public activation request. "
+                    "Its Worker deployment is outdated or its activation route is misconfigured; "
+                    "deploy the current backend/cloudflare/worker.js before retrying."
+                )
+            else:
+                detail = "The private service rejected this request (HTTP 401)."
+        elif status == 404:
+            detail = (
+                "The deployed IPVerity Worker does not provide this endpoint. "
+                "Deploy the current backend/cloudflare/worker.js and retry."
+            )
         raise PrivateServiceError(detail) from exc
     except (httpx.HTTPError, ValueError) as exc:
         raise PrivateServiceError("The private service could not be reached or returned invalid data.") from exc
