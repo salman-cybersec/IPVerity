@@ -1181,12 +1181,33 @@ def test_unlicensed_app_keeps_navigation_news_help_and_activation_reachable():
 def test_first_run_legal_page_and_help_centre_are_present():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "def _show_first_run_policy(self)" in source
-    assert "dialog.showMaximized()" in source
+    assert "area.width() * 0.88" in source
+    assert "area.height() * 0.88" in source
     assert "Agree & Continue" in source
     assert "def _policy_html(self)" in source
     assert "def _build_help_tab(self)" in source
     assert "def _export_help_pdf(self)" in source
     assert 'tabs.addTab(self.help_page_widget, "Help")' in source
+
+
+def test_news_listing_hides_images_and_full_report_has_fixed_actions():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    listing = source.split("def _render_security_news", 1)[1].split("def _open_news_article", 1)[0]
+    assert "image_data" not in listing
+    dialog = source.split("class NewsArticleDialog", 1)[1].split("class _DraggableAssistantButton", 1)[0]
+    assert "Back to Security News" in dialog
+    assert "Open Original Site" in dialog
+    assert "Ask AI" in dialog
+
+
+def test_custom_report_builder_supports_selected_pdf_and_csv_sections():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _collect_custom_report_sections" in source
+    assert "all_lookup_history()" in source
+    assert "all_proxy_history()" in source
+    assert "def export_custom_report" in source
+    assert "Build PDF Report" in source
+    assert "Export CSV Data" in source
 
 
 def test_public_silent_device_enrollment_is_no_longer_used_by_desktop():
