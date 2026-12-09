@@ -3539,6 +3539,7 @@ class MainWindow(QMainWindow):
         dialog.setModal(True)
         dialog.show()
         if ask_ai:
+            dialog._toggle_ai_panel()
             dialog.question_input.setFocus()
         self._news_article_dialog = dialog
 
