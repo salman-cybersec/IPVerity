@@ -344,3 +344,17 @@ def test_deactivate_license_revokes_current_device_token(monkeypatch):
         "token": "d" * 64,
         "payload": {},
     }
+
+
+
+def test_legacy_worker_hostname_is_migrated(monkeypatch):
+    monkeypatch.setenv(
+        "IPVERITY_SERVICE_URL",
+        "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev",
+    )
+    assert private_service.service_base_url() == private_service.DEFAULT_PRIVATE_SERVICE_URL
+
+
+def test_default_worker_hostname_matches_wrangler_name(monkeypatch):
+    monkeypatch.delenv("IPVERITY_SERVICE_URL", raising=False)
+    assert private_service.service_base_url() == "https://ipverity-private-service.sa53155810.workers.dev"
