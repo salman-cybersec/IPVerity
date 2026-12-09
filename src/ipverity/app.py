@@ -4875,9 +4875,62 @@ class MainWindow(QMainWindow):
                 story.append(Paragraph(heading, styles["Heading2"]))
                 story.append(Paragraph(body, styles["IPVBody"]))
             story.append(Spacer(1, 4 * mm))
+            story.append(Paragraph("Practical screen reference", styles["Heading1"]))
+            story.append(Paragraph(
+                "The following screenshots are captured from the installed IPVerity interface. "
+                "Use them to match each instruction to the correct screen and controls.",
+                styles["IPVBody"],
+            ))
+            from reportlab.platypus import Image as ReportImage
+            original_tab = self.main_tabs.currentIndex()
+            temporary_images: list[Path] = []
+            screenshot_pages = (
+                (0, "Dashboard"),
+                (1, "Security News"),
+                (2, "IP Lookup"),
+                (3, "Proxy Detector"),
+                (7, "Bulk Proxy Checker"),
+                (9, "Email Validator"),
+                (10, "Reports"),
+                (12, "Settings and Activation"),
+            )
+            try:
+                for page_index, page_name in screenshot_pages:
+                    if page_index >= self.main_tabs.count():
+                        continue
+                    self.main_tabs.setCurrentIndex(page_index)
+                    QApplication.processEvents()
+                    page_widget = self.main_tabs.currentWidget()
+                    if page_widget is None:
+                        continue
+                    pixmap = page_widget.grab()
+                    if pixmap.isNull():
+                        continue
+                    image_path = Path(path).with_name(
+                        Path(path).stem + f"-guide-{page_index}.png"
+                    )
+                    if not pixmap.save(str(image_path), "PNG"):
+                        continue
+                    temporary_images.append(image_path)
+                    story.append(Paragraph(page_name, styles["Heading2"]))
+                    image_width = 255 * mm
+                    image_height = image_width * pixmap.height() / max(1, pixmap.width())
+                    if image_height > 155 * mm:
+                        image_height = 155 * mm
+                    story.append(ReportImage(str(image_path), width=image_width, height=image_height))
+                    story.append(Spacer(1, 3 * mm))
+            finally:
+                self.main_tabs.setCurrentIndex(original_tab)
+                QApplication.processEvents()
+            story.append(Spacer(1, 4 * mm))
             story.append(Paragraph("Check. Analyze. Trust. — CypherX Samii", styles["IPVBody"]))
             doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
             doc.build(story)
+            for image_path in temporary_images:
+                try:
+                    image_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
         except Exception as exc:
             QMessageBox.warning(self, "PDF export failed", str(exc))
