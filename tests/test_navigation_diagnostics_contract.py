@@ -85,7 +85,7 @@ def test_all_background_worker_entrypoints_refuse_new_work_during_shutdown():
         "_start_thread": "self._thread = QThread(self)",
     }
     for method, first_work in guarded_methods.items():
-        body = source.split(f"def {method}(", 1)[1].split("\\n    def ", 1)[0]
+        body = source.split(f"def {method}(", 1)[1].split("\n    def ", 1)[0]
         guard = 'if getattr(self, "_is_shutting_down", False):'
         assert guard in body, method
         assert body.index(guard) < body.index(first_work), method
@@ -101,7 +101,7 @@ def test_support_outbox_does_not_restart_after_shutdown():
 
 def test_location_map_worker_is_not_started_during_shutdown():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    location = source.split("def _render_lookup_result", 1)[1].split(
+    location = source.split("def show_result", 1)[1].split(
         "def ", 1
     )[0]
     assert 'getattr(self, "_is_shutting_down", False)' in location
