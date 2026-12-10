@@ -23,7 +23,9 @@ def pdf_compatible_text(value: Any) -> str:
     }
     for source, target in replacements.items():
         text = text.replace(source, target)
-    return unicodedata.normalize("NFKD", text).encode("cp1252", errors="replace").decode("cp1252")
+    normalized = unicodedata.normalize("NFKD", text)
+    normalized = "".join(character for character in normalized if unicodedata.category(character) != "Mn")
+    return normalized.encode("cp1252", errors="replace").decode("cp1252")
 
 
 def validate_pdf_file(path: str | Path) -> None:
