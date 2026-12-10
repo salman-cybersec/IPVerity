@@ -68,3 +68,17 @@ def test_support_typing_indicator_remains_active_during_reply_presentation_delay
     assert "self._set_support_typing(False)" not in handler
     assert "self._set_support_typing(False)" in display
     assert "support_reply_delay_ms(answer)" in handler
+
+
+def test_inactivity_notifications_include_latest_assistant_text():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    helper = source.split("def _support_notification_text", 1)[1].split(
+        "def _show_support_toast", 1
+    )[0]
+    prompt = source.split("def _prompt_support_idle_close", 1)[1].split(
+        "def start_new_support_ticket", 1
+    )[0]
+    assert "recent_support_messages(limit=50" in helper
+    assert "latest[:115]" in helper
+    assert "_support_notification_text(\"Reply within 3 minutes" in prompt
+    assert "_support_notification_text(\"Reply within 5 minutes" in prompt
