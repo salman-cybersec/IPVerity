@@ -1183,7 +1183,7 @@ def test_unlicensed_app_keeps_navigation_news_help_and_activation_reachable():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "def _apply_access_gate(self)" in source
     assert "tabs.setEnabled(True)" in source
-    assert "allowed = (self._license_active and policy_accepted) or index in {1, 11} or index == settings_index" in source
+    assert "allowed = self._license_active or index in {1, 11} or index == settings_index" in source
     assert "self.activation_key_input.setEnabled(True)" in source
     assert "self.activation_connect_button.setEnabled(True)" in source
     assert "self.support_quick_button.setEnabled(self._license_active)" in source
