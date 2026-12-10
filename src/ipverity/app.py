@@ -2207,12 +2207,28 @@ class MainWindow(QMainWindow):
 
     def _launch_downloaded_update(self, installer_path: str) -> None:
         try:
+            if not getattr(sys, "frozen", False):
+                QDesktopServices.openUrl(QUrl.fromLocalFile(installer_path))
+                self.statusBar().showMessage("Update installer opened. Install it to update this development build.")
+                return
+            def ps_quote(value: str) -> str:
+                return "'" + str(value).replace("'", "''") + "'"
+            installer = ps_quote(installer_path)
+            application = ps_quote(sys.executable)
+            command = (
+                "$ErrorActionPreference='Stop'; "
+                "$setup=Start-Process -FilePath " + installer +
+                " -ArgumentList @('/SILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru; "
+                "$setup.WaitForExit(); "
+                "if ($setup.ExitCode -eq 0) { Start-Sleep -Seconds 2; Start-Process -FilePath " + application + " }"
+            )
             subprocess.Popen(
-                [installer_path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", command],
                 close_fds=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             self.statusBar().showMessage("Update installer started. IPVerity will restart after installation.")
-            QTimer.singleShot(1200, QApplication.quit)
+            QTimer.singleShot(700, QApplication.quit)
         except OSError as exc:
             QMessageBox.warning(self, "Update installer could not start", str(exc))
 
