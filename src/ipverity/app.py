@@ -2327,6 +2327,15 @@ class MainWindow(QMainWindow):
                 "_auth_proxy_worker",
             )
         ]
+        # Discover every QObject-owned QThread as well as explicitly
+        # registered workers. This keeps shutdown safe when new tabs/features
+        # introduce a worker but forget to extend the legacy registry.
+        try:
+            candidates.extend(self.findChildren(QThread))
+        except RuntimeError:
+            logging.getLogger("ipverity.shutdown").exception(
+                "Could not enumerate child background workers"
+            )
         candidates.extend(getattr(self, "_news_article_workers", []))
         running: list[QThread] = []
         seen: set[int] = set()
@@ -2345,13 +2354,34 @@ class MainWindow(QMainWindow):
     def _stop_background_timers_for_shutdown(self) -> None:
         """Prevent periodic callbacks from starting new workers during shutdown."""
         self._is_shutting_down = True
-        for name in (
-            "_support_email_retry_timer", "_update_check_timer",
-            "_license_check_timer", "_news_timer",
-        ):
-            timer = getattr(self, name, None)
-            if timer is not None:
+        # Stop all child timers, including debounced table filters and
+        # live-result render timers. Keep explicit references as a fallback
+        # for timers that were created without this window as their QObject parent.
+        timers = []
+        try:
+            timers.extend(self.findChildren(QTimer))
+        except RuntimeError:
+            logging.getLogger("ipverity.shutdown").exception(
+                "Could not enumerate child timers"
+            )
+        timers.extend(
+            getattr(self, name, None)
+            for name in (
+                "_timer", "_proxy_live_timer", "_proxy_filter_timer",
+                "_support_email_retry_timer", "_update_check_timer",
+                "_license_check_timer", "_news_timer",
+            )
+        )
+        seen_timers: set[int] = set()
+        for timer in timers:
+            if timer is None or id(timer) in seen_timers:
+                continue
+            seen_timers.add(id(timer))
+            try:
                 timer.stop()
+            except RuntimeError:
+                # Ignore Qt timers whose owning C++ object was already deleted.
+                continue
 
     def closeEvent(self, event) -> None:
         """Wait asynchronously for all active workers before destroying the window."""
