@@ -58,7 +58,9 @@ def test_worker_deploy_provisions_private_update_r2_bucket_before_deploy():
     assert 'method="POST"' in provision
     assert 'listing.get("success") is not True' in provision
     assert 'result.get("success") is not True' in provision
-    assert "Workers R2 Storage Read and Write permissions" in provision
+    assert "Cloudflare R2 bucket listing returned HTTP" in provision
+    assert "Cloudflare response:" in provision
+    assert "Could not connect to Cloudflare R2 bucket listing endpoint" in provision
     assert workflow.index("Ensure private update R2 bucket exists") < workflow.index("Deploy Worker and bindings")
 
 
