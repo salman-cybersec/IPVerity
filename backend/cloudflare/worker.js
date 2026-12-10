@@ -1240,7 +1240,7 @@ export default {
           const detail = await tagLookup.text().catch(() => "");
           return fail(502, "GitHub release lookup failed (" + tagLookup.status + "). " + safeText(detail, 200));
         }
-        const uploadUrl = String(releasePayload.upload_url).replace(/\\{.*$/, "") + "?name=" + encodeURIComponent("IPVerity-Setup-Windows-x64.exe");
+        const uploadUrl = String(releasePayload.upload_url).replace(/\{.*$/, "") + "?name=" + encodeURIComponent("IPVerity-Setup-Windows-x64.exe");
         const assetResponse = await fetch(uploadUrl, {
           method: "POST", headers: { ...githubHeaders, "Content-Type": "application/vnd.microsoft.portable-executable" }, body: bytes,
         });
