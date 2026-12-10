@@ -53,8 +53,8 @@ jobs:
           $exe = Get-Item "dist/IPVerity/IPVerity.exe"
           if (-not $exe.Exists) { throw "IPVerity.exe was not created." }
           if ($exe.VersionInfo.ProductName -ne "IPVerity") { throw "Unexpected ProductName: $($exe.VersionInfo.ProductName)" }
-          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
-          if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
+          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii Company") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
+          if ($exe.VersionInfo.FileVersion -ne "0.1.1.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
           Write-Host "Verified $($exe.FullName)"
       - name: Smoke-test packaged application startup
         shell: powershell
