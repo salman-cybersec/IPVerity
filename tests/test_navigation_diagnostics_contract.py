@@ -34,3 +34,34 @@ def test_application_initializes_rotating_crash_log_and_uncaught_exception_hook(
     assert "Uncaught application exception" in logger
     main = source.split("def main() -> int", 1)[1]
     assert "_configure_crash_logging()" in main
+
+
+def test_shutdown_waits_for_all_known_background_worker_categories():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    shutdown = source.split("def _shutdown_background_workers", 1)[1].split(
+        "def _stop_background_timers_for_shutdown", 1
+    )[0]
+    for worker_name in (
+        "_support_email_thread", "_news_thread", "_thread",
+        "_dashboard_refresh_worker", "_proxy_analytics_worker",
+        "_provider_logo_worker", "_update_check_worker",
+        "_update_download_worker", "_license_status_worker",
+        "_support_chat_worker", "_cloudflare_usage_worker",
+        "_location_map_worker",
+    ):
+        assert worker_name in shutdown
+    assert "worker.isRunning()" in shutdown
+    assert "worker.finished.connect(self._close_when_background_workers_done)" in source
+
+
+def test_shutdown_stops_periodic_timers_before_waiting_for_workers():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    stop_timers = source.split("def _stop_background_timers_for_shutdown", 1)[1].split(
+        "def closeEvent", 1
+    )[0]
+    close_event = source.split("def closeEvent", 1)[1].split(
+        "def _close_when_background_workers_done", 1
+    )[0]
+    for timer_name in ("_support_email_retry_timer", "_update_check_timer", "_license_check_timer", "_news_timer"):
+        assert timer_name in stop_timers
+    assert "_stop_background_timers_for_shutdown()" in close_event
