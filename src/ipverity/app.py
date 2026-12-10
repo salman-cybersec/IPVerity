@@ -5038,6 +5038,7 @@ class MainWindow(QMainWindow):
         subtitle.setWordWrap(True)
         layout.addWidget(title)
         layout.addWidget(subtitle)
+
         panel = QFrame()
         panel.setObjectName("panel")
         panel_layout = QVBoxLayout(panel)
@@ -5997,7 +5998,6 @@ class MainWindow(QMainWindow):
         dialog.exec()
         self.api_provider_dialogs.pop(provider_id, None)
         self.api_provider_dialog_status.pop(provider_id, None)
-
     def validate_api_provider(self, provider_id: str, dialog: QDialog, key_field: QLineEdit,
                               username_field: QLineEdit | None, status_label: QLabel) -> None:
         provider = PROVIDER_SETTINGS[provider_id]
@@ -8997,7 +8997,6 @@ class MainWindow(QMainWindow):
             self.proxy_status.setText(f"Failed proxy CSV exported: {count} records")
         except OSError as exc:
             QMessageBox.critical(self, "Failed proxy export failed", str(exc))
-
 
     def export_proxy_failure_summary_csv(self) -> None:
         """Export an aggregate failure breakdown, excluding proxy addresses and credentials."""
