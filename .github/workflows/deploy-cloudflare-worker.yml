@@ -72,10 +72,16 @@ jobs:
           try:
               with urllib.request.urlopen(request, timeout=30) as response:
                   listing = json.load(response)
+          except urllib.error.HTTPError as exc:
+              detail = exc.read().decode("utf-8", errors="replace")[:2000]
+              raise SystemExit(
+                  "Cloudflare R2 bucket listing returned HTTP "
+                  + str(exc.code) + ". Cloudflare response: " + detail
+              ) from exc
           except Exception as exc:
               raise SystemExit(
-                  "Could not verify Cloudflare R2 buckets. Ensure the API token has "
-                  "Workers R2 Storage Read and Write permissions. " + str(exc)
+                  "Could not connect to Cloudflare R2 bucket listing endpoint: "
+                  + type(exc).__name__ + ": " + str(exc)
               ) from exc
 
           if listing.get("success") is not True:
