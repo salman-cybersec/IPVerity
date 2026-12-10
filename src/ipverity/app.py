@@ -2232,7 +2232,7 @@ class MainWindow(QMainWindow):
         utility_link("&About", self.show_about)
         utility_link("&Privacy", self.show_policy_notice)
         utility_link("&Terms", self.show_policy_notice)
-        utility_link("&Contact", lambda: __import__("webbrowser").open("mailto:cypherxsamii@gmail.com"))
+        utility_link("&Contact", self.show_contact_dialog)
         utility_link("&User Guide", self._show_user_guide_dialog)
         utility_row.addStretch(1)
         root_layout.addLayout(utility_row)
@@ -2646,11 +2646,8 @@ class MainWindow(QMainWindow):
         self.support_auto_close_timer = QTimer(self)
         self.support_auto_close_timer.setSingleShot(True)
         self.support_auto_close_timer.timeout.connect(self._auto_close_inactive_support_ticket)
+        # Notifications stay inside IPVerity; do not create Windows tray toasts.
         self.support_tray = None
-        if QSystemTrayIcon.isSystemTrayAvailable():
-            self.support_tray = QSystemTrayIcon(self.windowIcon(), self)
-            self.support_tray.setToolTip("IPVerity Support notifications")
-            self.support_tray.show()
         composer.addWidget(self.support_input, 1)
         send_button = QPushButton("Send")
         send_button.clicked.connect(self.send_support_message)
@@ -2676,18 +2673,28 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setVisible(profile is not None)
         self.support_input.setVisible(profile is not None)
         self.support_send_button.setVisible(profile is not None)
+        self.current_support_ticket_id = None
+        self._support_ticket_closed = False
+        self._support_diagnostic_pending = False
         if profile:
-            self.current_support_ticket_id = get_or_create_local_support_ticket()
-            self._refresh_support_ticket_history(self.current_support_ticket_id)
-            self._support_ticket_closed = False
-            self._support_diagnostic_pending = False
-            self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
-            self.support_close_ticket_button.setVisible(True)
+            # Restore an existing open ticket; do not create one just by launching IPVerity.
+            tickets = list_local_support_tickets(limit=100)
+            active_ticket = next((item for item in tickets if not item.get("closed_at")), None)
+            if active_ticket:
+                self.current_support_ticket_id = str(active_ticket["ticket_id"])
+                self.support_ticket_label.setText(f"Current ticket: {self.current_support_ticket_id}")
+                self.support_close_ticket_button.setVisible(True)
+            else:
+                self.support_ticket_label.setText("No active ticket — send a message to start support.")
+                self.support_close_ticket_button.setVisible(False)
+                self.support_new_ticket_button.setVisible(True)
             self.support_name_input.setText(profile["full_name"])
             self.support_email_input.setText(profile["email"])
             self.support_phone_input.setText(profile["phone"])
-            self._reset_support_idle_timers()
-        self._load_support_history()
+            self._refresh_support_ticket_history(self.current_support_ticket_id)
+            if self.current_support_ticket_id:
+                self._reset_support_idle_timers()
+        self._load_support_history(self.current_support_ticket_id)
         self._deliver_pending_support_emails()
         return page
 
@@ -2717,9 +2724,6 @@ class MainWindow(QMainWindow):
                 )
                 self.statusBar().showMessage("Support follow-up sent. Ticket will close in 3 minutes without a reply.", 10000)
                 self._show_support_toast("Support follow-up: reply within 3 minutes to keep this ticket open.")
-                tray = getattr(self, "support_tray", None)
-                if tray is not None and tray.isVisible():
-                    tray.showMessage("IPVerity Support", "Do you need anything else? Reply within 3 minutes to keep this ticket open.", QSystemTrayIcon.MessageIcon.Information, 10000)
                 QApplication.beep()
                 self.support_auto_close_timer.start(3 * 60 * 1000)
                 return
@@ -2731,9 +2735,6 @@ class MainWindow(QMainWindow):
         QApplication.beep()
         self.statusBar().showMessage("Support inactivity warning: ticket will close in 5 minutes unless you reply.", 12000)
         self._show_support_toast("Support reminder: reply within 5 minutes to keep this ticket open.")
-        tray = getattr(self, "support_tray", None)
-        if tray is not None and tray.isVisible():
-            tray.showMessage("IPVerity Support", "No activity detected. Reply within 5 minutes to keep this ticket open.", QSystemTrayIcon.MessageIcon.Information, 10000)
         self.support_auto_close_timer.start(5 * 60 * 1000)
 
     def start_new_support_ticket(self) -> None:
@@ -2898,9 +2899,6 @@ class MainWindow(QMainWindow):
             )
             self.support_idle_notice.show()
             QApplication.beep()
-            tray = getattr(self, "support_tray", None)
-            if tray is not None and tray.isVisible():
-                tray.showMessage("IPVerity Support", f"Ticket {ticket_id} was closed after 5 minutes without a reply.", QSystemTrayIcon.MessageIcon.Information, 10000)
             self.support_new_ticket_button.show()
             self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
@@ -3026,8 +3024,9 @@ class MainWindow(QMainWindow):
             page = tabs.widget(index)
             if page is None:
                 continue
-            policy_accepted = self.preferences.get("policy_accepted_version") == "2026-12-09-policy-v1"
-            allowed = (self._license_active and policy_accepted) or index in {1, 11} or index == settings_index
+            # A valid server-confirmed license unlocks features; policy version
+            # changes must not silently re-lock an already licensed customer.
+            allowed = self._license_active or index in {1, 11} or index == settings_index
             for control in page.findChildren(QWidget):
                 if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
                     control.setEnabled(allowed)
@@ -3046,7 +3045,7 @@ class MainWindow(QMainWindow):
             self.support_quick_button.setEnabled(self._license_active)
 
     def _show_license_navigation_notice(self, index: int) -> None:
-        if self._license_active and self.preferences.get("policy_accepted_version") == "2026-12-09-policy-v1":
+        if self._license_active:
             return
         if index in {1, 11}:
             return
@@ -3061,6 +3060,26 @@ class MainWindow(QMainWindow):
                 "Activation required to run this feature. Open Settings → Activation Key or contact cypherXSamii@gmail.com | WhatsApp +92 339 3817860.",
                 12000,
             )
+
+    def _toggle_activation_key_visibility(self, visible: bool) -> None:
+        """Reveal or mask the complete activation key without changing its value."""
+        self.activation_key_input.setEchoMode(
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
+        )
+        self.activation_key_visibility_button.setText("Hide" if visible else "Show")
+
+    def show_contact_dialog(self) -> None:
+        """Show publisher contact details inside IPVerity instead of launching a browser."""
+        QMessageBox.information(
+            self,
+            "Contact IPVerity Support",
+            "<div style='font-family:Segoe UI; min-width:360px;'>"
+            "<h2 style='color:#111827;'>IPVerity Support</h2>"
+            "<p><b>Email</b><br>cypherXSamii@gmail.com</p>"
+            "<p><b>WhatsApp</b><br>+92 339 3817860</p>"
+            "<p>Use the in-app Assistant or the contact details above.</p>"
+            "</div>",
+        )
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
@@ -3161,8 +3180,9 @@ class MainWindow(QMainWindow):
             plan = str(self._license_info.get("plan", "active")).replace("_", " ").title()
             expiry = self._license_info.get("expires_at")
             expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
-            self.activation_key_input.clear()
+            # Keep the full key in the masked field; Show/Hide reveals it on request.
             self.activation_status_label.setText(f"Valid · {plan} · Expires: {expiry_text} · This PC is now linked.")
+            self.activation_remove_button.setEnabled(True)
             self._apply_access_gate()
             self.statusBar().showMessage("IPVerity activated successfully. All software features are now unlocked.", 7000)
         except Exception as exc:
@@ -3297,8 +3317,14 @@ class MainWindow(QMainWindow):
                 return
             ticket_id = getattr(self, "current_support_ticket_id", None)
             if not ticket_id:
-                self.statusBar().showMessage("Open a support ticket before sending a message.", 7000)
-                return
+                # Start a ticket only after the customer explicitly sends a message.
+                ticket_id = create_local_support_ticket()
+                self.current_support_ticket_id = ticket_id
+                self._support_ticket_closed = False
+                self.support_ticket_label.setText(f"Current ticket: {ticket_id}")
+                self.support_close_ticket_button.show()
+                self.support_new_ticket_button.hide()
+                self._refresh_support_ticket_history(ticket_id)
             self._reset_support_idle_timers()
             save_support_message("user", question, ticket_id=ticket_id)
             self._append_support_message("user", question)
@@ -5627,8 +5653,14 @@ class MainWindow(QMainWindow):
         activation_row = QHBoxLayout()
         self.activation_key_input = QLineEdit()
         self.activation_key_input.setPlaceholderText("Paste your IPVerity activation key")
+        self.activation_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.activation_key_input.setClearButtonEnabled(True)
         activation_row.addWidget(self.activation_key_input, 1)
+        self.activation_key_visibility_button = QPushButton("Show")
+        self.activation_key_visibility_button.setCheckable(True)
+        self.activation_key_visibility_button.setToolTip("Show or hide the complete activation key")
+        self.activation_key_visibility_button.toggled.connect(self._toggle_activation_key_visibility)
+        activation_row.addWidget(self.activation_key_visibility_button)
         self.activation_connect_button = QPushButton("Connect")
         self.activation_connect_button.clicked.connect(self.connect_activation_key)
         activation_row.addWidget(self.activation_connect_button)
