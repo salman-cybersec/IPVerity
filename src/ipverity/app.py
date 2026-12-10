@@ -2366,6 +2366,23 @@ class MainWindow(QMainWindow):
         if toast is not None:
             toast.hide()
 
+    def _support_notification_text(self, warning: str, ticket_id: str | None = None) -> str:
+        """Combine the latest assistant text with the ticket's inactivity/closure notice."""
+        selected_ticket = ticket_id or getattr(self, "current_support_ticket_id", None)
+        if selected_ticket:
+            try:
+                messages = recent_support_messages(limit=50, ticket_id=selected_ticket)
+                latest = next(
+                    (str(row.get("content") or "").strip() for row in reversed(messages)
+                     if row.get("role") == "assistant" and str(row.get("content") or "").strip()),
+                    "",
+                )
+                if latest:
+                    return f"{latest[:115]} — {warning}"
+            except (OSError, sqlite3.Error, ValueError):
+                pass
+        return warning
+
     def _show_support_toast(self, message: str, *, ticket_id: str | None = None) -> None:
         """Show a dismissible in-app notification tied to the originating ticket."""
         dialog = getattr(self, "support_dialog", None)
@@ -2771,7 +2788,7 @@ class MainWindow(QMainWindow):
                     "This ticket will close automatically in 3 minutes if there is no reply."
                 )
                 self.statusBar().showMessage("Support follow-up sent. Ticket will close in 3 minutes without a reply.", 10000)
-                self._show_support_toast("Support follow-up: reply within 3 minutes to keep this ticket open.")
+                self._show_support_toast(self._support_notification_text("Reply within 3 minutes to keep this ticket open."), ticket_id=getattr(self, "current_support_ticket_id", None))
                 QApplication.beep()
                 self.support_auto_close_timer.start(3 * 60 * 1000)
                 return
@@ -2782,7 +2799,7 @@ class MainWindow(QMainWindow):
         self.support_idle_notice.show()
         QApplication.beep()
         self.statusBar().showMessage("Support inactivity warning: ticket will close in 5 minutes unless you reply.", 12000)
-        self._show_support_toast("Support reminder: reply within 5 minutes to keep this ticket open.")
+        self._show_support_toast(self._support_notification_text("Reply within 5 minutes to keep this ticket open."), ticket_id=getattr(self, "current_support_ticket_id", None))
         self.support_auto_close_timer.start(5 * 60 * 1000)
 
     def start_new_support_ticket(self) -> None:
@@ -2958,7 +2975,7 @@ class MainWindow(QMainWindow):
             self.support_close_ticket_button.hide()
             self.support_ticket_label.setText(f"Closed ticket: {ticket_id} (inactive)")
             self._queue_closed_support_transcript(ticket_id, "customer_inactive")
-            self._show_support_toast(f"Support ticket {ticket_id} was closed after inactivity.")
+            self._show_support_toast(self._support_notification_text(f"Ticket {ticket_id} was closed after inactivity.", ticket_id), ticket_id=ticket_id)
             self._refresh_support_ticket_history(ticket_id)
             self.statusBar().showMessage(
                 "Support ticket closed locally. Its full transcript is queued for email delivery.",
