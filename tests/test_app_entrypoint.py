@@ -1240,6 +1240,33 @@ def test_custom_report_builder_supports_selected_pdf_and_csv_sections():
     assert "Export CSV Data" in source
 
 
+def test_floating_support_assistant_has_a_subtle_accessible_pulse_animation():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    button = source.split("class _DraggableAssistantButton", 1)[1].split("def _create_fallback_window_icon", 1)[0]
+    assert "QGraphicsDropShadowEffect(self)" in button
+    assert 'QPropertyAnimation(self._pulse_effect, b"blurRadius", self)' in button
+    assert "self._pulse_animation.setLoopCount(-1)" in button
+    assert "self._pulse_animation.start()" in button
+
+
+def test_dashboard_globe_animation_pauses_while_dashboard_is_hidden():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
+    assert "def showEvent(self, event)" in globe
+    assert "def hideEvent(self, event)" in globe
+    assert "self._timer.stop()" in globe
+
+
+def test_dashboard_refresh_normalizes_missing_or_invalid_storage_shapes():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    refresh = source.split("def refresh_dashboard(self)", 1)[1].split("def _refresh_dashboard_investigation_choices", 1)[0]
+    assert 'if not isinstance(snapshot, dict):' in refresh
+    assert 'risk_summary = snapshot.get("risk")' in refresh
+    assert 'if not isinstance(lookup_rows, list):' in refresh
+    assert 'lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]' in refresh
+    assert 'if column == 11:' not in refresh
+
+
 def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "class HoverMenuButton(QToolButton)" in source
