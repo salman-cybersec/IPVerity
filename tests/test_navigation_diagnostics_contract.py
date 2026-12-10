@@ -1,3 +1,5 @@
+from pathlib import Path
+
 def test_shutdown_stops_periodic_timers_before_waiting_for_workers():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     stop_timers = source.split("def _stop_background_timers_for_shutdown", 1)[1].split(
