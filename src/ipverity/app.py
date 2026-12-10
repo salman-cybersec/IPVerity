@@ -2126,7 +2126,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._refresh_license_status()
         self._update_check_timer = QTimer(self)
-        self._update_check_timer.setInterval(6 * 60 * 60 * 1000)
+        self._update_check_timer.setInterval(10 * 60 * 1000)
         self._update_check_timer.timeout.connect(self._check_for_updates)
         self._update_check_timer.start()
         QTimer.singleShot(8000, self._check_for_updates)
@@ -2160,6 +2160,7 @@ class MainWindow(QMainWindow):
         self._update_check_worker = worker
         worker.succeeded.connect(self._handle_update_check)
         worker.failed.connect(lambda _message: None)  # Offline checks are intentionally quiet.
+        worker.finished.connect(lambda: setattr(self, "_update_check_worker", None))
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
@@ -2199,6 +2200,7 @@ class MainWindow(QMainWindow):
         self._update_download_worker = worker
         worker.succeeded.connect(self._launch_downloaded_update)
         worker.failed.connect(lambda message: QMessageBox.warning(self, "Update download failed", message))
+        worker.finished.connect(lambda: setattr(self, "_update_download_worker", None))
         worker.finished.connect(worker.deleteLater)
         self.statusBar().showMessage("Downloading and verifying IPVerity " + version + "…")
         worker.start()
