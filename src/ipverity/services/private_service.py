@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ipverity.build_config import DEFAULT_PRIVATE_SERVICE_URL
+from ipverity.services.license_identity import device_fingerprint
 
 
 class PrivateServiceError(RuntimeError):
@@ -44,6 +45,10 @@ def _request(method: str, path: str, *, token: str | None = None,
     headers = {"Accept": "application/json", "User-Agent": "IPVerity/0.2.0"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+        try:
+            headers["X-IPVerity-Device-Fingerprint"] = device_fingerprint()
+        except RuntimeError as exc:
+            raise PrivateServiceError(str(exc)) from exc
     try:
         response = httpx.request(
             method, base + path, headers=headers, json=payload, timeout=timeout,
@@ -371,7 +376,16 @@ def download_update_installer(*, device_token: str, version: str, expected_sha25
     base = service_base_url()
     if not base:
         raise PrivateServiceError("Private service is not configured on this build.")
-    headers = {"Accept": "application/octet-stream", "Authorization": f"Bearer {device_token}", "User-Agent": "IPVerity/0.2.0"}
+    try:
+        fingerprint = device_fingerprint()
+    except RuntimeError as exc:
+        raise PrivateServiceError(str(exc)) from exc
+    headers = {
+        "Accept": "application/octet-stream",
+        "Authorization": f"Bearer {device_token}",
+        "X-IPVerity-Device-Fingerprint": fingerprint,
+        "User-Agent": "IPVerity/0.2.0",
+    }
     try:
         response = httpx.get(
             base + "/v1/updates/download?version=" + quote(version, safe=""),
