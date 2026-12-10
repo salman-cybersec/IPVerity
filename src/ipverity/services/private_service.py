@@ -381,8 +381,8 @@ def download_update_installer(*, device_token: str, version: str, expected_sha25
         raise PrivateServiceError("The private update download was rejected (HTTP " + str(exc.response.status_code) + ").") from exc
     except httpx.HTTPError as exc:
         raise PrivateServiceError("The update package could not be downloaded. Check your internet connection.") from exc
-    if not content or len(content) > 90 * 1024 * 1024:
-        raise PrivateServiceError("The downloaded update package has an invalid size.")
+    if not content or len(content) > 90 * 1024 * 1024 or not content.startswith(b"MZ"):
+        raise PrivateServiceError("The downloaded update package is not a valid Windows installer.")
     actual = hashlib.sha256(content).hexdigest()
     if actual != digest:
         raise PrivateServiceError("Update security check failed: package checksum does not match. The installer was not launched.")
