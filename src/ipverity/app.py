@@ -2220,7 +2220,7 @@ class MainWindow(QMainWindow):
                 "$setup=Start-Process -FilePath " + installer +
                 " -ArgumentList @('/SILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru; "
                 "$setup.WaitForExit(); "
-                "if ($setup.ExitCode -eq 0) { Start-Sleep -Seconds 2; Start-Process -FilePath " + application + " }"
+                "Start-Sleep -Seconds 2; Start-Process -FilePath " + application
             )
             subprocess.Popen(
                 ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", command],
