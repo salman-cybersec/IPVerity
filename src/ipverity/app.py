@@ -4331,15 +4331,15 @@ class MainWindow(QMainWindow):
             rows = snapshot.get("recent_activity")
             if not isinstance(rows, list):
                 rows = []
+            rows = [item for item in rows if isinstance(item, dict)]
             lookup_rows = recent_lookups(limit=500)
             if not isinstance(lookup_rows, list):
                 lookup_rows = []
+            lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]
             if period in {"7d", "30d"}:
                 cutoff = datetime.now(timezone.utc) - timedelta(days=7 if period == "7d" else 30)
                 filtered_lookups = []
                 for lookup in lookup_rows:
-                    if not isinstance(lookup, dict):
-                        continue
                     try:
                         checked = datetime.fromisoformat(str(lookup.get("checked_at", "")).replace("Z", "+00:00"))
                         if checked.tzinfo is None:
