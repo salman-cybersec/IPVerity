@@ -6,7 +6,7 @@ def test_navigation_uses_animated_raised_controls_without_dropdown_glyphs():
     button_start = source.index("class AnimatedNavigationButton(HoverMenuButton):")
     button_end = source.index("\nclass ProxyBatchWorker", button_start)
     button = source[button_start:button_end]
-    assert 'QPropertyAnimation(self, b"maximumWidth")' in button
+    assert 'QPropertyAnimation(self, b"maximumWidth", self)' in button
     assert "setDuration(135)" in button
     assert "self._animate_width(188)" in button
     assert "self._animate_width(164)" in button
