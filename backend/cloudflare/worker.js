@@ -1161,6 +1161,7 @@ export default {
         if (request.headers.get("content-type") !== "application/octet-stream") return fail(415, "Upload the Windows installer as a binary EXE package.");
         const bytes = await request.arrayBuffer();
         if (bytes.byteLength !== declaredSize || bytes.byteLength > 90 * 1024 * 1024) return fail(400, "The uploaded installer size did not match the request.");
+        if (new Uint8Array(bytes.slice(0, 2))[0] !== 0x4d || new Uint8Array(bytes.slice(0, 2))[1] !== 0x5a) return fail(415, "The uploaded file is not a valid Windows executable.");
         const digest = await sha256(bytes);
         const objectKey = "releases/" + version + "/IPVerity-Setup-Windows-x64.exe";
         await env.UPDATES.put(objectKey, bytes, {
