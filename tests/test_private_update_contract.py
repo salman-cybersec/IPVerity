@@ -44,3 +44,19 @@ def test_minimum_update_policy_is_owner_managed_and_enforced():
     assert "belowMinimum" in latest
     assert "required: belowMinimum" in latest
     assert "Minimum required version" in worker
+
+
+def test_worker_deploy_provisions_private_update_r2_bucket_before_deploy():
+    workflow = Path(".github/workflows/deploy-cloudflare-worker.yml").read_text(encoding="utf-8")
+    provision = workflow[
+        workflow.index("Ensure private update R2 bucket exists"):
+        workflow.index("Deploy Worker and bindings")
+    ]
+    assert 'bucket = "ipverity-updates"' in provision
+    assert '"/r2/buckets"' in provision
+    assert '"name_contains": bucket' in provision
+    assert 'method="POST"' in provision
+    assert 'listing.get("success") is not True' in provision
+    assert 'result.get("success") is not True' in provision
+    assert "Workers R2 Storage Read and Write permissions" in provision
+    assert workflow.index("Ensure private update R2 bucket exists") < workflow.index("Deploy Worker and bindings")
