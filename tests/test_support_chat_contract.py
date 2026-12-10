@@ -1,0 +1,70 @@
+from pathlib import Path
+
+from ipverity.app import support_reply_delay_ms
+
+
+def test_support_reply_delay_uses_five_length_bands():
+    assert support_reply_delay_ms("x" * 50) == 5000
+    assert support_reply_delay_ms("x" * 51) == 7000
+    assert support_reply_delay_ms("x" * 120) == 7000
+    assert support_reply_delay_ms("x" * 121) == 8000
+    assert support_reply_delay_ms("x" * 250) == 8000
+    assert support_reply_delay_ms("x" * 251) == 9000
+    assert support_reply_delay_ms("x" * 500) == 9000
+    assert support_reply_delay_ms("x" * 501) == 10000
+
+
+def test_human_contact_escalation_does_not_close_ticket_at_ai_reply_limit():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    method = source.split("def _escalate_support_ticket_to_human", 1)[1].split(
+        "def send_support_message", 1
+    )[0]
+    assert "close_local_support_ticket" not in method
+    assert "self._support_ticket_closed = True" not in method
+    assert "self._support_human_contact_followup = True" in method
+    assert "self._reset_support_idle_timers()" in method
+    assert "ticket remains open" in method
+
+
+def test_support_human_contact_and_regular_inactivity_have_separate_windows():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    reset = source.split("def _reset_support_idle_timers", 1)[1].split(
+        "def _prompt_support_idle_close", 1
+    )[0]
+    prompt = source.split("def _prompt_support_idle_close", 1)[1].split(
+        "def start_new_support_ticket", 1
+    )[0]
+    assert "60 * 1000" in reset
+    assert "10 * 60 * 1000" in reset
+    assert "3 * 60 * 1000" in prompt
+    assert "5 * 60 * 1000" in prompt
+
+
+def test_minimized_support_notifications_show_reply_and_reopen_originating_ticket():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    display = source.split("def _display_online_support_reply", 1)[1].split(
+        "def _handle_online_support_error", 1
+    )[0]
+    toast = source.split("def _show_support_toast", 1)[1].split(
+        "def _open_support_from_toast", 1
+    )[0]
+    reopen = source.split("def _open_support_from_toast", 1)[1].split(
+        "def open_support_dialog", 1
+    )[0]
+    assert "self._show_support_toast(answer, ticket_id=ticket_id)" in display
+    assert "self._support_toast_ticket_id" in toast
+    assert "self._support_toast_ticket_id" in reopen
+    assert "self._reset_support_idle_timers" not in reopen
+
+
+def test_support_typing_indicator_remains_active_during_reply_presentation_delay():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    handler = source.split("def _handle_online_support_reply", 1)[1].split(
+        "def _display_online_support_reply", 1
+    )[0]
+    display = source.split("def _display_online_support_reply", 1)[1].split(
+        "def _handle_online_support_error", 1
+    )[0]
+    assert "self._set_support_typing(False)" not in handler
+    assert "self._set_support_typing(False)" in display
+    assert "support_reply_delay_ms(answer)" in handler
