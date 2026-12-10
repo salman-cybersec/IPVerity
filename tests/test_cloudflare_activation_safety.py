@@ -46,3 +46,23 @@ def test_customer_desktop_settings_do_not_display_cloudflare_account_usage():
     assert "Open owner-only Cloudflare monitoring" in settings
     assert "Refresh Cloudflare usage" not in settings
     assert "self.cloudflare_usage_values" not in settings
+def test_authenticated_device_requests_require_the_activation_hardware_fingerprint():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    authenticate = source.split("async function authenticate(request, env) {", 1)[1].split(
+        "\nasync function ffraudRequest", 1
+    )[0]
+
+    assert 'request.headers.get("x-ipverity-device-fingerprint")' in authenticate
+    assert 'if (!/^[a-f0-9]{64}$/.test(fingerprint)) return null;' in authenticate
+    assert "l.bound_fingerprint=?" in authenticate
+    assert ".bind(digest, fingerprint, new Date().toISOString())" in authenticate
+
+
+def test_activation_still_binds_the_license_to_the_hardware_fingerprint():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    activation = source.split("async function activateLicense(payload, env) {", 1)[1].split(
+        "\nfunction randomToken()", 1
+    )[0]
+
+    assert "bound_fingerprint=COALESCE(bound_fingerprint, ?)" in activation
+    assert "bound_fingerprint IS NULL OR bound_fingerprint=?" in activation
