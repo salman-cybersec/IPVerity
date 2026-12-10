@@ -771,17 +771,40 @@ async function sendSupportTranscript(payload, deviceHash, env) {
   const total = payload.messages.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
   if (total > 12000) throw new Error("Support transcript is too large.");
   const ticketId = payload.ticket_id;
+  const deliveryStartedAt = new Date().toISOString();
   const existing = await env.DB.prepare(
-    "SELECT device_hash, status FROM support_email_deliveries WHERE ticket_id=?"
+    "SELECT device_hash, status, created_at FROM support_email_deliveries WHERE ticket_id=?"
   ).bind(ticketId).first();
   if (existing) {
     if (existing.device_hash !== deviceHash) throw new Error("This support ticket ID is already registered.");
     if (existing.status === "sent") return { status: "already_sent", ticket_id: ticketId };
-    throw new Error("This ticket email is already processing or needs administrator review.");
+    const previousAttempt = Date.parse(existing.created_at || "");
+    const staleAttempt = !Number.isFinite(previousAttempt) || Date.now() - previousAttempt >= 10 * 60 * 1000;
+    if (!staleAttempt) {
+      throw new Error("This ticket email is already processing. It will be retried automatically if the previous attempt gets stuck.");
+    }
+    // Recover a worker that crashed or was terminated after reserving this ticket.
+    // The timestamp predicate makes the lease takeover safe against concurrent retries.
+    const reclaimed = await env.DB.prepare(
+      "UPDATE support_email_deliveries SET created_at=? WHERE ticket_id=? AND device_hash=? AND status='sending' AND created_at=?"
+    ).bind(deliveryStartedAt, ticketId, deviceHash, existing.created_at).run();
+    if (!reclaimed.meta?.changes) {
+      throw new Error("This ticket email is already being retried by another worker.");
+    }
+  } else {
+    // INSERT OR IGNORE makes concurrent first deliveries idempotent.
+    const inserted = await env.DB.prepare(
+      "INSERT OR IGNORE INTO support_email_deliveries (ticket_id, device_hash, status, created_at) VALUES (?, ?, 'sending', ?)"
+    ).bind(ticketId, deviceHash, deliveryStartedAt).run();
+    if (!inserted.meta?.changes) {
+      const raced = await env.DB.prepare(
+        "SELECT device_hash, status FROM support_email_deliveries WHERE ticket_id=?"
+      ).bind(ticketId).first();
+      if (raced?.device_hash !== deviceHash) throw new Error("This support ticket ID is already registered.");
+      if (raced?.status === "sent") return { status: "already_sent", ticket_id: ticketId };
+      throw new Error("This ticket email is already being processed by another worker.");
+    }
   }
-  await env.DB.prepare(
-    "INSERT INTO support_email_deliveries (ticket_id, device_hash, status, created_at) VALUES (?, ?, 'sending', ?)"
-  ).bind(ticketId, deviceHash, new Date().toISOString()).run();
 
   const transcript = payload.messages.map((item) => {
     const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
