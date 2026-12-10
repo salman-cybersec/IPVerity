@@ -107,6 +107,7 @@ class _DashboardRefreshWorker(QThread):
     def run(self) -> None:
         try:
             self.succeeded.emit((
+                self.period,
                 dashboard_snapshot(period=self.period),
                 recent_lookups(limit=500),
             ))
@@ -4687,9 +4688,7 @@ class MainWindow(QMainWindow):
         self._dashboard_refresh_pending = False
         worker = _DashboardRefreshWorker(str(period), self)
         self._dashboard_refresh_worker = worker
-        worker.succeeded.connect(
-            lambda payload, requested_period=str(period): self._apply_dashboard_refresh(payload, requested_period)
-        )
+        worker.succeeded.connect(self._apply_dashboard_refresh)
         worker.failed.connect(self._dashboard_refresh_failed)
         worker.finished.connect(lambda current=worker: self._finish_dashboard_refresh(current))
         worker.finished.connect(worker.deleteLater)
@@ -4705,11 +4704,11 @@ class MainWindow(QMainWindow):
             self._dashboard_refresh_pending = False
             QTimer.singleShot(0, self.refresh_dashboard)
 
-    def _apply_dashboard_refresh(self, payload: object, period: str) -> None:
+    def _apply_dashboard_refresh(self, payload: object) -> None:
         try:
-            if not isinstance(payload, tuple) or len(payload) != 2:
+            if not isinstance(payload, tuple) or len(payload) != 3:
                 raise ValueError("Dashboard worker returned an invalid payload.")
-            snapshot, lookup_rows = payload
+            period, snapshot, lookup_rows = payload
             if not isinstance(snapshot, dict):
                 raise ValueError("Dashboard storage returned an invalid summary.")
             risk_summary = snapshot.get("risk")
