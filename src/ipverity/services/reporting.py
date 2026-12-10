@@ -777,6 +777,9 @@ def export_dashboard_investigation_pdf(
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Flowable
+    from reportlab.platypus import Paragraph as _ReportParagraph
+    def Paragraph(text, style, *args, **kwargs):
+        return _ReportParagraph(pdf_compatible_text(text), style, *args, **kwargs)
     from xml.sax.saxutils import escape
 
     latest, history, compared = _dashboard_investigation_export_data(investigation, comparison)
