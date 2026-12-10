@@ -2262,6 +2262,8 @@ class MainWindow(QMainWindow):
         toast_layout = QHBoxLayout(self.support_toast)
         toast_layout.setContentsMargins(10, 8, 8, 8)
         self.support_toast_message = QPushButton("New support message")
+        self.support_toast_message.setMinimumWidth(240)
+        self.support_toast_message.setMaximumWidth(420)
         self.support_toast_message.setCursor(Qt.CursorShape.PointingHandCursor)
         self.support_toast_message.setStyleSheet("QPushButton { text-align: left; border: 0; background: transparent; color: #172b4d; padding: 4px; }")
         self.support_toast_message.clicked.connect(self._open_support_from_toast)
@@ -2447,7 +2449,7 @@ class MainWindow(QMainWindow):
         if not self._license_active:
             self.statusBar().showMessage("Activate IPVerity with a valid key before using Support.", 6000)
             return
-        self.support_dialog.show()
+        self.support_dialog.showNormal()
         self.support_dialog.raise_()
         self.support_dialog.activateWindow()
 
