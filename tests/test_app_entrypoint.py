@@ -1214,14 +1214,20 @@ def test_news_full_report_fetches_allowlisted_publisher_text():
     assert "def fetch_news_article_content(article_url: str" in service
 
 
-def test_news_listing_hides_images_and_full_report_has_fixed_actions():
+def test_news_listing_renders_optional_thumbnails_and_full_report_has_fixed_actions():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     listing = source.split("def _render_security_news", 1)[1].split("def _open_news_article", 1)[0]
-    assert "image_data" not in listing
+    worker = source.split("class NewsFeedWorker", 1)[1].split("class FFraudEmailWorker", 1)[0]
+    assert "image_data" in listing
+    assert "IMAGE UNAVAILABLE" in listing
+    assert "base64.b64decode(image_data, validate=True)" in listing
+    assert "KeepAspectRatioByExpanding" in listing
+    assert 'entry["image_data"] = base64.b64encode(data).decode("ascii")' in worker
     dialog = source.split("class NewsArticleDialog", 1)[1].split("class _DraggableAssistantButton", 1)[0]
     assert "Back to Security News" in dialog
     assert "Open Original Site" in dialog
     assert "Ask AI" in dialog
+    assert "original.scaled(" in dialog
 
 
 def test_custom_report_builder_supports_selected_pdf_and_csv_sections():

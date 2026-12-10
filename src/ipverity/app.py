@@ -231,7 +231,11 @@ class NewsArticleDialog(QDialog):
                     image_label.setMinimumHeight(220)
                     image_label.setMaximumHeight(390)
                     # Keep the publisher's original image pixels; the report scrolls if needed.
-                    image_label.setPixmap(original)
+                    image_label.setPixmap(original.scaled(
+                        1100, 390,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    ))
                     image_label.setToolTip("Original article image")
                     body_layout.addWidget(image_label)
             except (ValueError, TypeError):
@@ -3642,8 +3646,8 @@ class MainWindow(QMainWindow):
         title = QLabel("Cybersecurity News & Threat Updates")
         title.setObjectName("pageTitle")
         subtitle = QLabel(
-            "Shared live headlines across enrolled IPVerity PCs, with public-feed fallback. "
-            "Articles open at their original publishers."
+            "Live cybersecurity headlines with publisher thumbnails where available. "
+            "Open any story inside IPVerity, read the available report, or ask the article-specific AI."
         )
         subtitle.setObjectName("muted")
         subtitle.setWordWrap(True)
@@ -3752,12 +3756,45 @@ class MainWindow(QMainWindow):
                 continue
             card = QFrame()
             card.setObjectName("panel")
-            card_layout = QVBoxLayout(card)
+            card_layout = QHBoxLayout(card)
+            card_layout.setContentsMargins(12, 12, 12, 12)
+            card_layout.setSpacing(14)
+
+            # Publisher thumbnails are downloaded by NewsFeedWorker, never on the UI thread.
+            # Decode defensively and constrain every image to a consistent card thumbnail.
+            image_label = QLabel()
+            image_label.setFixedSize(184, 116)
+            image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image_label.setStyleSheet(
+                "background: palette(alternate-base); border: 1px solid palette(mid); border-radius: 7px;"
+            )
+            image_data = str(entry.get("image_data", "")).strip()
+            image_loaded = False
+            if image_data:
+                try:
+                    thumbnail = QPixmap()
+                    if thumbnail.loadFromData(base64.b64decode(image_data, validate=True)):
+                        image_label.setPixmap(thumbnail.scaled(
+                            image_label.size(),
+                            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                            Qt.TransformationMode.SmoothTransformation,
+                        ))
+                        image_loaded = True
+                except (ValueError, TypeError):
+                    pass
+            if not image_loaded:
+                image_label.setText("IMAGE UNAVAILABLE")
+                image_label.setObjectName("muted")
+            card_layout.addWidget(image_label, 0, Qt.AlignmentFlag.AlignTop)
+
+            content_layout = QVBoxLayout()
+            content_layout.setSpacing(7)
             category = str(entry.get("category", "Technology"))
             is_breaking = bool(entry.get("breaking"))
             category_label = QLabel(("BREAKING  ·  " if is_breaking else "") + category.upper())
             category_label.setObjectName("tagline")
-            card_layout.addWidget(category_label)
+            content_layout.addWidget(category_label)
+
             headline = QPushButton(str(entry.get("title", "Untitled story")))
             headline.setCursor(Qt.CursorShape.PointingHandCursor)
             headline.setStyleSheet(
@@ -3767,12 +3804,22 @@ class MainWindow(QMainWindow):
             )
             headline.setToolTip("Open the story inside IPVerity")
             headline.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story))
-            card_layout.addWidget(headline)
-            summary = QLabel(html.escape(str(entry.get("summary", ""))))
+            content_layout.addWidget(headline)
+
+            summary = QLabel(str(entry.get("summary", "")))
             summary.setTextFormat(Qt.TextFormat.PlainText)
             summary.setWordWrap(True)
             summary.setObjectName("muted")
-            card_layout.addWidget(summary)
+            content_layout.addWidget(summary, 1)
+
+            metadata = QLabel(
+                html.escape(str(entry.get("source", "News feed")))
+                + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
+                + (" · Publisher image" if image_loaded else "")
+            )
+            metadata.setObjectName("muted")
+            content_layout.addWidget(metadata)
+
             actions = QHBoxLayout()
             details_button = QPushButton("Open News")
             details_button.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story))
@@ -3781,14 +3828,8 @@ class MainWindow(QMainWindow):
             ask_button.clicked.connect(lambda checked=False, story=dict(entry): self._open_news_article(story, ask_ai=True))
             actions.addWidget(ask_button)
             actions.addStretch()
-            card_layout.addLayout(actions)
-            metadata = QLabel(
-                html.escape(str(entry.get("source", "News feed")))
-                + " · " + html.escape(str(entry.get("published", "Date not provided"))[:25])
-                + (" · Original publisher image" if entry.get("image") else "")
-            )
-            metadata.setObjectName("muted")
-            card_layout.addWidget(metadata)
+            content_layout.addLayout(actions)
+            card_layout.addLayout(content_layout, 1)
             self.news_cards_layout.addWidget(card)
         if sources:
             feed_line = "Feed status: " + " · ".join(
@@ -5510,7 +5551,7 @@ class MainWindow(QMainWindow):
             sections = [
                 ("1. First launch and activation", "When IPVerity opens for the first time, read the Privacy &amp; Terms notice. Select Agree &amp; Continue to accept, or Close to leave protected features locked. To activate later, open Settings → Activation Key, paste the key supplied by the IPVerity owner, then select Connect. One key is assigned to one PC. Security News and the User Guide remain available without activation."),
                 ("2. Dashboard and globe", "Open Dashboard to review saved lookup and proxy activity. Use the activity-range selector to switch between 7 days, 30 days and all saved history. The globe rotates automatically; move the pointer over it to pause, move away to resume, and drag it with the mouse to rotate manually."),
-                ("3. Security News", "Open Security News and choose a category or select Refresh news. The headline list contains text only. Select a headline to open its full report page. Use the fixed back arrow to return to the list. Read the publisher text and image when the feed provides them. At the bottom, select Open Original Site to visit the publisher or Ask AI to ask a question about the story."),
+                ("3. Security News", "Open Security News and choose a category or select Refresh news. News cards show publisher thumbnails when available. Select a headline to open its full report page. Use the fixed back arrow to return to the list. Read the publisher text and image when the feed provides them. At the bottom, select Open Original Site to visit the publisher or Ask AI to ask a question about the story."),
                 ("4. IP Lookup", "Move the pointer over IP Lookup in the top navigation. Select IP Lookup from the menu. Enter one public IPv4 or IPv6 address and start the lookup. Review the consolidated result, approximate location, ASN/network details, risk indicators and source coverage. Use Reports when you want to include the result in a custom export."),
                 ("5. Proxy Detector", "Move the pointer over IP Lookup and select Proxy Detector. Enter a proxy endpoint in a supported format. Add credentials only for a proxy you own or are authorized to test. Start the check and review connection status, response time, exit IP and available risk intelligence."),
                 ("6. Previous Lookups", "Move the pointer over IP Lookup and select Previous Lookups. Search the saved records or use the date filters to narrow the list. Select a record to review it. Saved history is local to this PC; export important records before clearing history."),
