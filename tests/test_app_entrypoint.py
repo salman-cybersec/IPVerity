@@ -1263,7 +1263,7 @@ def test_dashboard_refresh_normalizes_missing_or_invalid_storage_shapes():
     assert 'if not isinstance(snapshot, dict):' in refresh
     assert 'risk_summary = snapshot.get("risk")' in refresh
     assert 'if not isinstance(lookup_rows, list):' in refresh
-    assert 'if not isinstance(lookup, dict):' in refresh
+    assert 'lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]' in refresh
     assert 'if column == 11:' not in refresh
 
 
