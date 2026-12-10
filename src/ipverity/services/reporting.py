@@ -17,7 +17,7 @@ def pdf_compatible_text(value: Any) -> str:
     """Normalize text to characters supported by ReportLab's built-in Helvetica fonts."""
     text = str(value)
     replacements = {
-        "—": " - ", "–": "-", "−": "-", "→": "->", "←": "<-",
+        "—": "-", "–": "-", "−": "-", "→": "->", "←": "<-",
         "•": "-", "…": "...", "“": '"', "”": '"', "‘": "'", "’": "'",
         "\u00a0": " ", "\u200b": "", "✓": "[OK]", "✗": "[X]",
     }
