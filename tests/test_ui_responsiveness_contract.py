@@ -46,10 +46,14 @@ def test_background_workers_are_accounted_for_during_window_close():
     close_wait = source.split("def _close_when_background_workers_done", 1)[1].split(
         "def _close_after_support_email_worker", 1
     )[0]
-    assert 'getattr(self, "_dashboard_refresh_worker", None)' in close_event
-    assert 'getattr(self, "_proxy_analytics_worker", None)' in close_event
-    assert 'getattr(self, "_dashboard_refresh_worker", None)' in close_wait
-    assert 'getattr(self, "_proxy_analytics_worker", None)' in close_wait
+    worker_registry = source.split("def _shutdown_background_workers", 1)[1].split(
+        "def _stop_background_timers_for_shutdown", 1
+    )[0]
+    assert "_shutdown_background_workers()" in close_event
+    assert "_shutdown_background_workers()" in close_wait
+    assert '"_dashboard_refresh_worker"' in worker_registry
+    assert '"_proxy_analytics_worker"' in worker_registry
+    assert "worker.isRunning()" in worker_registry
 
 
 def test_background_refresh_workers_report_errors_without_touching_widgets():
