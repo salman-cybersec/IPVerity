@@ -10,9 +10,9 @@ def test_private_update_release_endpoints_and_storage_binding():
     assert 'path === "/v1/updates/latest"' in worker
     assert 'path === "/v1/updates/download"' in worker
     assert "authenticate(request, env)" in worker
-    assert "env.UPDATES.put" in worker
-    assert "env.UPDATES.get" in worker
-    assert 'binding = "UPDATES"' in config
+    assert "GITHUB_RELEASE_TOKEN" in worker
+    assert "assetResponse.body" in worker
+    assert 'binding = "UPDATES"' not in config
     assert "CREATE TABLE IF NOT EXISTS app_releases" in schema
     assert "Software Update Publisher" in owner_page
     assert "CypherX Samii Company" in owner_page
@@ -46,22 +46,11 @@ def test_minimum_update_policy_is_owner_managed_and_enforced():
     assert "Minimum required version" in worker
 
 
-def test_worker_deploy_provisions_private_update_r2_bucket_before_deploy():
+def test_worker_deploy_does_not_require_r2():
     workflow = Path(".github/workflows/deploy-cloudflare-worker.yml").read_text(encoding="utf-8")
-    provision = workflow[
-        workflow.index("Ensure private update R2 bucket exists"):
-        workflow.index("Deploy Worker and bindings")
-    ]
-    assert 'bucket = "ipverity-updates"' in provision
-    assert '"/r2/buckets"' in provision
-    assert '"name_contains": bucket' in provision
-    assert 'method="POST"' in provision
-    assert 'listing.get("success") is not True' in provision
-    assert 'result.get("success") is not True' in provision
-    assert "Cloudflare R2 bucket listing returned HTTP" in provision
-    assert "Cloudflare response:" in provision
-    assert "Could not connect to Cloudflare R2 bucket listing endpoint" in provision
-    assert workflow.index("Ensure private update R2 bucket exists") < workflow.index("Deploy Worker and bindings")
+    assert "Ensure private update R2 bucket exists" not in workflow
+    assert "r2/buckets" not in workflow
+    assert "Deploy Worker and bindings" in workflow
 
 
 def test_customer_and_owner_documentation_matches_private_updater_behavior():
