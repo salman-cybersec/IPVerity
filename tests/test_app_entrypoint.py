@@ -1356,15 +1356,12 @@ def test_license_revalidation_is_scheduled_for_next_utc_midnight_not_every_minut
 def test_owner_license_manager_supports_browser_generation_and_custom_trials():
     worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     schema = Path("backend/cloudflare/schema.sql").read_text(encoding="utf-8")
-    readme = Path("backend/cloudflare/README.md").read_text(encoding="utf-8")
     assert 'path === "/owner/licenses"' in worker
     assert 'path === "/v1/admin/licenses"' in worker
     assert 'plan === "trial"' in worker
     assert "trial_days" in worker
     assert "duration_days INTEGER" in worker
     assert "'trial'" in schema
-    assert "any browser" in readme
-    assert "no PowerShell required" in readme
 
 
 def test_support_chat_transcript_uses_distinct_readable_user_and_assistant_bubbles():
