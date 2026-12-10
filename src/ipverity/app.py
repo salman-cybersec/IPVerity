@@ -2409,7 +2409,7 @@ class MainWindow(QMainWindow):
 
     def _open_support_from_toast(self) -> None:
         """Reopen the exact ticket that produced the notification without resetting timers."""
-        ticket_id = getattr(self, "_support_toast_ticket_id", None) or getattr(self, "current_support_ticket_id", None)
+        ticket_id = self._support_toast_ticket_id or getattr(self, "current_support_ticket_id", None)
         self._hide_support_toast()
         self.open_support_dialog()
         if not ticket_id:
