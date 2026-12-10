@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ipverity"
-version = "0.1.1"
+version = "0.1.2"
 description = "IP Intelligence & Quality Analysis desktop application"
 readme = "README.md"
 requires-python = ">=3.11"
