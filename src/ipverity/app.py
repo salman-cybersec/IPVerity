@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlparse
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices, QImage
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -1576,6 +1576,32 @@ class HoverMenuButton(QToolButton):
         super().enterEvent(event)
 
 
+class AnimatedNavigationButton(HoverMenuButton):
+    """Raised navigation control that expands on hover and contracts smoothly."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(108)
+        self.setMaximumWidth(164)
+        self._width_animation = QPropertyAnimation(self, b"maximumWidth", self)
+        self._width_animation.setDuration(135)
+        self._width_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def _animate_width(self, target: int) -> None:
+        self._width_animation.stop()
+        self._width_animation.setStartValue(self.maximumWidth())
+        self._width_animation.setEndValue(target)
+        self._width_animation.start()
+
+    def enterEvent(self, event) -> None:
+        self._animate_width(188)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._animate_width(164)
+        super().leaveEvent(event)
+
+
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
     connectivity_ready = Signal(list, list)
@@ -2204,22 +2230,29 @@ class MainWindow(QMainWindow):
         nav_layout.setContentsMargins(8, 5, 8, 5)
         nav_layout.setSpacing(6)
         nav_style = (
-            "QToolButton { color:#26364b; background:transparent; border:0; border-radius:6px; "
-            "padding:8px 11px; font-size:12px; }"
-            "QToolButton:hover { background:#edf2f8; color:#b91c1c; }"
+            "QToolButton { color:#26364b; "
+            "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #e8eef6); "
+            "border:1px solid #c5d0df; border-bottom:3px solid #9aa9bc; border-radius:8px; "
+            "padding:9px 12px; font-size:12px; font-weight:650; }"
+            "QToolButton:hover { color:#991b1b; border-color:#dc7777; "
+            "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fffafa, stop:1 #fee2e2); }"
+            "QToolButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
+            "QToolButton::menu-indicator { image:none; width:0px; }"
         )
         def add_page_nav(label: str, page_index: int) -> None:
-            button = QToolButton()
+            button = AnimatedNavigationButton()
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(nav_style)
+            button.setToolTip("Open " + label)
             button.clicked.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
             nav_layout.addWidget(button)
         def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
-            button = HoverMenuButton()
-            button.setText(label + "  ▾")
+            button = AnimatedNavigationButton()
+            button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(nav_style)
+            button.setToolTip("Hover to open " + label + " pages")
             menu = QMenu(button)
             for entry_label, page_index in entries:
                 action = menu.addAction(entry_label)
