@@ -6,6 +6,8 @@ import asyncio
 import base64
 import csv
 import html
+import logging
+import logging.handlers
 import math
 import os
 import sqlite3
@@ -2467,8 +2469,7 @@ class MainWindow(QMainWindow):
         support_quick_button.clicked.connect(self.open_support_dialog)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
-        self.main_tabs.currentChanged.connect(self._show_license_navigation_notice)
-        self.main_tabs.currentChanged.connect(self._maybe_load_provider_logos)
+        self.main_tabs.currentChanged.connect(self._handle_main_tab_changed)
         # Keep the existing page widgets but replace the crowded tab strip with grouped navigation.
         self.main_tabs.tabBar().hide()
         self.main_tabs.tabBar().setTabVisible(5, False)   # Daily Proxy Connectivity is retired.
@@ -3542,6 +3543,26 @@ class MainWindow(QMainWindow):
                 self.activation_remove_button.setEnabled(False)
         if hasattr(self, "support_quick_button"):
             self.support_quick_button.setEnabled(self._license_active)
+
+    def _handle_main_tab_changed(self, index: int) -> None:
+        """Run navigation side effects through one guarded, diagnosable handler."""
+        try:
+            tab_name = self.main_tabs.tabText(index) if hasattr(self, "main_tabs") else str(index)
+            logging.getLogger("ipverity.navigation").info(
+                "Navigation changed to index=%s tab=%r", index, tab_name
+            )
+            self._show_license_navigation_notice(index)
+            self._maybe_load_provider_logos(index)
+        except Exception:
+            logging.getLogger("ipverity.navigation").exception(
+                "Navigation callback failed for tab index=%s", index
+            )
+            try:
+                self.statusBar().showMessage(
+                    "This page could not finish loading. Details were saved to the IPVerity diagnostic log."
+                )
+            except Exception:
+                pass
 
     def _show_license_navigation_notice(self, index: int) -> None:
         if self._license_active:
@@ -9688,12 +9709,48 @@ class MainWindow(QMainWindow):
 
 
 
+def _configure_crash_logging() -> Path:
+    """Persist unhandled desktop exceptions for support and crash diagnosis."""
+    base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
+    log_dir = base / "CypherX Samii" / "IPVerity" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "ipverity.log"
+    handler = logging.handlers.RotatingFileHandler(
+        log_path, maxBytes=2_000_000, backupCount=3, encoding="utf-8"
+    )
+    handler.setFormatter(logging.Formatter(
+        "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    ))
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+    if not any(
+        isinstance(item, logging.handlers.RotatingFileHandler)
+        and getattr(item, "baseFilename", None) == str(log_path.resolve())
+        for item in root_logger.handlers
+    ):
+        root_logger.addHandler(handler)
+
+    previous_hook = sys.excepthook
+
+    def _log_uncaught_exception(exc_type, exc_value, exc_traceback) -> None:
+        logging.getLogger("ipverity.crash").critical(
+            "Uncaught application exception",
+            exc_info=(exc_type, exc_value, exc_traceback),
+        )
+        previous_hook(exc_type, exc_value, exc_traceback)
+
+    sys.excepthook = _log_uncaught_exception
+    logging.getLogger("ipverity").info("Application diagnostic logging initialized")
+    return log_path
+
+
 def main() -> int:
     """Launch the IPVerity desktop application."""
     application = QApplication(sys.argv)
     application.setApplicationName("IPVerity")
     application.setOrganizationName("CypherX Samii Company")
     application.setApplicationVersion(APP_VERSION)
+    _configure_crash_logging()
     # Closing the main window must terminate the desktop process, not leave a tray app.
     application.setQuitOnLastWindowClosed(True)
     window = MainWindow()
