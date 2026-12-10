@@ -24,7 +24,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinea
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSystemTrayIcon,
-    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu, QToolButton,
+    QProgressBar, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QScrollArea, QGroupBox, QDoubleSpinBox, QMenu, QToolButton, QGraphicsDropShadowEffect,
 )
 
 from ipverity.services.ip_lookup import IPLookupError, lookup_ip
@@ -425,6 +425,20 @@ class _DraggableAssistantButton(QPushButton):
         self._drag_origin: QPoint | None = None
         self._press_position: QPoint | None = None
         self._dragged = False
+        # A restrained blue halo makes the floating assistant discoverable
+        # without changing its size or interfering with drag positioning.
+        self._pulse_effect = QGraphicsDropShadowEffect(self)
+        self._pulse_effect.setColor(QColor("#3976c8"))
+        self._pulse_effect.setOffset(0, 0)
+        self._pulse_effect.setBlurRadius(11)
+        self.setGraphicsEffect(self._pulse_effect)
+        self._pulse_animation = QPropertyAnimation(self._pulse_effect, b"blurRadius", self)
+        self._pulse_animation.setDuration(1800)
+        self._pulse_animation.setStartValue(10.0)
+        self._pulse_animation.setEndValue(23.0)
+        self._pulse_animation.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self._pulse_animation.setLoopCount(-1)
+        self._pulse_animation.start()
 
     def paintEvent(self, event) -> None:
         """Draw a crisp support-headset mark instead of a generic question glyph."""
@@ -1880,9 +1894,18 @@ class AnimatedGlobeWidget(QWidget):
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
-        if self._drag_position is None:
+        if self._drag_position is None and self.isVisible():
             self._timer.start()
         super().leaveEvent(event)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._drag_position is None:
+            self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
 
     def _advance(self) -> None:
         # Gentle idle movement; user interaction remains in full control.
@@ -4294,16 +4317,29 @@ class MainWindow(QMainWindow):
         try:
             period = self.dashboard_period.currentData() if hasattr(self, "dashboard_period") else "all"
             snapshot = dashboard_snapshot(period=period)
+            if not isinstance(snapshot, dict):
+                raise ValueError("Dashboard storage returned an invalid summary.")
+            risk_summary = snapshot.get("risk")
+            if not isinstance(risk_summary, dict):
+                risk_summary = {}
             for key, label in self.dashboard_values.items():
-                label.setText(f"{snapshot[key]:,}")
+                value = snapshot.get(key, 0)
+                label.setText(f"{value:,}" if isinstance(value, (int, float)) else "0")
             for key, label in self.dashboard_risk_values.items():
-                label.setText(f"{snapshot['risk'].get(key, 0):,}")
-            rows = snapshot["recent_activity"]
+                value = risk_summary.get(key, 0)
+                label.setText(f"{value:,}" if isinstance(value, (int, float)) else "0")
+            rows = snapshot.get("recent_activity")
+            if not isinstance(rows, list):
+                rows = []
             lookup_rows = recent_lookups(limit=500)
+            if not isinstance(lookup_rows, list):
+                lookup_rows = []
             if period in {"7d", "30d"}:
                 cutoff = datetime.now(timezone.utc) - timedelta(days=7 if period == "7d" else 30)
                 filtered_lookups = []
                 for lookup in lookup_rows:
+                    if not isinstance(lookup, dict):
+                        continue
                     try:
                         checked = datetime.fromisoformat(str(lookup.get("checked_at", "")).replace("Z", "+00:00"))
                         if checked.tzinfo is None:
@@ -4380,22 +4416,10 @@ class MainWindow(QMainWindow):
             for row_index, item in enumerate(rows):
                 values = [item.get("time"), item.get("type"), item.get("target"), item.get("status"), item.get("detail")]
                 for column, value in enumerate(values):
-                    self.dashboard_activity.setItem(
-                        row_index, column,
-                        QTableWidgetItem(str(value) if value is not None else "—"),
-                    )
-                    if column == 11:
-                        attempts = result.get("endpoint_attempts") or []
-                        attempted = ", ".join(
-                            f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
-                            for entry in attempts
-                        )
-                        details = result.get("recommendation") or ""
-                        if attempted:
-                            details = f"{details}\nEndpoint attempts: {attempted}".strip()
-                        table.item(row_index, column).setToolTip(details)
-                    elif column == 11:
-                        table.item(row_index, column).setToolTip(result.get("recommendation") or "")
+                    cell = QTableWidgetItem(str(value) if value is not None else "—")
+                    self.dashboard_activity.setItem(row_index, column, cell)
+                    if column == 4 and value:
+                        cell.setToolTip(str(value))
             if not rows:
                 self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
             range_label = {"7d": "last 7 days", "30d": "last 30 days", "all": "all time"}.get(period, "selected range")
