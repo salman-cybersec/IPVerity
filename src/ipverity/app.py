@@ -2048,8 +2048,9 @@ class AnimatedGlobeWidget(QWidget):
                 painter.drawPath(path)
 
         country_fill = QColor("#d0d0d0")
-        country_edge = QColor("#626262")
-        painter.setPen(QPen(country_edge, 0.72))
+        # Stronger borders keep neighboring countries distinct at dashboard scale.
+        country_edge = QColor("#505967")
+        painter.setPen(QPen(country_edge, 0.9))
         painter.setBrush(country_fill)
         labels = []
         for country in COUNTRY_DATA:
@@ -2073,20 +2074,44 @@ class AnimatedGlobeWidget(QWidget):
                 painter.drawPath(path)
                 if len(ring) > largest_size:
                     largest_ring, largest_size = ring, len(ring)
-            if largest_ring and country.get("rank", 9) <= 3 and country.get("pop", 0) >= 8_000_000:
+            if largest_ring and country.get("rank", 9) <= 5 and country.get("pop", 0) >= 8_000_000:
                 lon = sum(point[0] for point in largest_ring[:-1]) / max(1, len(largest_ring) - 1)
                 lat = sum(point[1] for point in largest_ring[:-1]) / max(1, len(largest_ring) - 1)
                 label_point, depth = project(lon, lat)
                 if depth > 0.38:
                     labels.append((depth, label_point, country.get("name", "")))
 
-        # Country labels are deliberately small and only shown where they remain legible.
-        painter.setPen(QPen(QColor("#333333"), 1))
+        # Add readable labels only when they fit inside the visible globe and do
+        # not collide with a label already placed at a higher front-facing depth.
+        painter.setPen(QPen(QColor("#263445"), 1))
         font = painter.font()
-        font.setPointSizeF(5.6)
+        font.setPointSizeF(6.2)
         painter.setFont(font)
+        placed_label_rects = []
         for _depth, point, name in sorted(labels, key=lambda item: item[0], reverse=True):
-            painter.drawText(point, str(name))
+            name = str(name).strip()
+            if not name:
+                continue
+            metrics = painter.fontMetrics()
+            label_width = metrics.horizontalAdvance(name) + 8
+            label_height = metrics.height() + 4
+            label_rect = QRectF(
+                point.x() - label_width / 2,
+                point.y() - label_height / 2,
+                label_width,
+                label_height,
+            )
+            if not bounds.adjusted(3, 3, -3, -3).contains(label_rect):
+                continue
+            if any(label_rect.adjusted(-3, -2, 3, 2).intersects(existing) for existing in placed_label_rects):
+                continue
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 205))
+            painter.drawRoundedRect(label_rect, 2.5, 2.5)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor("#263445"), 1))
+            painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, name)
+            placed_label_rects.append(label_rect.adjusted(-3, -2, 3, 2))
 
         painter.setClipping(False)
         painter.setBrush(Qt.BrushStyle.NoBrush)
