@@ -5597,51 +5597,20 @@ class MainWindow(QMainWindow):
         monitor_heading.setObjectName("sectionTitle")
         layout.addWidget(monitor_heading)
         monitor_description = QLabel(
-            "Live D1 storage and account usage, plus Cloudflare-reported rows read and written today (UTC). "
-            "Monitoring credentials stay on the Worker and are never stored in this desktop app."
+            "This account-level infrastructure view is restricted to the IPVerity owner. "
+            "Customer installations cannot view Cloudflare account storage, database inventory, or usage analytics."
         )
         monitor_description.setWordWrap(True)
         monitor_description.setObjectName("muted")
         layout.addWidget(monitor_description)
-        monitor_controls = QHBoxLayout()
-        self.cloudflare_usage_status = QLabel("Cloudflare monitoring has not been checked yet.")
-        self.cloudflare_usage_status.setObjectName("muted")
-        monitor_controls.addWidget(self.cloudflare_usage_status, 1)
-        self.cloudflare_usage_refresh = QPushButton("Refresh Cloudflare usage")
-        self.cloudflare_usage_refresh.clicked.connect(self.start_cloudflare_usage_refresh)
-        monitor_controls.addWidget(self.cloudflare_usage_refresh)
-        layout.addLayout(monitor_controls)
-        monitor_grid = QGridLayout()
-        self.cloudflare_usage_values = {}
-        for index, (key, title) in enumerate((
-            ("database_storage", "DATABASE STORAGE"),
-            ("account_storage", "ACCOUNT STORAGE"),
-            ("rows_read", "ROWS READ · TODAY UTC"),
-            ("rows_written", "ROWS WRITTEN · TODAY UTC"),
-            ("read_queries", "READ QUERIES · TODAY UTC"),
-            ("write_queries", "WRITE QUERIES · TODAY UTC"),
-        )):
-            panel = QFrame()
-            panel.setObjectName("panel")
-            panel_layout = QVBoxLayout(panel)
-            panel_layout.setContentsMargins(14, 12, 14, 12)
-            value = QLabel("—")
-            value.setObjectName("metricValue")
-            caption = QLabel(title)
-            caption.setObjectName("muted")
-            panel_layout.addWidget(value)
-            panel_layout.addWidget(caption)
-            monitor_grid.addWidget(panel, index // 3, index % 3)
-            self.cloudflare_usage_values[key] = value
-        layout.addLayout(monitor_grid)
-        monitor_note = QLabel(
-            "Warnings appear at the configured threshold (default 80%); critical status begins at 90%. "
-            "D1 does not impose a fixed row-count ceiling per table: storage and daily read/write quotas are the relevant limits. "
-            "No customer, device, or support records are automatically deleted by this monitor."
+        owner_monitor_link = QLabel(
+            '<a href="https://ipverity-private-service.sa53155810.workers.dev/owner/login">'
+            'Open owner-only Cloudflare monitoring</a>'
         )
-        monitor_note.setWordWrap(True)
-        monitor_note.setObjectName("muted")
-        layout.addWidget(monitor_note)
+        owner_monitor_link.setOpenExternalLinks(True)
+        owner_monitor_link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        layout.addWidget(owner_monitor_link)
+
 
         activation_group = QGroupBox("Activation Key")
         activation_layout = QVBoxLayout(activation_group)

@@ -26,3 +26,23 @@ def test_reactivation_does_not_revoke_the_newly_created_device_token():
 
     assert "token_hash<>?" in activation
     assert ".bind(keyHash, tokenHash).run()" in activation
+
+
+def test_cloudflare_infrastructure_usage_requires_owner_authorization_before_device_auth():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    handler = source.split("async fetch(request, env) {", 1)[1]
+    owner_guard = handler.index('if (path === "/v1/usage/cloudflare")')
+    device_auth = handler.index("const deviceHash = await authenticate(request, env);")
+    assert owner_guard < device_auth
+    assert "adminAuthorized(request, env)" in handler[owner_guard:device_auth]
+    assert "Owner authorization is required to view Cloudflare infrastructure usage." in handler[owner_guard:device_auth]
+
+
+def test_customer_desktop_settings_do_not_display_cloudflare_account_usage():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    settings = source.split('monitor_heading = QLabel("Cloudflare Infrastructure Monitor")', 1)[1].split(
+        'activation_group = QGroupBox("Activation Key")', 1
+    )[0]
+    assert "Open owner-only Cloudflare monitoring" in settings
+    assert "Refresh Cloudflare usage" not in settings
+    assert "self.cloudflare_usage_values" not in settings

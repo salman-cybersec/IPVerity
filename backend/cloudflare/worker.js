@@ -1071,6 +1071,22 @@ export default {
       }
       await ensureSchema(env.DB);
       await cleanupExpiredOperationalData(env.DB);
+      // Account-level Cloudflare infrastructure data is owner-only. A customer
+      // device token must never authorize access to account storage or analytics.
+      if (path === "/v1/usage/cloudflare") {
+        if (!(await adminAuthorized(request, env))) {
+          return fail(403, "Owner authorization is required to view Cloudflare infrastructure usage.");
+        }
+        if (request.method !== "GET") return fail(405, "Method not allowed.");
+        try {
+          return reply({ usage: await fetchCloudflareD1Usage(env) });
+        } catch (error) {
+          const detail = error?.message === "CLOUDFLARE_DATABASE_NOT_FOUND"
+            ? "The configured D1 database could not be found."
+            : "Cloudflare D1 usage could not be retrieved. Check monitoring token permissions.";
+          return fail(503, detail);
+        }
+      }
       if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
         return fail(403, "Administrator authorization failed.");
       }
@@ -1257,16 +1273,6 @@ export default {
       }
       if (request.method === "GET" && path === "/v1/usage/ai") {
         return reply({ usage: await readAiDailyUsage(env.DB, env) });
-      }
-      if (request.method === "GET" && path === "/v1/usage/cloudflare") {
-        try {
-          return reply({ usage: await fetchCloudflareD1Usage(env) });
-        } catch (error) {
-          const detail = error?.message === "CLOUDFLARE_DATABASE_NOT_FOUND"
-            ? "The configured D1 database could not be found."
-            : "Cloudflare D1 usage could not be retrieved. Check monitoring token permissions.";
-          return fail(503, detail);
-        }
       }
       if (request.method === "POST" && path === "/v1/news/chat") {
         const payload = await bodyJson(request);
