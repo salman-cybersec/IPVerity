@@ -671,12 +671,16 @@ async function authenticate(request, env) {
   if (!header.startsWith("Bearer ")) return null;
   const token = header.slice(7).trim();
   if (token.length < 40 || token.length > 200) return null;
+  // A bearer token alone is not enough: every enrolled-device request must
+  // prove possession of the same hardware fingerprint used at activation.
+  const fingerprint = String(request.headers.get("x-ipverity-device-fingerprint") || "").toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(fingerprint)) return null;
   const digest = await sha256(token);
   const device = await env.DB.prepare(
     "SELECT d.token_hash FROM devices d JOIN licenses l ON l.key_hash=d.license_hash " +
     "WHERE d.token_hash=? AND d.revoked=0 AND l.status='active' " +
-    "AND (l.expires_at IS NULL OR l.expires_at > ?)"
-  ).bind(digest, new Date().toISOString()).first();
+    "AND l.bound_fingerprint=? AND (l.expires_at IS NULL OR l.expires_at > ?)"
+  ).bind(digest, fingerprint, new Date().toISOString()).first();
   if (!device) return null;
   await rateLimit(env.DB, `device:${digest}`, 60, 60);
   return digest;
