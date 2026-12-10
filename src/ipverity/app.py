@@ -2202,7 +2202,7 @@ class MainWindow(QMainWindow):
                 self, "Required IPVerity Update",
                 "<h3>IPVerity " + html.escape(version) + " is required</h3>"
                 "<p>This version is below the minimum supported version. Update now to continue receiving service.</p>"
-                "<p>" + html.escape(notes).replace("\\n", "<br>") + "</p>",
+                "<p>" + html.escape(notes).replace("\n", "<br>") + "</p>",
             )
             self._start_update_download(version, str(result.get("sha256") or ""))
             return
