@@ -79,7 +79,17 @@ Validation is not proof that a person owns an address or has consented to contac
 
 Open **Reports** to export available lookup or analysis reports. Choose the required format and save the file in a secure location. Check the report date and the underlying lookup before sharing it.
 
-## 12. Settings and API integrations
+## 12. Software updates
+
+IPVerity checks for updates shortly after startup and approximately every ten minutes while it is running. Update delivery requires an active device license and an internet connection.
+
+- When an optional update is available, review the version and release notes, then choose **Yes** to download/install or **No** to postpone it.
+- The installer is downloaded from the private update service and its SHA-256 checksum is verified before it is launched.
+- If the owner marks a newer minimum version as required, the app prompts you to install it rather than continuing on an unsupported version.
+- Existing version 0.1.0 installations need one manual installation of version 0.1.1 to add the updater. Later releases can arrive through the in-app update channel.
+- Keep the app open and allow the installer to finish. Your existing local application data is designed to be preserved during an in-place update.
+
+## 13. Settings and API integrations
 
 Open **Settings** to configure optional API integrations. Follow the setup instructions shown for each provider. API credentials are sensitive:
 - Use the provider's official account page.
@@ -90,7 +100,7 @@ Open **Settings** to configure optional API integrations. Follow the setup instr
 
 The **Activation Key** section is separate from optional API integrations. Enter the IPVerity license key there to activate this PC.
 
-## 13. Help, About and support
+## 14. Help, About and support
 
 Use the **Help** menu for this guide, Privacy & Terms, and About IPVerity. About identifies CypherX Samii as the publisher.
 
@@ -100,7 +110,7 @@ For help with installation, activation, or a feature:
 
 When contacting support, include the app version, Windows version, the page where the problem occurred, and the exact error text. Do not send passwords, license-admin secrets, API keys, device tokens, or proxy credentials.
 
-## 14. Common problems
+## 15. Common problems
 
 | Problem | What to do |
 |---|---|
@@ -111,7 +121,7 @@ When contacting support, include the app version, Windows version, the page wher
 | News does not refresh | Check internet connectivity and retry later. |
 | App does not start | Restart Windows, then contact support with the exact error. |
 
-## 15. Safe-use checklist
+## 16. Safe-use checklist
 
 - Only assess systems and data you are authorized to test.
 - Keep Windows and IPVerity updated.

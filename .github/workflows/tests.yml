@@ -24,13 +24,14 @@ jobs:
       - name: Install Qt runtime libraries
         run: |
           sudo apt-get update
-          packages=(libgl1 libxkbcommon0 libdbus-1-3)
+          packages=(libegl-mesa0 libgl1 libxkbcommon0 libdbus-1-3)
           for package in libegl1 libegl1t64 libxcb-cursor0 libxcb-cursor0t64; do
             if apt-cache show "$package" >/dev/null 2>&1; then
               packages+=("$package")
             fi
           done
           sudo apt-get install -y "${packages[@]}"
+          ldconfig -p | grep -q 'libEGL.so.1' || { echo 'libEGL.so.1 was not installed for PySide6'; exit 1; }
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
