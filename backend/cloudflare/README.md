@@ -9,7 +9,7 @@ This note describes the owner-facing experience only. For customer-facing inform
 
 ## Private automatic software updates
 
-Create a **private** Cloudflare R2 bucket named `ipverity-updates` in the same account as the Worker. Do not enable public bucket access or a public development URL. The Worker binds this bucket as `UPDATES` in `wrangler.toml`; the D1 release manifest stores version, SHA-256, size, release notes and the active-release flag.
+Create a **private** Cloudflare R2 bucket named `ipverity-updates` in the same account as the Worker. Do not enable public bucket access or a public development URL. The Worker binds this bucket as `UPDATES` in `wrangler.toml`; the D1 release manifest stores version, SHA-256, size, release notes and the active-release flag. The GitHub Actions Cloudflare API token must be allowed to deploy Worker bindings and access R2 (Workers Scripts edit and R2 Storage edit permissions).
 
 After the bucket exists, deploy the Worker using the existing **Deploy Cloudflare Worker** GitHub Actions workflow. The Worker creates the `app_releases` D1 table automatically (the matching SQL is also in `schema.sql`).
 
