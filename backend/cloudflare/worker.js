@@ -226,7 +226,7 @@ el('publishUpdate').onclick=async()=>{
  if(!confirm('Publish IPVerity '+version+' as the live update for activated users?'))return;
  button.disabled=true;button.textContent='Uploading installer…';
  try{
-  const response=await fetch('/v1/admin/updates/publish?version='+encodeURIComponent(version),{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/octet-stream','x-ipverity-release-notes':notes,'x-ipverity-release-name':file.name},body:file});
+  const publishUrl='/v1/admin/updates/publish?version='+encodeURIComponent(version)+'&notes='+encodeURIComponent(notes);const response=await fetch(publishUrl,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/octet-stream'},body:file});
   let data={};try{data=await response.json()}catch{}
   if(!response.ok)throw new Error(data.detail||'Update publishing failed ('+response.status+').');
   say('Version '+version+' is now published. Licensed users will be notified automatically.');
@@ -1200,7 +1200,7 @@ export default {
       if (request.method === "POST" && path === "/v1/admin/updates/publish") {
         if (!env.GITHUB_RELEASE_TOKEN) return fail(503, "GitHub release publishing is not configured. Add GITHUB_RELEASE_TOKEN to Worker secrets.");
         const version = safeText(url.searchParams.get("version"), 40);
-        const notes = safeText(request.headers.get("x-ipverity-release-notes"), 2000);
+        const notes = safeText(url.searchParams.get("notes"), 2000);
         const declaredSize = Number(request.headers.get("content-length") || 0);
         if (!validReleaseVersion(version)) return fail(400, "Enter a valid semantic version such as 0.1.1.");
         if (declaredSize < 1024 * 1024 || declaredSize > 90 * 1024 * 1024) return fail(413, "The installer must be between 1 MB and 90 MB.");
