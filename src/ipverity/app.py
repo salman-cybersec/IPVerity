@@ -3247,7 +3247,7 @@ class MainWindow(QMainWindow):
                 stamp = datetime.fromisoformat(created_at).astimezone().strftime("%Y-%m-%d %H:%M:%S")
             except (TypeError, ValueError):
                 pass
-        safe_content = html.escape(str(content)).replace("\\n", "<br>")
+        safe_content = html.escape(str(content)).replace("\n", "<br>")
         is_user = role == "user"
         accent = "#2563eb" if is_user else "#0f766e"
         bubble_bg = "#e8f1ff" if is_user else "#ffffff"
