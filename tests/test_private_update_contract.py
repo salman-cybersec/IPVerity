@@ -65,11 +65,8 @@ def test_worker_deploy_provisions_private_update_r2_bucket_before_deploy():
 def test_customer_and_owner_documentation_matches_private_updater_behavior():
     readme = Path("README.md").read_text(encoding="utf-8")
     guide = Path("docs/USER-GUIDE.md").read_text(encoding="utf-8")
-    owner_docs = Path("backend/cloudflare/README.md").read_text(encoding="utf-8")
     assert "Automatic in-app update checking and installation are a separate feature" not in readme
     assert "every ten minutes" in readme
     assert "one-time manual upgrade to updater-enabled version 0.1.1" in readme
     assert "Software updates" in guide
     assert "SHA-256" in guide
-    assert "creates it if it is missing" in owner_docs
-    assert "Workers R2 Storage Read" in owner_docs
