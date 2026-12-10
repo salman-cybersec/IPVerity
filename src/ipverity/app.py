@@ -9,6 +9,7 @@ import html
 import math
 import os
 import sqlite3
+import subprocess
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -41,7 +42,7 @@ from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import load_preferences, save_preferences
-from ipverity.build_config import DEFAULT_PRIVATE_SERVICE_URL
+from ipverity.build_config import APP_VERSION, DEFAULT_PRIVATE_SERVICE_URL
 from ipverity.services.license_identity import device_fingerprint
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
@@ -71,6 +72,8 @@ from ipverity.services.private_service import (
     activate_license as activate_private_license,
     fetch_license_status as fetch_private_license_status,
     deactivate_license as deactivate_private_license,
+    check_for_update as check_private_update,
+    download_update_installer,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
 from ipverity.services.optional_providers import PROVIDERS as OPTIONAL_PROVIDER_CATALOG, test_provider_key, test_custom_provider_key
@@ -138,6 +141,44 @@ class _LicenseStatusWorker(QThread):
     def run(self) -> None:
         try:
             self.succeeded.emit(fetch_private_license_status(device_token=self.device_token))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
+class _UpdateCheckWorker(QThread):
+    """Check the private update channel without blocking the desktop UI."""
+
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(check_private_update(device_token=self.device_token, current_version=APP_VERSION))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
+class _UpdateDownloadWorker(QThread):
+    """Download and checksum-verify the private Windows installer."""
+
+    succeeded = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, device_token: str, version: str, checksum: str, parent=None) -> None:
+        super().__init__(parent)
+        self.device_token = device_token
+        self.version = version
+        self.checksum = checksum
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(download_update_installer(
+                device_token=self.device_token, version=self.version, expected_sha256=self.checksum
+            ))
         except Exception as exc:
             self.failed.emit(str(exc)[:240])
 
@@ -2079,8 +2120,16 @@ class MainWindow(QMainWindow):
         self.preferences = load_preferences()
         self._license_active = False
         self._license_info: dict[str, Any] = {}
+        self._update_check_worker: _UpdateCheckWorker | None = None
+        self._update_download_worker: _UpdateDownloadWorker | None = None
+        self._last_update_prompted_version = ""
         self._build_ui()
         self._refresh_license_status()
+        self._update_check_timer = QTimer(self)
+        self._update_check_timer.setInterval(6 * 60 * 60 * 1000)
+        self._update_check_timer.timeout.connect(self._check_for_updates)
+        self._update_check_timer.start()
+        QTimer.singleShot(8000, self._check_for_updates)
         self._license_check_timer = QTimer(self)
         self._license_check_timer.setSingleShot(True)
         self._license_check_timer.timeout.connect(self._run_daily_license_check)
@@ -2095,6 +2144,75 @@ class MainWindow(QMainWindow):
         self._news_timer.timeout.connect(self.start_news_refresh)
         self._news_timer.start()
         self.start_news_refresh()
+
+    def _check_for_updates(self) -> None:
+        """Check for a private update at startup and periodically when online."""
+        worker = self._update_check_worker
+        if worker is not None and worker.isRunning():
+            return
+        try:
+            token = get_private_device_token()
+        except Exception:
+            return
+        if not token:
+            return
+        worker = _UpdateCheckWorker(token, self)
+        self._update_check_worker = worker
+        worker.succeeded.connect(self._handle_update_check)
+        worker.failed.connect(lambda _message: None)  # Offline checks are intentionally quiet.
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _handle_update_check(self, result: dict) -> None:
+        if not result.get("available"):
+            return
+        version = str(result.get("version") or "")
+        if not version or version == self._last_update_prompted_version:
+            return
+        self._last_update_prompted_version = version
+        notes = str(result.get("notes") or "Performance, security and stability improvements.")
+        answer = QMessageBox.question(
+            self, "IPVerity Update Available",
+            "<h3>IPVerity " + html.escape(version) + " is available</h3>"
+            "<p>Current version: " + html.escape(APP_VERSION) + "</p>"
+            "<p>" + html.escape(notes).replace("\\n", "<br>") + "</p>"
+            "<p>Download and install this update now? Your lookup history, settings and license will be kept.</p>",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._start_update_download(version, str(result.get("sha256") or ""))
+
+    def _start_update_download(self, version: str, checksum: str) -> None:
+        try:
+            token = get_private_device_token()
+        except Exception as exc:
+            QMessageBox.warning(self, "Update unavailable", str(exc))
+            return
+        if not token:
+            QMessageBox.warning(self, "Update unavailable", "Reconnect IPVerity with its activation key before updating.")
+            return
+        worker = self._update_download_worker
+        if worker is not None and worker.isRunning():
+            return
+        worker = _UpdateDownloadWorker(token, version, checksum, self)
+        self._update_download_worker = worker
+        worker.succeeded.connect(self._launch_downloaded_update)
+        worker.failed.connect(lambda message: QMessageBox.warning(self, "Update download failed", message))
+        worker.finished.connect(worker.deleteLater)
+        self.statusBar().showMessage("Downloading and verifying IPVerity " + version + "…")
+        worker.start()
+
+    def _launch_downloaded_update(self, installer_path: str) -> None:
+        try:
+            subprocess.Popen(
+                [installer_path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                close_fds=True,
+            )
+            self.statusBar().showMessage("Update installer started. IPVerity will restart after installation.")
+            QTimer.singleShot(1200, QApplication.quit)
+        except OSError as exc:
+            QMessageBox.warning(self, "Update installer could not start", str(exc))
 
     def closeEvent(self, event) -> None:
         """Finish an active transcript request before allowing the window to close."""
@@ -2599,9 +2717,9 @@ class MainWindow(QMainWindow):
             "<h3>Publisher &amp; Company</h3>"
             "<table width='100%' cellspacing='0' cellpadding='7' style='border-collapse:collapse;'>"
             "<tr><td><b>Product</b></td><td>IPVerity</td></tr>"
-            "<tr><td><b>Published by</b></td><td>CypherX Samii</td></tr>"
-            "<tr><td><b>Company</b></td><td>CypherX Samii — IT solutions and cybersecurity</td></tr>"
-            "<tr><td><b>Version</b></td><td>0.1.0</td></tr>"
+            "<tr><td><b>Published by</b></td><td>CypherX Samii Company</td></tr>"
+            "<tr><td><b>Company</b></td><td>CypherX Samii Company — IT solutions and cybersecurity</td></tr>"
+            "<tr><td><b>Version</b></td><td>" + APP_VERSION + "</td></tr>"
             "<tr><td><b>Website</b></td><td>Website coming soon</td></tr>"
             "<tr><td><b>Support email</b></td><td><a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a></td></tr>"
             "<tr><td><b>WhatsApp</b></td><td>+92 339 3817860</td></tr>"
@@ -9272,8 +9390,8 @@ def main() -> int:
     """Launch the IPVerity desktop application."""
     application = QApplication(sys.argv)
     application.setApplicationName("IPVerity")
-    application.setOrganizationName("CypherX Samii")
-    application.setApplicationVersion("0.1.0")
+    application.setOrganizationName("CypherX Samii Company")
+    application.setApplicationVersion(APP_VERSION)
     # Closing the main window must terminate the desktop process, not leave a tray app.
     application.setQuitOnLastWindowClosed(True)
     window = MainWindow()
