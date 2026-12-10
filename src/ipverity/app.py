@@ -2312,53 +2312,74 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(self, "Update installer could not start", str(exc))
 
+    def _shutdown_background_workers(self) -> list[QThread]:
+        """Return every known live QThread owned by the window, without duplicates."""
+        candidates = [
+            getattr(self, name, None)
+            for name in (
+                "_support_email_thread", "_news_thread", "_thread",
+                "_dashboard_refresh_worker", "_proxy_analytics_worker",
+                "_provider_logo_worker", "_update_check_worker",
+                "_update_download_worker", "_license_status_worker",
+                "_support_chat_worker", "_cloudflare_usage_worker",
+                "_location_map_worker", "_lookup_worker", "_proxy_worker",
+                "_proxy_thread", "_bulk_email_worker", "_ffraud_email_worker",
+                "_auth_proxy_worker",
+            )
+        ]
+        candidates.extend(getattr(self, "_news_article_workers", []))
+        running: list[QThread] = []
+        seen: set[int] = set()
+        for worker in candidates:
+            if worker is None or id(worker) in seen:
+                continue
+            seen.add(id(worker))
+            try:
+                if worker.isRunning():
+                    running.append(worker)
+            except RuntimeError:
+                # Qt has already deleted this finished worker's C++ object.
+                continue
+        return running
+
+    def _stop_background_timers_for_shutdown(self) -> None:
+        """Prevent periodic callbacks from starting new workers during shutdown."""
+        self._is_shutting_down = True
+        for name in (
+            "_support_email_retry_timer", "_update_check_timer",
+            "_license_check_timer", "_news_timer",
+        ):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
+
     def closeEvent(self, event) -> None:
-        """Finish an active transcript request before allowing the window to close."""
-        thread = self._support_email_thread
-        if thread is not None and thread.isRunning():
-            event.ignore()
-            if not getattr(self, "_close_after_support_email", False):
-                self._close_after_support_email = True
-                retry_timer = getattr(self, "_support_email_retry_timer", None)
-                if retry_timer is not None:
-                    retry_timer.stop()
-                self.statusBar().showMessage(
-                    "Closing IPVerity after the support transcript request finishes…"
-                )
-                thread.finished.connect(self._close_after_support_email_worker)
-            return
-        retry_timer = getattr(self, "_support_email_retry_timer", None)
-        if retry_timer is not None:
-            retry_timer.stop()
-        background_workers = []
-        background_workers.extend([
-            getattr(self, "_dashboard_refresh_worker", None),
-            getattr(self, "_proxy_analytics_worker", None),
-        ])
-        logo_worker = getattr(self, "_provider_logo_worker", None)
-        if logo_worker is not None:
-            background_workers.append(logo_worker)
-        background_workers.extend(getattr(self, "_news_article_workers", []))
-        running = [worker for worker in background_workers if worker is not None and worker.isRunning()]
+        """Wait asynchronously for all active workers before destroying the window."""
+        self._stop_background_timers_for_shutdown()
+        running = self._shutdown_background_workers()
         if running:
             event.ignore()
             if not getattr(self, "_close_after_background_workers", False):
                 self._close_after_background_workers = True
+                self.statusBar().showMessage(
+                    "Closing IPVerity safely after background tasks finish…"
+                )
                 for worker in running:
-                    worker.finished.connect(self._close_when_background_workers_done)
+                    try:
+                        worker.finished.connect(self._close_when_background_workers_done)
+                    except RuntimeError:
+                        continue
             return
         event.accept()
 
     def _close_when_background_workers_done(self) -> None:
-        workers = [
-            getattr(self, "_dashboard_refresh_worker", None),
-            getattr(self, "_proxy_analytics_worker", None),
-            getattr(self, "_provider_logo_worker", None),
-        ]
-        workers.extend(getattr(self, "_news_article_workers", []))
-        if any(worker is not None and worker.isRunning() for worker in workers):
+        if self._shutdown_background_workers():
             return
         self._close_after_background_workers = False
+        self.close()
+
+    def _close_after_support_email_worker(self) -> None:
+        self._close_after_support_email = False
         self.close()
 
     def _close_after_support_email_worker(self) -> None:
