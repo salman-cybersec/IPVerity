@@ -1365,3 +1365,16 @@ def test_owner_license_manager_supports_browser_generation_and_custom_trials():
     assert "'trial'" in schema
     assert "any browser" in readme
     assert "no PowerShell required" in readme
+
+
+def test_support_chat_transcript_uses_distinct_readable_user_and_assistant_bubbles():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _append_support_message", 1)[1].split(
+        "def _load_support_history", 1
+    )[0]
+    assert 'is_user = role == "user"' in renderer
+    assert 'align = "right" if is_user else "left"' in renderer
+    assert 'bubble_bg = "#e8f1ff" if is_user else "#ffffff"' in renderer
+    assert 'border-radius:13px' in renderer
+    assert "html.escape(str(content))" in renderer
+    assert "html.escape(stamp)" in renderer
