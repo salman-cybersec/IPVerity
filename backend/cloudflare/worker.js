@@ -29,7 +29,7 @@ async function sha256(value) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function validReleaseVersion(value) {
-  return /^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(String(value || ""));
+  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(String(value || ""));
 }
 function compareReleaseVersions(left, right) {
   const a = String(left).split(/[.+-]/).slice(0, 3).map(Number);
@@ -218,7 +218,7 @@ async function loadReleases(){
 }
 el('publishUpdate').onclick=async()=>{
  const version=el('releaseVersion').value.trim(),file=el('releaseFile').files[0],notes=el('releaseNotes').value.trim(),button=el('publishUpdate');
- if(!/^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)){say('Enter a valid version such as 0.1.1.',true);return}
+ if(!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)){say('Enter a valid version such as 0.1.1.',true);return}
  if(!file||!file.name.toLowerCase().endsWith('.exe')){say('Choose the final Windows installer EXE.',true);return}
  if(file.size<1024*1024||file.size>90*1024*1024){say('Installer must be between 1 MB and 90 MB.',true);return}
  if(!confirm('Publish IPVerity '+version+' as the live update for activated users?'))return;
