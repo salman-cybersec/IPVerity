@@ -3592,14 +3592,47 @@ class MainWindow(QMainWindow):
             self.support_quick_button.setEnabled(self._license_active)
 
     def _handle_main_tab_changed(self, index: int) -> None:
-        """Run navigation side effects through one guarded, diagnosable handler."""
+        """Queue navigation side effects outside Qt's direct signal stack."""
+        self._queue_navigation_change(index)
+
+    def _queue_navigation_change(self, index: int) -> None:
+        """Coalesce rapid tab changes and ignore events received during shutdown."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         try:
-            tab_name = self.main_tabs.tabText(index) if hasattr(self, "main_tabs") else str(index)
+            self._pending_navigation_index = int(index)
+        except (TypeError, ValueError):
+            logging.getLogger("ipverity.navigation").warning(
+                "Ignoring invalid navigation index: %r", index
+            )
+            return
+        if getattr(self, "_navigation_dispatch_scheduled", False):
+            return
+        self._navigation_dispatch_scheduled = True
+        QTimer.singleShot(0, self._dispatch_queued_navigation_change)
+
+    def _dispatch_queued_navigation_change(self) -> None:
+        """Apply only the latest still-current navigation after Qt completes the event."""
+        self._navigation_dispatch_scheduled = False
+        if getattr(self, "_is_shutting_down", False):
+            return
+        index = getattr(self, "_pending_navigation_index", None)
+        tabs = getattr(self, "main_tabs", None)
+        if tabs is None or not isinstance(index, int):
+            return
+        try:
+            if index < 0 or index >= tabs.count() or tabs.currentIndex() != index:
+                return
+            tab_name = tabs.tabText(index)
             logging.getLogger("ipverity.navigation").info(
                 "Navigation changed to index=%s tab=%r", index, tab_name
             )
             self._show_license_navigation_notice(index)
             self._maybe_load_provider_logos(index)
+        except RuntimeError:
+            logging.getLogger("ipverity.navigation").info(
+                "Discarded navigation callback for a page already destroyed"
+            )
         except Exception:
             logging.getLogger("ipverity.navigation").exception(
                 "Navigation callback failed for tab index=%s", index
@@ -4746,6 +4779,8 @@ class MainWindow(QMainWindow):
 
     def refresh_dashboard(self) -> None:
         """Request dashboard data asynchronously so navigation stays responsive."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         if not hasattr(self, "dashboard_values"):
             return
         period = self.dashboard_period.currentData() if hasattr(self, "dashboard_period") else "all"
@@ -4770,7 +4805,8 @@ class MainWindow(QMainWindow):
             self._dashboard_refresh_worker = None
         if getattr(self, "_dashboard_refresh_pending", False):
             self._dashboard_refresh_pending = False
-            QTimer.singleShot(0, self.refresh_dashboard)
+            if not getattr(self, "_is_shutting_down", False):
+                QTimer.singleShot(0, self.refresh_dashboard)
 
     def _apply_dashboard_refresh(self, payload: object) -> None:
         try:
@@ -5784,6 +5820,8 @@ class MainWindow(QMainWindow):
 
     def refresh_proxy_analytics(self) -> None:
         """Request proxy analytics asynchronously without blocking tab changes."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         q_period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
         n_period = self.network_period.currentData() if hasattr(self, "network_period") else q_period
         worker = getattr(self, "_proxy_analytics_worker", None)
@@ -5808,7 +5846,8 @@ class MainWindow(QMainWindow):
             self._proxy_analytics_worker = None
         if getattr(self, "_proxy_analytics_refresh_pending", False):
             self._proxy_analytics_refresh_pending = False
-            QTimer.singleShot(0, self.refresh_proxy_analytics)
+            if not getattr(self, "_is_shutting_down", False):
+                QTimer.singleShot(0, self.refresh_proxy_analytics)
 
     def _apply_proxy_analytics(self, payload: object) -> None:
         try:
@@ -6320,6 +6359,8 @@ class MainWindow(QMainWindow):
         return tab
 
     def _maybe_load_provider_logos(self, page_index: int) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
         if page_index != 12 or getattr(self, "_provider_logos_loaded", False):
             return
         self._provider_logos_loaded = True
