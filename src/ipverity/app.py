@@ -94,6 +94,47 @@ from ipverity.services.plan_limits import count_proxy_batch_entries, has_support
 from ipverity.world_countries import COUNTRY_DATA
 
 
+class _DashboardRefreshWorker(QThread):
+    """Read dashboard data away from the Qt UI thread."""
+
+    succeeded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, period: str, parent=None) -> None:
+        super().__init__(parent)
+        self.period = period
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit((
+                dashboard_snapshot(period=self.period),
+                recent_lookups(limit=500),
+            ))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
+class _ProxyAnalyticsWorker(QThread):
+    """Read proxy analytics away from the Qt UI thread."""
+
+    succeeded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, quality_period: str, network_period: str, parent=None) -> None:
+        super().__init__(parent)
+        self.quality_period = quality_period
+        self.network_period = network_period
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit((
+                proxy_quality_analytics(period=self.quality_period),
+                proxy_quality_analytics(period=self.network_period),
+            ))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _SupportChatWorker(QThread):
     """Run the online AI request away from the Qt UI thread."""
 
@@ -2287,6 +2328,10 @@ class MainWindow(QMainWindow):
         if retry_timer is not None:
             retry_timer.stop()
         background_workers = []
+        background_workers.extend([
+            getattr(self, "_dashboard_refresh_worker", None),
+            getattr(self, "_proxy_analytics_worker", None),
+        ])
         logo_worker = getattr(self, "_provider_logo_worker", None)
         if logo_worker is not None:
             background_workers.append(logo_worker)
@@ -2302,7 +2347,11 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _close_when_background_workers_done(self) -> None:
-        workers = [getattr(self, "_provider_logo_worker", None)]
+        workers = [
+            getattr(self, "_dashboard_refresh_worker", None),
+            getattr(self, "_proxy_analytics_worker", None),
+            getattr(self, "_provider_logo_worker", None),
+        ]
         workers.extend(getattr(self, "_news_article_workers", []))
         if any(worker is not None and worker.isRunning() for worker in workers):
             return
@@ -4627,11 +4676,40 @@ class MainWindow(QMainWindow):
         return tab
 
     def refresh_dashboard(self) -> None:
+        """Request dashboard data asynchronously so navigation stays responsive."""
         if not hasattr(self, "dashboard_values"):
             return
+        period = self.dashboard_period.currentData() if hasattr(self, "dashboard_period") else "all"
+        worker = getattr(self, "_dashboard_refresh_worker", None)
+        if worker is not None and worker.isRunning():
+            self._dashboard_refresh_pending = True
+            return
+        self._dashboard_refresh_pending = False
+        worker = _DashboardRefreshWorker(str(period), self)
+        self._dashboard_refresh_worker = worker
+        worker.succeeded.connect(
+            lambda payload, requested_period=str(period): self._apply_dashboard_refresh(payload, requested_period)
+        )
+        worker.failed.connect(self._dashboard_refresh_failed)
+        worker.finished.connect(lambda current=worker: self._finish_dashboard_refresh(current))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _dashboard_refresh_failed(self, message: str) -> None:
+        self.statusBar().showMessage("Dashboard data unavailable: " + str(message)[:180])
+
+    def _finish_dashboard_refresh(self, worker: _DashboardRefreshWorker) -> None:
+        if getattr(self, "_dashboard_refresh_worker", None) is worker:
+            self._dashboard_refresh_worker = None
+        if getattr(self, "_dashboard_refresh_pending", False):
+            self._dashboard_refresh_pending = False
+            QTimer.singleShot(0, self.refresh_dashboard)
+
+    def _apply_dashboard_refresh(self, payload: object, period: str) -> None:
         try:
-            period = self.dashboard_period.currentData() if hasattr(self, "dashboard_period") else "all"
-            snapshot = dashboard_snapshot(period=period)
+            if not isinstance(payload, tuple) or len(payload) != 2:
+                raise ValueError("Dashboard worker returned an invalid payload.")
+            snapshot, lookup_rows = payload
             if not isinstance(snapshot, dict):
                 raise ValueError("Dashboard storage returned an invalid summary.")
             risk_summary = snapshot.get("risk")
@@ -4647,7 +4725,6 @@ class MainWindow(QMainWindow):
             if not isinstance(rows, list):
                 rows = []
             rows = [item for item in rows if isinstance(item, dict)]
-            lookup_rows = recent_lookups(limit=500)
             if not isinstance(lookup_rows, list):
                 lookup_rows = []
             lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]
@@ -5639,10 +5716,40 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Report export failed", str(exc))
 
     def refresh_proxy_analytics(self) -> None:
+        """Request proxy analytics asynchronously without blocking tab changes."""
+        q_period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
+        n_period = self.network_period.currentData() if hasattr(self, "network_period") else q_period
+        worker = getattr(self, "_proxy_analytics_worker", None)
+        if worker is not None and worker.isRunning():
+            self._proxy_analytics_refresh_pending = True
+            return
+        self._proxy_analytics_refresh_pending = False
+        worker = _ProxyAnalyticsWorker(str(q_period), str(n_period), self)
+        self._proxy_analytics_worker = worker
+        worker.succeeded.connect(self._apply_proxy_analytics)
+        worker.failed.connect(self._proxy_analytics_failed)
+        worker.finished.connect(lambda current=worker: self._finish_proxy_analytics(current))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _proxy_analytics_failed(self, message: str) -> None:
+        if hasattr(self, "quality_summary"):
+            self.quality_summary.setText("Proxy analytics unavailable: " + str(message)[:180])
+
+    def _finish_proxy_analytics(self, worker: _ProxyAnalyticsWorker) -> None:
+        if getattr(self, "_proxy_analytics_worker", None) is worker:
+            self._proxy_analytics_worker = None
+        if getattr(self, "_proxy_analytics_refresh_pending", False):
+            self._proxy_analytics_refresh_pending = False
+            QTimer.singleShot(0, self.refresh_proxy_analytics)
+
+    def _apply_proxy_analytics(self, payload: object) -> None:
         try:
-            q_period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
-            n_period = self.network_period.currentData() if hasattr(self, "network_period") else q_period
-            quality = proxy_quality_analytics(period=q_period)
+            if not isinstance(payload, tuple) or len(payload) != 2:
+                raise ValueError("Proxy analytics worker returned an invalid payload.")
+            quality, network = payload
+            if not isinstance(quality, dict) or not isinstance(network, dict):
+                raise ValueError("Proxy analytics worker returned invalid records.")
             self._proxy_quality_report = quality
             totals = quality["totals"]
             self.quality_summary.setText(
@@ -5661,7 +5768,6 @@ class MainWindow(QMainWindow):
                 ]
                 for column, value in enumerate(values):
                     self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
-            network = proxy_quality_analytics(period=n_period)
             compare_kind = self.network_compare.currentData() if hasattr(self, "network_compare") else "combined"
             row_sources = {
                 "combined": network["networks"],
