@@ -60,3 +60,16 @@ CREATE TABLE IF NOT EXISTS enrollment_daily_limits (
   day TEXT PRIMARY KEY,
   count INTEGER NOT NULL
 );
+
+
+-- Private Windows software release channel. Installer binaries live in a private R2 bucket.
+CREATE TABLE IF NOT EXISTS app_releases (
+  version TEXT PRIMARY KEY,
+  object_key TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  published_at TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active, published_at DESC);
