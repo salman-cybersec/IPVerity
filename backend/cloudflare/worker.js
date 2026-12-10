@@ -1211,22 +1211,42 @@ export default {
         const digest = await sha256(bytes);
         const releaseTag = "ipverity-v" + version;
         const githubHeaders = { "Authorization": "Bearer " + env.GITHUB_RELEASE_TOKEN, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
-        const releaseResponse = await fetch("https://api.github.com/repos/salman-cybersec/IPVerity/releases", {
-          method: "POST", headers: { ...githubHeaders, "Content-Type": "application/json" },
-          body: JSON.stringify({ tag_name: releaseTag, name: "IPVerity " + version, body: notes || "IPVerity Windows release " + version, draft: false, prerelease: false, target_commitish: "main" }),
-        });
-        const releasePayload = await releaseResponse.json().catch(() => ({}));
-        if (!releaseResponse.ok || !releasePayload.upload_url) {
-          const detail = safeText(releasePayload.message || "GitHub could not create the release.", 300);
-          return fail(releaseResponse.status === 422 ? 409 : 502, "GitHub Release creation failed: " + detail + " Use a new version if this release tag already exists.");
+        const releaseApi = "https://api.github.com/repos/salman-cybersec/IPVerity/releases";
+        const tagLookup = await fetch(releaseApi + "/tags/" + encodeURIComponent(releaseTag), { headers: githubHeaders });
+        let releasePayload;
+        if (tagLookup.ok) {
+          releasePayload = await tagLookup.json().catch(() => ({}));
+          if (!releasePayload.upload_url || !releasePayload.id) return fail(502, "GitHub returned an incomplete existing release record.");
+          // A previous publish may have created the release but failed before uploading its installer.
+          // Replace only our named installer asset so retrying the same version is safe.
+          const existingAsset = (releasePayload.assets || []).find(item => item.name === "IPVerity-Setup-Windows-x64.exe");
+          if (existingAsset) {
+            const deleteAssetResponse = await fetch("https://api.github.com/repos/salman-cybersec/IPVerity/releases/assets/" + existingAsset.id, {
+              method: "DELETE", headers: githubHeaders,
+            });
+            if (!deleteAssetResponse.ok) return fail(502, "The existing installer asset could not be replaced. Check the GitHub release asset permissions.");
+          }
+        } else if (tagLookup.status === 404) {
+          const releaseResponse = await fetch(releaseApi, {
+            method: "POST", headers: { ...githubHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ tag_name: releaseTag, name: "IPVerity " + version, body: notes || "IPVerity Windows release " + version, draft: false, prerelease: false, target_commitish: "main" }),
+          });
+          releasePayload = await releaseResponse.json().catch(() => ({}));
+          if (!releaseResponse.ok || !releasePayload.upload_url) {
+            const detail = safeText(releasePayload.message || "GitHub could not create the release.", 300);
+            return fail(releaseResponse.status === 422 ? 409 : 502, "GitHub Release creation failed: " + detail);
+          }
+        } else {
+          const detail = await tagLookup.text().catch(() => "");
+          return fail(502, "GitHub release lookup failed (" + tagLookup.status + "). " + safeText(detail, 200));
         }
-        const uploadUrl = String(releasePayload.upload_url).replace(/\{.*$/, "") + "?name=" + encodeURIComponent("IPVerity-Setup-Windows-x64.exe");
+        const uploadUrl = String(releasePayload.upload_url).replace(/\\{.*$/, "") + "?name=" + encodeURIComponent("IPVerity-Setup-Windows-x64.exe");
         const assetResponse = await fetch(uploadUrl, {
           method: "POST", headers: { ...githubHeaders, "Content-Type": "application/vnd.microsoft.portable-executable" }, body: bytes,
         });
         const asset = await assetResponse.json().catch(() => ({}));
         if (!assetResponse.ok || !asset.browser_download_url) {
-          return fail(502, "GitHub release was created but installer upload failed. Remove the incomplete release tag before retrying.");
+          return fail(502, "GitHub release exists but installer upload failed. You can retry publishing this same version.");
         }
         const publishedAt = new Date().toISOString();
         await env.DB.prepare("UPDATE app_releases SET is_active=0").run();
