@@ -3247,10 +3247,24 @@ class MainWindow(QMainWindow):
                 stamp = datetime.fromisoformat(created_at).astimezone().strftime("%Y-%m-%d %H:%M:%S")
             except (TypeError, ValueError):
                 pass
-        safe_content = html.escape(content).replace("\\n", "<br>")
+        safe_content = html.escape(str(content)).replace("\\n", "<br>")
+        is_user = role == "user"
+        accent = "#2563eb" if is_user else "#0f766e"
+        bubble_bg = "#e8f1ff" if is_user else "#ffffff"
+        align = "right" if is_user else "left"
+        border = "#c8dcfb" if is_user else "#dce5ee"
         self.support_chat_view.append(
-            f"<p><small style='color:#718096'>{html.escape(stamp)}</small> &nbsp; <b>{label}</b></p>"
-            f"<p>{safe_content}</p><hr>"
+            "<table width='100%' cellspacing='0' cellpadding='0' "
+            "style='border-collapse:collapse;margin:7px 0 11px 0;'>"
+            f"<tr><td align='{align}'>"
+            f"<table cellspacing='0' cellpadding='0' style='max-width:88%;background:{bubble_bg};"
+            f"border:1px solid {border};border-radius:13px;'>"
+            "<tr><td style='padding:9px 13px 3px 13px;'>"
+            f"<span style='color:{accent};font-size:10pt;font-weight:700;'>{html.escape(label)}</span>"
+            "</td></tr>"
+            f"<tr><td style='padding:4px 13px 8px 13px;color:#243449;font-size:10pt;line-height:1.45;'>{safe_content}</td></tr>"
+            f"<tr><td align='{align}' style='padding:0 13px 8px 13px;color:#77869a;font-size:8pt;'>{html.escape(stamp)}</td></tr>"
+            "</table></td></tr></table>"
         )
 
     def _load_support_history(self, ticket_id: str | None = None) -> None:
