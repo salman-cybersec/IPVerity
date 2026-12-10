@@ -79,4 +79,6 @@ def test_private_updater_is_integrated_with_client_and_worker():
     assert "/v1/updates/download" in client
     assert "/v1/admin/updates/publish" in worker
     assert "authenticate(request, env)" in worker
-    assert 'binding = "UPDATES"' in wrangler
+    assert 'binding = "UPDATES"' not in wrangler
+    assert "GITHUB_RELEASE_TOKEN" in worker
+    assert "env.UPDATES" not in worker

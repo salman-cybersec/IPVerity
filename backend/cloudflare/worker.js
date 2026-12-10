@@ -102,14 +102,14 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
 <div class="top"><div><h1>IPVerity License &amp; Publisher Dashboard</h1><div class="muted">CypherX Samii Company · Owner control center · licenses, releases and updates</div></div><button id="logout">Sign out</button></div>
 <div id="status" class="status-message" role="status" aria-live="polite"></div>\n<div id="workspace">
 <section class="panel" id="publisherPanel">
- <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer privately. Activated IPVerity users will be notified when they connect online.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
+ <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer to the managed GitHub Releases channel. Activated IPVerity users are checked through the license-protected update service.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
  <div class="formgrid" style="margin-top:14px">
   <div><label for="releaseVersion">Release version</label><input id="releaseVersion" placeholder="e.g. 0.1.1" maxlength="40"></div>
   <div><label for="releaseFile">Windows installer (.exe)</label><input id="releaseFile" type="file" accept=".exe,application/vnd.microsoft.portable-executable"></div>
   <div><label for="releaseNotes">Update notes</label><input id="releaseNotes" maxlength="2000" placeholder="Bug fixes and improvements"></div>
-  <div><button id="publishUpdate" class="primary">Publish private update</button></div>
+  <div><button id="publishUpdate" class="primary">Publish update</button></div>
  </div>
- <div class="muted" style="margin-top:10px">Maximum package size: 90 MB. Only the latest active release is offered to licensed devices. Previous releases remain available for rollback.</div>
+ <div class="muted" style="margin-top:10px">Maximum package size: 90 MB. Release files are stored as GitHub Release assets; update checks and downloads pass through the license-protected Worker.</div>
  <div class="formgrid" style="margin-top:12px"><div><label for="minimumVersion">Minimum required version</label><select id="minimumVersion"><option value="">No forced minimum</option></select></div><div><button id="saveUpdatePolicy">Save update policy</button></div><div class="muted">Devices below this version receive a required-update prompt. Choose a version that has already been published.</div></div>
  <div class="tablewrap" style="margin-top:14px"><table style="min-width:720px"><thead><tr><th>Version</th><th>Published</th><th>Package size</th><th>SHA-256</th><th>Status</th><th>Action</th></tr></thead><tbody id="releaseRows"><tr><td colspan="6" class="muted">Loading releases…</td></tr></tbody></table></div>
 </section>
@@ -1198,7 +1198,7 @@ export default {
         return reply({ status: "saved", minimum_version: minimumVersion });
       }
       if (request.method === "POST" && path === "/v1/admin/updates/publish") {
-        if (!env.UPDATES) return fail(503, "Private update storage is not configured. Create the ipverity-updates R2 bucket and bind it as UPDATES.");
+        if (!env.GITHUB_RELEASE_TOKEN) return fail(503, "GitHub release publishing is not configured. Add GITHUB_RELEASE_TOKEN to Worker secrets.");
         const version = safeText(url.searchParams.get("version"), 40);
         const notes = safeText(request.headers.get("x-ipverity-release-notes"), 2000);
         const declaredSize = Number(request.headers.get("content-length") || 0);
@@ -1209,16 +1209,30 @@ export default {
         if (bytes.byteLength !== declaredSize || bytes.byteLength > 90 * 1024 * 1024) return fail(400, "The uploaded installer size did not match the request.");
         if (new Uint8Array(bytes.slice(0, 2))[0] !== 0x4d || new Uint8Array(bytes.slice(0, 2))[1] !== 0x5a) return fail(415, "The uploaded file is not a valid Windows executable.");
         const digest = await sha256(bytes);
-        const objectKey = "releases/" + version + "/IPVerity-Setup-Windows-x64.exe";
-        await env.UPDATES.put(objectKey, bytes, {
-          httpMetadata: { contentType: "application/vnd.microsoft.portable-executable", cacheControl: "private, no-store" },
-          customMetadata: { version, sha256: digest },
+        const releaseTag = "ipverity-v" + version;
+        const githubHeaders = { "Authorization": "Bearer " + env.GITHUB_RELEASE_TOKEN, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+        const releaseResponse = await fetch("https://api.github.com/repos/salman-cybersec/IPVerity/releases", {
+          method: "POST", headers: { ...githubHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ tag_name: releaseTag, name: "IPVerity " + version, body: notes || "IPVerity Windows release " + version, draft: false, prerelease: false, target_commitish: "main" }),
         });
+        const releasePayload = await releaseResponse.json().catch(() => ({}));
+        if (!releaseResponse.ok || !releasePayload.upload_url) {
+          const detail = safeText(releasePayload.message || "GitHub could not create the release.", 300);
+          return fail(releaseResponse.status === 422 ? 409 : 502, "GitHub Release creation failed: " + detail + " Use a new version if this release tag already exists.");
+        }
+        const uploadUrl = String(releasePayload.upload_url).replace(/\{.*$/, "") + "?name=" + encodeURIComponent("IPVerity-Setup-Windows-x64.exe");
+        const assetResponse = await fetch(uploadUrl, {
+          method: "POST", headers: { ...githubHeaders, "Content-Type": "application/vnd.microsoft.portable-executable" }, body: bytes,
+        });
+        const asset = await assetResponse.json().catch(() => ({}));
+        if (!assetResponse.ok || !asset.browser_download_url) {
+          return fail(502, "GitHub release was created but installer upload failed. Remove the incomplete release tag before retrying.");
+        }
         const publishedAt = new Date().toISOString();
         await env.DB.prepare("UPDATE app_releases SET is_active=0").run();
         await env.DB.prepare("INSERT INTO app_releases (version,object_key,sha256,size_bytes,notes,published_at,is_active) VALUES (?,?,?,?,?,?,1) ON CONFLICT(version) DO UPDATE SET object_key=excluded.object_key,sha256=excluded.sha256,size_bytes=excluded.size_bytes,notes=excluded.notes,published_at=excluded.published_at,is_active=1")
-          .bind(version, objectKey, digest, bytes.byteLength, notes, publishedAt).run();
-        return reply({ status: "published", version, sha256: digest, size_bytes: bytes.byteLength, published_at: publishedAt }, 201);
+          .bind(version, asset.browser_download_url, digest, bytes.byteLength, notes, publishedAt).run();
+        return reply({ status: "published", version, sha256: digest, size_bytes: bytes.byteLength, published_at: publishedAt, storage: "github_releases" }, 201);
       }
       if (request.method === "POST" && path === "/v1/admin/updates/activate") {
         const payload = await bodyJson(request), version = safeText(payload.version, 40);
@@ -1403,14 +1417,13 @@ export default {
       if (request.method === "GET" && path === "/v1/updates/download") {
         const deviceHash = await authenticate(request, env);
         if (!deviceHash) return fail(401, "An active IPVerity license is required to download updates.");
-        if (!env.UPDATES) return fail(503, "Private update storage is not configured.");
         const version = safeText(url.searchParams.get("version"), 40);
         if (!validReleaseVersion(version)) return fail(400, "A valid release version is required.");
         const release = await env.DB.prepare("SELECT object_key,sha256,size_bytes FROM app_releases WHERE version=?").bind(version).first();
-        if (!release) return fail(404, "The requested update package is not available.");
-        const object = await env.UPDATES.get(release.object_key);
-        if (!object) return fail(404, "The update package is temporarily unavailable.");
-        return new Response(object.body, { status: 200, headers: {
+        if (!release || !/^https:\/\/github\.com\/salman-cybersec\/IPVerity\/releases\/download\//.test(release.object_key || "")) return fail(404, "The requested update package is not available.");
+        const assetResponse = await fetch(release.object_key, { headers: { "Accept": "application/octet-stream" }, redirect: "follow" });
+        if (!assetResponse.ok || !assetResponse.body) return fail(502, "The GitHub release package is temporarily unavailable.");
+        return new Response(assetResponse.body, { status: 200, headers: {
           "content-type": "application/vnd.microsoft.portable-executable",
           "content-length": String(release.size_bytes),
           "content-disposition": 'attachment; filename="IPVerity-Setup-Windows-x64.exe"',
