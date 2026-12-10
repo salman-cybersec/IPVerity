@@ -1314,7 +1314,10 @@ def test_globe_uses_public_domain_country_boundaries_and_labels():
     data = Path("src/ipverity/world_countries.py").read_text(encoding="utf-8")
     assert "from ipverity.world_countries import COUNTRY_DATA" in source
     assert "for country in COUNTRY_DATA" in source
-    assert "painter.drawText(point, str(name))" in source
+    assert 'country_edge = QColor("#505967")' in source
+    assert "QPen(country_edge, 0.9)" in source
+    assert "placed_label_rects" in source
+    assert "painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, name)" in source
     assert "Natural Earth" in data
 
 
