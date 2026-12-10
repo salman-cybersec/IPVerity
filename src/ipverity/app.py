@@ -3151,6 +3151,8 @@ class MainWindow(QMainWindow):
             f"Valid · {plan} · Expires: {expiry_text}" if self._license_active
             else "Not activated — the server did not confirm an active license."
         )
+        if hasattr(self, "activation_remove_button"):
+            self.activation_remove_button.setEnabled(self._license_active)
         self._apply_access_gate()
 
     def _license_status_failed(self, message: str) -> None:
