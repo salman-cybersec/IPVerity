@@ -1378,3 +1378,4 @@ def test_support_chat_transcript_uses_distinct_readable_user_and_assistant_bubbl
     assert 'border-radius:13px' in renderer
     assert "html.escape(str(content))" in renderer
     assert "html.escape(stamp)" in renderer
+    assert 'replace("\\n", "<br>")' in renderer
