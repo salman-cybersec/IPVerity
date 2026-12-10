@@ -19,7 +19,8 @@ IPVerity is a Windows desktop application for IP intelligence and authorized pro
 - Security News and in-app Help.
 - Light and dark appearance options.
 - Windows installer and portable application package.
-- Private in-app updates for eligible activated devices.
+- Private in-app updates for eligible activated devices. The application automatically checks for available updates every ten minutes while connected to the internet.
+- Existing installations require a one-time manual upgrade to updater-enabled version 0.1.1; later eligible updates can be installed through the private in-app update channel.
 
 Risk estimates are indicators, not proof of malicious activity. Location is approximate, and missing or unavailable information must not be interpreted as proof that an IP address is safe. Proxy checks should only be performed on endpoints you own or are authorized to test.
 
