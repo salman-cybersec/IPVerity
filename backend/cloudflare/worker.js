@@ -220,7 +220,7 @@ async function loadReleases(){
 }
 el('publishUpdate').onclick=async()=>{
  const version=el('releaseVersion').value.trim(),file=el('releaseFile').files[0],notes=el('releaseNotes').value.trim(),button=el('publishUpdate');
- if(!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)){say('Enter a valid version such as 0.1.1.',true);return}
+ const versionParts=version.split('.');if(versionParts.length!==3||versionParts.some(part=>!part||[...part].some(ch=>ch<'0'||ch>'9'))){say('Version must contain three numeric parts, for example 0.1.2.',true);return}
  if(!file||!file.name.toLowerCase().endsWith('.exe')){say('Choose the final Windows installer EXE.',true);return}
  if(file.size<1024*1024||file.size>90*1024*1024){say('Installer must be between 1 MB and 90 MB.',true);return}
  if(!confirm('Publish IPVerity '+version+' as the live update for activated users?'))return;
