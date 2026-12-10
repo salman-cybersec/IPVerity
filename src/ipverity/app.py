@@ -10,6 +10,7 @@ import math
 import os
 import sqlite3
 import subprocess
+import tempfile
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -35,6 +36,7 @@ from ipverity.services.reporting import (
     export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv,
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
+    atomic_pdf_path, pdf_compatible_text,
 )
 from ipverity.services.proxy_checker import BatchCheckCancelled, check_proxy_batch, rank_proxy_results, working_proxy_results, quality_proxy_results, failed_proxy_results, summarize_proxy_results, summarize_proxy_failures, proxy_failure_reason_counts, normalize_proxy_failure_reason, proxy_risk_matches_filter
 from ipverity.services.proxy_tuning import recommend_proxy_settings
@@ -2522,6 +2524,7 @@ class MainWindow(QMainWindow):
 
 
     def _show_user_guide_dialog(self) -> None:
+        """Open the complete, scrollable guide without depending on a PDF viewer."""
         source = self.help_page_widget.widget() if hasattr(self, "help_page_widget") else None
         original = source.findChild(QTextEdit) if source is not None else None
         dialog = QDialog(self)
@@ -2530,7 +2533,16 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(dialog)
         guide = QTextEdit()
         guide.setReadOnly(True)
-        guide.setHtml(original.toHtml() if original is not None else "<h2>IPVerity User Guide</h2><p>Open the PDF guide from Help Centre.</p>")
+        guide.setAcceptRichText(True)
+        if original is not None and original.toHtml().strip():
+            guide.setHtml(original.toHtml())
+        else:
+            guide.setHtml(
+                "<h1>IPVerity Practical User Guide</h1>"
+                "<p>The in-app guide content could not be loaded. "
+                "Use the PDF export to create a complete copy, or contact support.</p>"
+            )
+        guide.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
         layout.addWidget(guide, 1)
         actions = QHBoxLayout()
         pdf_button = QPushButton("Export Guide with Screenshots (PDF)")
@@ -2541,6 +2553,125 @@ class MainWindow(QMainWindow):
         actions.addWidget(close_button)
         layout.addLayout(actions)
         dialog.exec()
+
+    def _export_help_pdf(self) -> None:
+        """Create a validated PDF atomically and keep screenshot files out of the user's folder."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save IPVerity Practical User Guide", "IPVerity-Practical-User-Guide.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        temporary_images: list[Path] = []
+        original_tab = self.main_tabs.currentIndex()
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.enums import TA_LEFT
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import mm
+            from reportlab.platypus import SimpleDocTemplate, Paragraph as _ReportParagraph, Spacer, Image as ReportImage
+
+            def Paragraph(text, style, *args, **kwargs):
+                return _ReportParagraph(pdf_compatible_text(text), style, *args, **kwargs)
+
+            styles = getSampleStyleSheet()
+            styles.add(ParagraphStyle(
+                name="IPVTitle", parent=styles["Title"],
+                textColor=colors.HexColor("#b91c1c"), alignment=TA_LEFT,
+            ))
+            styles.add(ParagraphStyle(name="IPVBody", parent=styles["BodyText"], leading=15, spaceAfter=7))
+            story = [
+                Paragraph("IPVerity - Practical User Guide", styles["IPVTitle"]),
+                Paragraph("IP Intelligence &amp; Quality Analysis | Published by CypherX Samii", styles["IPVBody"]),
+                Paragraph("Support: cypherXSamii@gmail.com | WhatsApp: +92 339 3817860", styles["IPVBody"]),
+                Spacer(1, 5 * mm),
+            ]
+            sections = [
+                ("1. First launch and activation", "When IPVerity opens for the first time, read the Privacy &amp; Terms notice. Select Agree &amp; Continue to accept, or Close to leave protected features locked. To activate later, open Settings -> Activation Key, paste the key supplied by the IPVerity owner, then select Connect. One key is assigned to one PC. Security News and the User Guide remain available without activation."),
+                ("2. Dashboard and globe", "Open Dashboard to review saved lookup and proxy activity. Use the activity-range selector to switch between 7 days, 30 days and all saved history. The globe rotates automatically; move the pointer over it to pause, move away to resume, and drag it with the mouse to rotate manually."),
+                ("3. Security News", "Open Security News and choose a category or select Refresh news. News cards show publisher thumbnails when available. Select a headline to open its full report page. Use the fixed back arrow to return to the list. Read the publisher text and image when the feed provides them. At the bottom, select Open Original Site to visit the publisher or Ask AI to ask a question about the story."),
+                ("4. IP Lookup", "Move the pointer over IP Lookup in the top navigation. Select IP Lookup from the menu. Enter one public IPv4 or IPv6 address and start the lookup. Review the consolidated result, approximate location, ASN/network details, risk indicators and source coverage. Use Reports when you want to include the result in a custom export."),
+                ("5. Proxy Detector", "Move the pointer over IP Lookup and select Proxy Detector. Enter a proxy endpoint in a supported format. Add credentials only for a proxy you own or are authorized to test. Start the check and review connection status, response time, exit IP and available risk intelligence."),
+                ("6. Previous Lookups", "Move the pointer over IP Lookup and select Previous Lookups. Search the saved records or use the date filters to narrow the list. Select a record to review it. Saved history is local to this PC; export important records before clearing history."),
+                ("7. Bulk Proxy Checker", "Move the pointer over Bulk Proxy and select Bulk Proxy Checker. Paste a list or use the import control. Review invalid-line warnings, choose the available protocol, IP-version and risk filters, then start the batch. Watch progress and review the working, failed and unrated results. Export the results when complete."),
+                ("8. Auth Proxy Extractor", "Move the pointer over Bulk Proxy and select Auth Proxy Extractor. Paste or import authorized proxy entries containing authentication details. Choose the output format and extraction options shown on screen, review the preview, then copy or export the extracted endpoints. Do not share proxy usernames or passwords."),
+                ("9. Country / ASN / Network", "Move the pointer over Bulk Proxy and select Country / ASN / Network. Choose the available analysis range and comparison type. Review country, ASN and network totals and working percentages. Use this page to compare the saved proxy-test history, not as a live internet-wide census."),
+                ("10. Email Validator", "Move the pointer over Email Validator and select Email Validator. Enter one address and select Check email intelligence. Review the fields returned by the connected service. A provider result is an indicator only; it does not prove that you own the address or have permission to contact it."),
+                ("11. Bulk Email Checker", "Move the pointer over Email Validator and select Bulk Email Checker. Paste one address per line or choose Import TXT / CSV. Select Check Emails and watch the progress bar. Results are separated into Valid, Invalid and Unverified. Enter part of a domain in Domain filter to narrow the table. Use Copy Valid, Copy Invalid or Copy Unverified to copy that group, or Export CSV to save the results. Unverified means the provider did not confirm validity; it is not the same as invalid."),
+                ("12. Custom Reports", "Move the pointer over Reports and select Custom Reports. Tick the sections to include: IP lookup history, proxy checker history, and proxy quality / country / ASN / network analytics. Choose the analytics time range. Select Build PDF Report for a formatted summary or Export CSV Data for the full tabular data. Use the Quick Export controls when you only need the latest IP lookup."),
+                ("13. API Integrations and Settings", "Open Settings to view API integrations. Select a provider tile to read its setup steps and open the provider's official account page. Enter its API key in the provider dialog and use Validate &amp; Connect. Provider icons are shortcuts to their integration tiles; hover or focus a tile to read its name and purpose. Keep API keys private. Without an active product license, only the Activation Key controls are available."),
+                ("14. Software updates", "IPVerity checks for private updates after startup and periodically while running. An active device license and internet connection are required. Review the version and release notes before accepting an update. The downloaded installer is SHA-256 verified before launch. Version 0.1.0 requires one manual installation of updater-enabled version 0.1.1; later versions can update through the private channel. Existing local application data is preserved during an in-place update."),
+                ("15. About, Privacy, Terms and Contact", "Use the compact utility links under the main header to open About, Privacy, Terms, Contact or the User Guide. For support, email cypherXSamii@gmail.com or WhatsApp +92 339 3817860. Never send passwords, license-admin secrets, API keys, device tokens or proxy credentials."),
+                ("16. Accuracy and authorized use", "Geolocation is approximate. Risk indicators are signals, not proof. Missing data is not a clean result. Bulk email results depend on the configured provider and may be Unverified. Only assess IP addresses, proxy endpoints and email addresses you own or are authorized to assess."),
+            ]
+            for heading, body in sections:
+                story.append(Paragraph(heading, styles["Heading2"]))
+                story.append(Paragraph(body, styles["IPVBody"]))
+            story.extend([
+                Spacer(1, 4 * mm),
+                Paragraph("Practical screen reference", styles["Heading1"]),
+                Paragraph(
+                    "Screenshots below are captured from the installed IPVerity interface. "
+                    "Use them to match each instruction to the correct screen and controls.",
+                    styles["IPVBody"],
+                ),
+            ])
+            screenshot_pages = (
+                (0, "Dashboard"), (1, "Security News"), (2, "IP Lookup"),
+                (3, "Proxy Detector"), (4, "Previous Lookups"),
+                (6, "Country / ASN / Network"), (7, "Bulk Proxy Checker"),
+                (8, "Auth Proxy Extractor"), (9, "Email Validator"),
+                (10, "Custom Reports"), (12, "Settings and Activation"),
+                (13, "Bulk Email Checker"),
+            )
+            with tempfile.TemporaryDirectory(prefix="ipverity-guide-") as temporary_dir:
+                for page_index, page_name in screenshot_pages:
+                    if page_index >= self.main_tabs.count():
+                        continue
+                    self.main_tabs.setCurrentIndex(page_index)
+                    QApplication.processEvents()
+                    page_widget = self.main_tabs.currentWidget()
+                    if page_widget is None:
+                        continue
+                    pixmap = page_widget.grab()
+                    if pixmap.isNull():
+                        continue
+                    image_path = Path(temporary_dir) / f"guide-{page_index}.png"
+                    if not pixmap.save(str(image_path), "PNG"):
+                        continue
+                    temporary_images.append(image_path)
+                    story.append(Paragraph(page_name, styles["Heading2"]))
+                    max_width, max_height = 174 * mm, 150 * mm
+                    scale = min(max_width / max(1, pixmap.width()), max_height / max(1, pixmap.height()))
+                    story.append(ReportImage(
+                        str(image_path), width=pixmap.width() * scale, height=pixmap.height() * scale
+                    ))
+                    story.append(Spacer(1, 3 * mm))
+                story.extend([
+                    Spacer(1, 4 * mm),
+                    Paragraph("Check. Analyze. Trust. - CypherX Samii", styles["IPVBody"]),
+                ])
+                with atomic_pdf_path(path) as temporary_pdf:
+                    document = SimpleDocTemplate(
+                        str(temporary_pdf), pagesize=A4,
+                        rightMargin=18 * mm, leftMargin=18 * mm,
+                        topMargin=18 * mm, bottomMargin=18 * mm,
+                        title="IPVerity Practical User Guide",
+                        author="CypherX Samii",
+                    )
+                    document.build(story)
+            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
+        except Exception as exc:
+            QMessageBox.warning(
+                self, "PDF export failed",
+                "The User Guide PDF could not be completed. No incomplete PDF was saved. Details: "
+                + str(exc)[:500],
+            )
+        finally:
+            self.main_tabs.setCurrentIndex(original_tab)
+            QApplication.processEvents()
 
     def _position_support_button(self) -> None:
         button = getattr(self, "support_quick_button", None)
