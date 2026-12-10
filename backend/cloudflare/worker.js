@@ -641,9 +641,12 @@ async function ffraudRequest(url, apiKey, payload) {
 }
 async function sendGmailSmtp(rawMessage, env) {
   const host = env.IPVERITY_SMTP_HOST || "smtp.gmail.com";
-  const username = env.IPVERITY_SMTP_USERNAME;
+  const username = String(env.IPVERITY_SMTP_USERNAME || "").trim().toLowerCase();
   const password = String(env.IPVERITY_SMTP_APP_PASSWORD || "").replace(/\s/g, "");
-  if (!username || !password) throw new Error("Gmail SMTP secrets are not configured.");
+  if (username !== "ipverityofficial@gmail.com") {
+    throw new Error("Gmail SMTP username must be ipverityofficial@gmail.com.");
+  }
+  if (!password) throw new Error("Gmail SMTP app password is not configured.");
   const socket = connect({ hostname: host, port: 465 }, { secureTransport: "on" });
   const reader = socket.readable.getReader();
   const writer = socket.writable.getWriter();
@@ -679,7 +682,7 @@ async function sendGmailSmtp(rawMessage, env) {
     await command(btoa(username), [334]);
     await command(btoa(password), [235]);
     await command("MAIL FROM:<" + username + ">", [250]);
-    await command("RCPT TO:<" + env.IPVERITY_SUPPORT_RECIPIENT + ">", [250, 251]);
+    await command("RCPT TO:<cypherxsamii@gmail.com>", [250, 251]);
     await command("DATA", [354]);
     const dotStuffed = rawMessage.replace(/(^|\r\n)\./g, "$1..");
     await writer.write(encoder.encode(dotStuffed + "\r\n.\r\n"));
@@ -725,8 +728,8 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
     return `[${safeText(item?.created_at, 64) || "time unavailable"}] ${role}:\n${safeMultiline(item?.content, 4000)}`;
   }).join("\n\n") || "(No chat messages were recorded.)";
-  const sender = safeText(env.IPVERITY_SMTP_USERNAME, 254);
-  const recipient = safeText(env.IPVERITY_SUPPORT_RECIPIENT, 254);
+  const sender = "ipverityofficial@gmail.com";
+  const recipient = "cypherxsamii@gmail.com";
   const subject = `[IPVerity Support] Ticket ${ticketId}`;
   const textBody =
     "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\n\n" +
