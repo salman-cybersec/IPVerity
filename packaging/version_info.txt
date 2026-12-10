@@ -16,11 +16,11 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'CypherX Samii Company'),
           StringStruct('FileDescription', 'IPVerity - IP Intelligence & Quality Analysis'),
-          StringStruct('FileVersion', '0.1.0.0'),
+          StringStruct('FileVersion', '0.1.1.0'),
           StringStruct('InternalName', 'IPVerity'),
           StringStruct('OriginalFilename', 'IPVerity.exe'),
           StringStruct('ProductName', 'IPVerity'),
-          StringStruct('ProductVersion', '0.1.0.0'),
+          StringStruct('ProductVersion', '0.1.1.0'),
           StringStruct('LegalCopyright', 'Copyright (c) 2026 CypherX Samii Company. All rights reserved.')
         ]
       )
