@@ -3075,7 +3075,7 @@ class MainWindow(QMainWindow):
             "Contact IPVerity Support",
             "<div style='font-family:Segoe UI; min-width:360px;'>"
             "<h2 style='color:#111827;'>IPVerity Support</h2>"
-            "<p><b>Email</b><br>cypherXSamii@gmail.com</p>"
+            "<p><b>Email</b><br><a href='mailto:cypherxsamii@gmail.com'>cypherxsamii@gmail.com</a></p>"
             "<p><b>WhatsApp</b><br>+92 339 3817860</p>"
             "<p>Use the in-app Assistant or the contact details above.</p>"
             "</div>",
