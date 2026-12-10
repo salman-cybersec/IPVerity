@@ -25,7 +25,7 @@ Only an authenticated owner can publish or switch releases. Update manifests req
 
 ### Client behavior
 
-The desktop client checks at startup and every six hours while running. If a newer live release exists, the user receives an **Update Available** prompt. Choosing **Yes** downloads and verifies the installer, then starts the existing Inno Setup installer in silent-progress mode. Existing user data is preserved by the installer configuration. Choosing **No** postpones the update until the next app launch.
+The desktop client checks shortly after startup and every ten minutes while running. If a newer live release exists, the user receives an **Update Available** prompt. Choosing **Yes** downloads and verifies the installer, then starts the existing Inno Setup installer in silent-progress mode. Existing user data is preserved by the installer configuration. Choosing **No** postpones the update until the next app launch.
 
 **One-time bootstrap:** existing IPVerity 0.1.0 installations do not contain the updater code. They must install version 0.1.1 once manually. After that, subsequent releases can be delivered through this private update channel.
 
