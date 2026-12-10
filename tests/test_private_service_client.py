@@ -407,6 +407,7 @@ def test_check_for_update_validates_and_returns_release_metadata(monkeypatch):
     assert private_service.check_for_update(device_token="device-token", current_version="0.1.0") == {
         "available": True, "version": "0.1.1", "notes": "Stability improvements",
         "sha256": "a" * 64, "size_bytes": 1024,
+        "required": False, "minimum_version": "",
     }
 
 
