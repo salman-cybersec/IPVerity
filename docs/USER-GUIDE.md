@@ -83,7 +83,7 @@ Open **Reports** to export available lookup or analysis reports. Choose the requ
 IPVerity checks for updates shortly after startup and periodically while it is running. Update delivery requires an eligible activated device and an internet connection.
 
 - When an optional update is available, review the version and release notes, then choose **Yes** to download/install or **No** to postpone it.
-- The downloaded installer is verified before it is launched.
+- The downloaded installer is verified before it is launched by checking its SHA-256 checksum against the update information supplied by the private update service. If verification fails, the installer is not launched.
 - If a newer minimum version is required, follow the in-app update prompt.
 - Existing older installations may need one manual upgrade before automatic updates become available.
 - Your existing local application data is designed to be preserved during a supported in-place update.
