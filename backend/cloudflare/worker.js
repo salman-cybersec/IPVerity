@@ -110,6 +110,7 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
   <div><button id="publishUpdate" class="primary">Publish private update</button></div>
  </div>
  <div class="muted" style="margin-top:10px">Maximum package size: 90 MB. Only the latest active release is offered to licensed devices. Previous releases remain available for rollback.</div>
+ <div class="formgrid" style="margin-top:12px"><div><label for="minimumVersion">Minimum required version</label><select id="minimumVersion"><option value="">No forced minimum</option></select></div><div><button id="saveUpdatePolicy">Save update policy</button></div><div class="muted">Devices below this version receive a required-update prompt. Choose a version that has already been published.</div></div>
  <div class="tablewrap" style="margin-top:14px"><table style="min-width:720px"><thead><tr><th>Version</th><th>Published</th><th>Package size</th><th>SHA-256</th><th>Status</th><th>Action</th></tr></thead><tbody id="releaseRows"><tr><td colspan="6" class="muted">Loading releases…</td></tr></tbody></table></div>
 </section>
 <div class="grid">
@@ -214,6 +215,7 @@ el('activityExport').onclick=exportActivityCsv;
 async function loadReleases(){
  const data=await api('/v1/admin/updates'),rows=data.releases||[],active=rows.find(x=>x.is_active===1);
  el('activeRelease').textContent=active?'Live version '+active.version:'No release published';
+ const policy=el('minimumVersion'),selected=data.minimum_version||'';policy.innerHTML='<option value="">No forced minimum</option>'+rows.map(x=>'<option value="'+escapeHtml(x.version)+'">'+escapeHtml(x.version)+'</option>').join('');policy.value=selected;
  el('releaseRows').innerHTML=rows.length?rows.map(x=>'<tr><td><strong>'+escapeHtml(x.version)+'</strong></td><td>'+date(x.published_at)+'</td><td>'+(Math.round((Number(x.size_bytes)||0)/1048576*10)/10)+' MB</td><td class="key">'+escapeHtml(String(x.sha256||'').slice(0,16))+'…</td><td><span class="pill '+(x.is_active===1?'active':'unused')+'">'+(x.is_active===1?'Live':'Archived')+'</span></td><td>'+(x.is_active===1?'—':'<button data-activate-release="'+escapeHtml(x.version)+'">Make live</button>')+'</td></tr>').join(''):'<tr><td colspan="6" class="muted">No updates have been published yet.</td></tr>';
 }
 el('publishUpdate').onclick=async()=>{
@@ -231,6 +233,7 @@ el('publishUpdate').onclick=async()=>{
   el('releaseFile').value='';el('releaseNotes').value='';await loadReleases();
  }catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Publish private update'}
 };
+el('saveUpdatePolicy').onclick=async()=>{const version=el('minimumVersion').value;if(!confirm(version?'Require users below '+version+' to update before continuing?':'Remove the minimum-version requirement?'))return;const button=el('saveUpdatePolicy');button.disabled=true;try{await api('/v1/admin/updates/policy',{minimum_version:version},'POST');say(version?'Minimum required version set to '+version+'.':'Minimum-version requirement removed.');await loadReleases()}catch(error){say(error.message,true)}finally{button.disabled=false}};
 el('releaseRows').onclick=async event=>{const button=event.target.closest('[data-activate-release]');if(!button)return;const version=button.dataset.activateRelease;if(!confirm('Make version '+version+' the live update?'))return;try{await api('/v1/admin/updates/activate',{version},'POST');say('Live update changed to '+version+'.');await loadReleases()}catch(error){say(error.message,true)}};
 
 el('activitySearch').onkeydown=async e=>{if(e.key==='Enter'){activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}}};
@@ -442,6 +445,8 @@ async function ensureSchema(db) {
     is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1))
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active,published_at DESC)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS app_update_policy (id INTEGER PRIMARY KEY CHECK (id=1), minimum_version TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '')`).run();
+  await db.prepare("INSERT OR IGNORE INTO app_update_policy (id,minimum_version,updated_at) VALUES (1,'','')").run();
 }
 async function cleanupExpiredOperationalData(db) {
   // Run cleanup at most once per UTC day. Only transient counters are eligible.
@@ -1149,7 +1154,21 @@ export default {
       }
       if (request.method === "GET" && path === "/v1/admin/updates") {
         const rows = await env.DB.prepare("SELECT version,sha256,size_bytes,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 50").all();
-        return reply({ releases: rows.results || [] });
+        const policy = await env.DB.prepare("SELECT minimum_version FROM app_update_policy WHERE id=1").first();
+        return reply({ releases: rows.results || [], minimum_version: policy?.minimum_version || "" });
+      }
+      if (request.method === "POST" && path === "/v1/admin/updates/policy") {
+        const payload = await bodyJson(request);
+        const minimumVersion = safeText(payload.minimum_version, 40);
+        if (minimumVersion && !validReleaseVersion(minimumVersion)) return fail(400, "Enter a valid minimum version.");
+        if (minimumVersion) {
+          const minimumRelease = await env.DB.prepare("SELECT version FROM app_releases WHERE version=?").bind(minimumVersion).first();
+          const activeRelease = await env.DB.prepare("SELECT version FROM app_releases WHERE is_active=1 LIMIT 1").first();
+          if (!minimumRelease) return fail(404, "Publish the selected version before setting it as the minimum.");
+          if (!activeRelease || compareReleaseVersions(activeRelease.version, minimumVersion) < 0) return fail(409, "The live release must be equal to or newer than the minimum required version.");
+        }
+        await env.DB.prepare("UPDATE app_update_policy SET minimum_version=?,updated_at=? WHERE id=1").bind(minimumVersion,new Date().toISOString()).run();
+        return reply({ status: "saved", minimum_version: minimumVersion });
       }
       if (request.method === "POST" && path === "/v1/admin/updates/publish") {
         if (!env.UPDATES) return fail(503, "Private update storage is not configured. Create the ipverity-updates R2 bucket and bind it as UPDATES.");
@@ -1336,11 +1355,17 @@ export default {
         const deviceHash = await authenticate(request, env);
         if (!deviceHash) return fail(401, "An active IPVerity license is required to check for updates.");
         const release = await env.DB.prepare("SELECT version,sha256,size_bytes,notes,published_at FROM app_releases WHERE is_active=1 ORDER BY published_at DESC LIMIT 1").first();
-        if (!release) return reply({ available: false, current_version: safeText(url.searchParams.get("current_version"), 40) });
+        const policy = await env.DB.prepare("SELECT minimum_version FROM app_update_policy WHERE id=1").first();
+        const minimumVersion = policy?.minimum_version || "";
         const currentVersion = safeText(url.searchParams.get("current_version"), 40);
-        const available = validReleaseVersion(currentVersion) && compareReleaseVersions(release.version, currentVersion) > 0;
+        if (!release) return reply({ available: false, required: false, minimum_version: minimumVersion, current_version: currentVersion });
+        const belowMinimum = Boolean(minimumVersion && validReleaseVersion(currentVersion) && compareReleaseVersions(currentVersion, minimumVersion) < 0);
+        const newerRelease = validReleaseVersion(currentVersion) && compareReleaseVersions(release.version, currentVersion) > 0;
+        const available = newerRelease || belowMinimum;
         return reply({
           available,
+          required: belowMinimum,
+          minimum_version: minimumVersion,
           current_version: currentVersion,
           release: available ? {
             version: release.version, sha256: release.sha256, size_bytes: release.size_bytes,
