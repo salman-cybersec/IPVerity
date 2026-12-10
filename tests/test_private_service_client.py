@@ -426,21 +426,21 @@ def test_check_for_update_rejects_bad_manifest(monkeypatch):
 def test_download_update_installer_verifies_checksum_and_writes_file(monkeypatch, tmp_path):
     import hashlib
     class Response:
-        content = b"verified-installer"
+        content = b"MZverified-installer"
         def raise_for_status(self): pass
     monkeypatch.setattr(private_service, "service_base_url", lambda: "https://updates.example")
     monkeypatch.setattr(private_service.httpx, "get", lambda *a, **k: Response())
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
     path = private_service.download_update_installer(
         device_token="device-token", version="0.1.1",
-        expected_sha256=hashlib.sha256(b"verified-installer").hexdigest(),
+        expected_sha256=hashlib.sha256(b"MZverified-installer").hexdigest(),
     )
-    assert Path(path).read_bytes() == b"verified-installer"
+    assert Path(path).read_bytes() == b"MZverified-installer"
 
 
 def test_download_update_installer_rejects_checksum_mismatch(monkeypatch, tmp_path):
     class Response:
-        content = b"tampered"
+        content = b"MZtampered"
         def raise_for_status(self): pass
     monkeypatch.setattr(private_service, "service_base_url", lambda: "https://updates.example")
     monkeypatch.setattr(private_service.httpx, "get", lambda *a, **k: Response())
