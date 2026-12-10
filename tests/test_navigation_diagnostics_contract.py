@@ -69,3 +69,40 @@ def test_navigation_and_refresh_callbacks_are_ignored_during_shutdown():
     assert 'getattr(self, "_is_shutting_down", False)' in queue
     assert 'getattr(self, "_is_shutting_down", False)' in dashboard
     assert 'getattr(self, "_is_shutting_down", False)' in proxy
+
+
+def test_all_background_worker_entrypoints_refuse_new_work_during_shutdown():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    guarded_methods = {
+        "_check_for_updates": "worker = self._update_check_worker",
+        "_start_update_download": "token = get_private_device_token()",
+        "_schedule_daily_license_check": "now = datetime.now(timezone.utc)",
+        "_run_daily_license_check": "self._refresh_license_status()",
+        "_refresh_license_status": 'worker = getattr(self, "_license_status_worker", None)',
+        "_deliver_pending_support_emails": "if self._support_email_thread",
+        "_start_online_support_request": 'ticket_id = getattr(self, "current_support_ticket_id", None)',
+        "start_news_refresh": "if self._news_thread is not None",
+        "_start_thread": "self._thread = QThread(self)",
+    }
+    for method, first_work in guarded_methods.items():
+        body = source.split(f"def {method}(", 1)[1].split("\n    def ", 1)[0]
+        guard = 'if getattr(self, "_is_shutting_down", False):'
+        assert guard in body, method
+        assert body.index(guard) < body.index(first_work), method
+
+
+def test_support_outbox_does_not_restart_after_shutdown():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    clear_worker = source.split("def _clear_support_email_worker", 1)[1].split(
+        "def _auto_close_inactive_support_ticket", 1
+    )[0]
+    assert 'not getattr(self, "_is_shutting_down", False)' in clear_worker
+
+
+def test_location_map_worker_is_not_started_during_shutdown():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    location = source.split("def show_result", 1)[1].split(
+        "def ", 1
+    )[0]
+    assert 'getattr(self, "_is_shutting_down", False)' in location
+    assert location.index('getattr(self, "_is_shutting_down", False)') < location.index("self._location_map_worker.start()")

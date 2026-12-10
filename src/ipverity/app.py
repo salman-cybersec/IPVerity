@@ -2218,6 +2218,8 @@ class MainWindow(QMainWindow):
 
     def _check_for_updates(self) -> None:
         """Check for a private update at startup and periodically when online."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         worker = self._update_check_worker
         if worker is not None and worker.isRunning():
             return
@@ -2265,6 +2267,8 @@ class MainWindow(QMainWindow):
             self._start_update_download(version, str(result.get("sha256") or ""))
 
     def _start_update_download(self, version: str, checksum: str) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
         try:
             token = get_private_device_token()
         except Exception as exc:
@@ -3353,6 +3357,8 @@ class MainWindow(QMainWindow):
 
     def _deliver_pending_support_emails(self, *, retry_after_active: bool = False) -> None:
         """Start transcript delivery in a worker so network delays never freeze the UI."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         if self._support_email_thread is not None and self._support_email_thread.isRunning():
             if retry_after_active:
                 self._support_email_delivery_requested_while_running = True
@@ -3406,7 +3412,7 @@ class MainWindow(QMainWindow):
     def _clear_support_email_worker(self) -> None:
         self._support_email_worker = None
         self._support_email_thread = None
-        if self._support_email_delivery_requested_while_running:
+        if self._support_email_delivery_requested_while_running and not getattr(self, "_is_shutting_down", False):
             self._support_email_delivery_requested_while_running = False
             # A ticket may have been queued after the active worker fetched its batch.
             # Drain that newly queued ticket without waiting for the five-minute timer.
@@ -3683,6 +3689,8 @@ class MainWindow(QMainWindow):
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         now = datetime.now(timezone.utc)
         next_midnight = (now + timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0
@@ -3692,11 +3700,15 @@ class MainWindow(QMainWindow):
 
     def _run_daily_license_check(self) -> None:
         """Revalidate once per UTC day, then schedule the following midnight."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         self._refresh_license_status()
         self._schedule_daily_license_check()
 
     def _refresh_license_status(self) -> None:
         """Fail closed unless the Cloudflare service confirms an active license."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         worker = getattr(self, "_license_status_worker", None)
         if worker is not None and worker.isRunning():
             return
@@ -3992,6 +4004,8 @@ class MainWindow(QMainWindow):
         self._start_online_support_request()
 
     def _start_online_support_request(self) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
             return
@@ -4173,6 +4187,8 @@ class MainWindow(QMainWindow):
         return page
 
     def start_news_refresh(self) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
         if self._news_thread is not None and self._news_thread.isRunning():
             return
         self.news_refresh_button.setEnabled(False)
@@ -7918,6 +7934,8 @@ class MainWindow(QMainWindow):
         return tab
 
     def _start_thread(self, worker: QObject, on_finished, on_failed) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
         self._thread = QThread(self)
         self._worker = worker
         worker.moveToThread(self._thread)
@@ -8480,6 +8498,8 @@ class MainWindow(QMainWindow):
             attribution.setObjectName("muted")
             map_layout.addWidget(attribution)
             self.result_layout.addWidget(map_group)
+            if getattr(self, "_is_shutting_down", False):
+                return
             self._location_map_worker = LocationMapWorker(latitude, longitude)
             self._location_map_worker.loaded.connect(
                 lambda image, target=map_preview: target.set_map_image(image)
