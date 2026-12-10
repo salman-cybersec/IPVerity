@@ -329,7 +329,7 @@ def check_for_update(*, device_token: str, current_version: str) -> dict:
     """Check the private release channel for a newer signed-by-TLS update manifest."""
     if not device_token:
         raise PrivateServiceError("Activate IPVerity before checking for software updates.")
-    if not re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?", str(current_version)):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", str(current_version)):
         raise ValueError("The installed application version is invalid.")
     result = _request(
         "GET", "/v1/updates/latest?current_version=" + quote(current_version, safe=""),
@@ -342,8 +342,8 @@ def check_for_update(*, device_token: str, current_version: str) -> dict:
         version = str(release.get("version") or "")
         digest = str(release.get("sha256") or "").lower()
         size = int(release.get("size_bytes") or 0)
-        if (not re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?", version)
-                or not re.fullmatch(r"[a-f0-9]{64}", digest) or size < 1 or size > 150 * 1024 * 1024):
+        if (not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version)
+                or not re.fullmatch(r"[a-f0-9]{64}", digest) or size < 1 or size > 90 * 1024 * 1024):
             raise PrivateServiceError("The update service returned invalid package metadata.")
         return {
             "available": True, "version": version,
@@ -361,7 +361,7 @@ def download_update_installer(*, device_token: str, version: str, expected_sha25
 
     if not device_token:
         raise PrivateServiceError("Activate IPVerity before downloading updates.")
-    if not re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?", str(version)):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", str(version)):
         raise ValueError("The requested update version is invalid.")
     digest = str(expected_sha256 or "").lower()
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
@@ -381,7 +381,7 @@ def download_update_installer(*, device_token: str, version: str, expected_sha25
         raise PrivateServiceError("The private update download was rejected (HTTP " + str(exc.response.status_code) + ").") from exc
     except httpx.HTTPError as exc:
         raise PrivateServiceError("The update package could not be downloaded. Check your internet connection.") from exc
-    if not content or len(content) > 150 * 1024 * 1024:
+    if not content or len(content) > 90 * 1024 * 1024:
         raise PrivateServiceError("The downloaded update package has an invalid size.")
     actual = hashlib.sha256(content).hexdigest()
     if actual != digest:
