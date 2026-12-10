@@ -1210,7 +1210,7 @@ export default {
         if (new Uint8Array(bytes.slice(0, 2))[0] !== 0x4d || new Uint8Array(bytes.slice(0, 2))[1] !== 0x5a) return fail(415, "The uploaded file is not a valid Windows executable.");
         const digest = await sha256(bytes);
         const releaseTag = "ipverity-v" + version;
-        const githubHeaders = { "Authorization": "Bearer " + env.GITHUB_RELEASE_TOKEN, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+        const githubHeaders = { "Authorization": "Bearer " + env.GITHUB_RELEASE_TOKEN, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "IPVerity-ReleasePublisher/1.0" };
         const releaseApi = "https://api.github.com/repos/salman-cybersec/IPVerity/releases";
         const tagLookup = await fetch(releaseApi + "/tags/" + encodeURIComponent(releaseTag), { headers: githubHeaders });
         let releasePayload;
