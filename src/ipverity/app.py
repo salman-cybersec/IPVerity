@@ -1375,7 +1375,7 @@ class SupportEmailWorker(QObject):
         """Deliver queued transcripts off the GUI thread and persist each outcome."""
         outcomes: list[dict[str, str]] = []
         try:
-            pending = pending_support_email_deliveries(limit=10)
+            pending = pending_support_email_deliveries(limit=100)
             if not pending:
                 self.finished.emit(outcomes)
                 return
@@ -2008,6 +2008,7 @@ class MainWindow(QMainWindow):
         self._license_status_worker: _LicenseStatusWorker | None = None
         self._support_email_thread: QThread | None = None
         self._support_email_worker: SupportEmailWorker | None = None
+        self._support_email_delivery_requested_while_running = False
         self.preferences = load_preferences()
         self._license_active = False
         self._license_info: dict[str, Any] = {}
@@ -2821,13 +2822,15 @@ class MainWindow(QMainWindow):
                 "policy_version": "2026-12-07-online-ai",
             }
             queue_support_email_delivery(ticket_id, payload)
-            self._deliver_pending_support_emails()
+            self._deliver_pending_support_emails(retry_after_active=True)
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Support transcript is saved locally; email queue failed: {exc}", 9000)
 
-    def _deliver_pending_support_emails(self) -> None:
+    def _deliver_pending_support_emails(self, *, retry_after_active: bool = False) -> None:
         """Start transcript delivery in a worker so network delays never freeze the UI."""
         if self._support_email_thread is not None and self._support_email_thread.isRunning():
+            if retry_after_active:
+                self._support_email_delivery_requested_while_running = True
             return
         try:
             if not pending_support_email_deliveries(limit=1):
@@ -2878,6 +2881,11 @@ class MainWindow(QMainWindow):
     def _clear_support_email_worker(self) -> None:
         self._support_email_worker = None
         self._support_email_thread = None
+        if self._support_email_delivery_requested_while_running:
+            self._support_email_delivery_requested_while_running = False
+            # A ticket may have been queued after the active worker fetched its batch.
+            # Drain that newly queued ticket without waiting for the five-minute timer.
+            QTimer.singleShot(0, self._deliver_pending_support_emails)
 
     def _auto_close_inactive_support_ticket(self) -> None:
         """Close an inactive local ticket once and queue its complete transcript."""
