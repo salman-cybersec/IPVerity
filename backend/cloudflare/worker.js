@@ -24,9 +24,20 @@ function safeMultiline(value, max = 4000) {
   return String(value ?? "").replace(/\0/g, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim().slice(0, max);
 }
 async function sha256(value) {
-  const bytes = new TextEncoder().encode(value);
+  const bytes = value instanceof ArrayBuffer ? value : new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function validReleaseVersion(value) {
+  return /^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(String(value || ""));
+}
+function compareReleaseVersions(left, right) {
+  const a = String(left).split(/[.+-]/).slice(0, 3).map(Number);
+  const b = String(right).split(/[.+-]/).slice(0, 3).map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0) ? 1 : -1;
+  }
+  return 0;
 }
 
 function normalizeLicenseKey(value) {
@@ -88,8 +99,19 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
 @media(max-width:760px){main{margin:14px auto;padding:0 12px}.top{align-items:center}.top h1{font-size:22px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.stat{padding:12px}.stat strong{font-size:21px}.panel{padding:16px;margin:12px 0;border-radius:12px}.formgrid{grid-template-columns:1fr;gap:8px}.formgrid button{min-height:46px}.toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px}.toolbar input{grid-column:1/-1;max-width:none;width:100%}.toolbar select{max-width:none;width:100%}.toolbar button{min-height:42px}.top #logout{min-height:42px;padding:10px 13px}}
 @media(max-width:420px){main{padding:0 10px}.top{align-items:flex-start}.top h1{font-size:20px}.top .muted{font-size:12px}.grid{gap:7px}.stat{padding:10px}.stat strong{font-size:19px}.panel{padding:13px}.toolbar{grid-template-columns:1fr}.toolbar input{grid-column:auto}.tablewrap table{min-width:940px}.actions button{min-height:36px}.key{font-size:11px}}
 </style></head><body><main>
-<div class="top"><div><h1>IPVerity License Dashboard</h1><div class="muted">Owner control center · customer keys, plans, activations and expiry</div></div><button id="logout">Sign out</button></div>
+<div class="top"><div><h1>IPVerity License &amp; Publisher Dashboard</h1><div class="muted">CypherX Samii Company · Owner control center · licenses, releases and updates</div></div><button id="logout">Sign out</button></div>
 <div id="status" class="status-message" role="status" aria-live="polite"></div>\n<div id="workspace">
+<section class="panel" id="publisherPanel">
+ <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer privately. Activated IPVerity users will be notified when they connect online.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
+ <div class="formgrid" style="margin-top:14px">
+  <div><label for="releaseVersion">Release version</label><input id="releaseVersion" placeholder="e.g. 0.1.1" maxlength="40"></div>
+  <div><label for="releaseFile">Windows installer (.exe)</label><input id="releaseFile" type="file" accept=".exe,application/vnd.microsoft.portable-executable"></div>
+  <div><label for="releaseNotes">Update notes</label><input id="releaseNotes" maxlength="2000" placeholder="Bug fixes and improvements"></div>
+  <div><button id="publishUpdate" class="primary">Publish private update</button></div>
+ </div>
+ <div class="muted" style="margin-top:10px">Maximum package size: 90 MB. Only the latest active release is offered to licensed devices. Previous releases remain available for rollback.</div>
+ <div class="tablewrap" style="margin-top:14px"><table style="min-width:720px"><thead><tr><th>Version</th><th>Published</th><th>Package size</th><th>SHA-256</th><th>Status</th><th>Action</th></tr></thead><tbody id="releaseRows"><tr><td colspan="6" class="muted">Loading releases…</td></tr></tbody></table></div>
+</section>
 <div class="grid">
 <div class="stat"><span class="muted">Total keys</span><strong id="total">0</strong></div>
 <div class="stat"><span class="muted">Unused</span><strong id="unusedCount">0</strong></div>
@@ -184,11 +206,33 @@ async function exportActivityCsv(){
  }catch(error){say('Unable to export activity history: '+error.message,true)}
  finally{button.disabled=false;button.textContent='Export CSV'}
 }
-async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false;try{await loadActivity()}catch(e){say('Licenses loaded, but activity history could not be loaded: '+e.message,true)}}
+async function loadList(){const data=await api('/v1/admin/licenses');licenses=data.licenses||[];render();el('workspace').hidden=false;try{await loadActivity();await loadReleases()}catch(e){say('Dashboard loaded, but some history or release data could not be loaded: '+e.message,true)}}
 el('logout').addEventListener('click',async()=>{const button=el('logout');button.disabled=true;button.textContent='Signing out…';try{const response=await fetch('/owner/logout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!response.ok)throw new Error('Sign-out request failed.');}catch(error){say('Sign-out could not be confirmed. Redirecting to sign-in.',true);}finally{location.href='/owner/login';}});
 el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
 el('activityRefresh').onclick=async()=>{try{await loadActivity();say('Activity history refreshed.')}catch(e){say(e.message,true)}};
 el('activityExport').onclick=exportActivityCsv;
+async function loadReleases(){
+ const data=await api('/v1/admin/updates'),rows=data.releases||[],active=rows.find(x=>x.is_active===1);
+ el('activeRelease').textContent=active?'Live version '+active.version:'No release published';
+ el('releaseRows').innerHTML=rows.length?rows.map(x=>'<tr><td><strong>'+escapeHtml(x.version)+'</strong></td><td>'+date(x.published_at)+'</td><td>'+(Math.round((Number(x.size_bytes)||0)/1048576*10)/10)+' MB</td><td class="key">'+escapeHtml(String(x.sha256||'').slice(0,16))+'…</td><td><span class="pill '+(x.is_active===1?'active':'unused')+'">'+(x.is_active===1?'Live':'Archived')+'</span></td><td>'+(x.is_active===1?'—':'<button data-activate-release="'+escapeHtml(x.version)+'">Make live</button>')+'</td></tr>').join(''):'<tr><td colspan="6" class="muted">No updates have been published yet.</td></tr>';
+}
+el('publishUpdate').onclick=async()=>{
+ const version=el('releaseVersion').value.trim(),file=el('releaseFile').files[0],notes=el('releaseNotes').value.trim(),button=el('publishUpdate');
+ if(!/^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)){say('Enter a valid version such as 0.1.1.',true);return}
+ if(!file||!file.name.toLowerCase().endsWith('.exe')){say('Choose the final Windows installer EXE.',true);return}
+ if(file.size<1024*1024||file.size>90*1024*1024){say('Installer must be between 1 MB and 90 MB.',true);return}
+ if(!confirm('Publish IPVerity '+version+' as the live update for activated users?'))return;
+ button.disabled=true;button.textContent='Uploading installer…';
+ try{
+  const response=await fetch('/v1/admin/updates/publish?version='+encodeURIComponent(version),{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/octet-stream','x-ipverity-release-notes':notes,'x-ipverity-release-name':file.name},body:file});
+  let data={};try{data=await response.json()}catch{}
+  if(!response.ok)throw new Error(data.detail||'Update publishing failed ('+response.status+').');
+  say('Version '+version+' is now published. Licensed users will be notified automatically.');
+  el('releaseFile').value='';el('releaseNotes').value='';await loadReleases();
+ }catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Publish private update'}
+};
+el('releaseRows').onclick=async event=>{const button=event.target.closest('[data-activate-release]');if(!button)return;const version=button.dataset.activateRelease;if(!confirm('Make version '+version+' the live update?'))return;try{await api('/v1/admin/updates/activate',{version},'POST');say('Live update changed to '+version+'.');await loadReleases()}catch(error){say(error.message,true)}};
+
 el('activitySearch').onkeydown=async e=>{if(e.key==='Enter'){activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}}};
 el('activityAction').onchange=async()=>{activityPage=1;try{await loadActivity()}catch(x){say(x.message,true)}};
 el('activityPrev').onclick=async()=>{if(activityPage>1){activityPage--;try{await loadActivity()}catch(x){say(x.message,true)}}};
@@ -388,6 +432,16 @@ async function ensureSchema(db) {
     PRIMARY KEY (day, feature)
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_ai_usage_daily_day ON ai_usage_daily(day)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS app_releases (
+    version TEXT PRIMARY KEY,
+    object_key TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    published_at TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1))
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active,published_at DESC)").run();
 }
 async function cleanupExpiredOperationalData(db) {
   // Run cleanup at most once per UTC day. Only transient counters are eligible.
@@ -1090,6 +1144,43 @@ export default {
           return fail(503, detail);
         }
       }
+      if (path.startsWith("/v1/admin/updates") && !(await adminAuthorized(request, env))) {
+        return fail(403, "Administrator authorization failed.");
+      }
+      if (request.method === "GET" && path === "/v1/admin/updates") {
+        const rows = await env.DB.prepare("SELECT version,sha256,size_bytes,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 50").all();
+        return reply({ releases: rows.results || [] });
+      }
+      if (request.method === "POST" && path === "/v1/admin/updates/publish") {
+        if (!env.UPDATES) return fail(503, "Private update storage is not configured. Create the ipverity-updates R2 bucket and bind it as UPDATES.");
+        const version = safeText(url.searchParams.get("version"), 40);
+        const notes = safeText(request.headers.get("x-ipverity-release-notes"), 2000);
+        const declaredSize = Number(request.headers.get("content-length") || 0);
+        if (!validReleaseVersion(version)) return fail(400, "Enter a valid semantic version such as 0.1.1.");
+        if (declaredSize < 1024 * 1024 || declaredSize > 90 * 1024 * 1024) return fail(413, "The installer must be between 1 MB and 90 MB.");
+        if (request.headers.get("content-type") !== "application/octet-stream") return fail(415, "Upload the Windows installer as a binary EXE package.");
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength !== declaredSize || bytes.byteLength > 90 * 1024 * 1024) return fail(400, "The uploaded installer size did not match the request.");
+        const digest = await sha256(bytes);
+        const objectKey = "releases/" + version + "/IPVerity-Setup-Windows-x64.exe";
+        await env.UPDATES.put(objectKey, bytes, {
+          httpMetadata: { contentType: "application/vnd.microsoft.portable-executable", cacheControl: "private, no-store" },
+          customMetadata: { version, sha256: digest },
+        });
+        const publishedAt = new Date().toISOString();
+        await env.DB.prepare("UPDATE app_releases SET is_active=0").run();
+        await env.DB.prepare("INSERT INTO app_releases (version,object_key,sha256,size_bytes,notes,published_at,is_active) VALUES (?,?,?,?,?,?,1) ON CONFLICT(version) DO UPDATE SET object_key=excluded.object_key,sha256=excluded.sha256,size_bytes=excluded.size_bytes,notes=excluded.notes,published_at=excluded.published_at,is_active=1")
+          .bind(version, objectKey, digest, bytes.byteLength, notes, publishedAt).run();
+        return reply({ status: "published", version, sha256: digest, size_bytes: bytes.byteLength, published_at: publishedAt }, 201);
+      }
+      if (request.method === "POST" && path === "/v1/admin/updates/activate") {
+        const payload = await bodyJson(request), version = safeText(payload.version, 40);
+        if (!validReleaseVersion(version)) return fail(400, "A valid release version is required.");
+        const release = await env.DB.prepare("SELECT version FROM app_releases WHERE version=?").bind(version).first();
+        if (!release) return fail(404, "The requested release does not exist.");
+        await env.DB.prepare("UPDATE app_releases SET is_active=CASE WHEN version=? THEN 1 ELSE 0 END").bind(version).run();
+        return reply({ status: "active", version });
+      }
       if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
         return fail(403, "Administrator authorization failed.");
       }
@@ -1239,6 +1330,42 @@ export default {
         ).bind(keyHash,plan,plan==="trial"?trialDays:null,expiresAt,new Date().toISOString(),customerName,keyHint,vault.encrypted_key,vault.encrypted_iv).run();
         await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:keyHint,customer_name:customerName,action:"license.created",actor:"owner",plan_after:plan,status:"unused",details:{trial_days:plan==="trial"?trialDays:null}});
         return reply({license_key:licenseKey,customer_name:customerName,plan,trial_days:plan==="trial"?trialDays:null,expires_at:expiresAt,status:"created",message:"Key generated and stored encrypted for owner-only reveal."},201);
+      }
+      if (request.method === "GET" && path === "/v1/updates/latest") {
+        const deviceHash = await authenticate(request, env);
+        if (!deviceHash) return fail(401, "An active IPVerity license is required to check for updates.");
+        const release = await env.DB.prepare("SELECT version,sha256,size_bytes,notes,published_at FROM app_releases WHERE is_active=1 ORDER BY published_at DESC LIMIT 1").first();
+        if (!release) return reply({ available: false, current_version: safeText(url.searchParams.get("current_version"), 40) });
+        const currentVersion = safeText(url.searchParams.get("current_version"), 40);
+        const available = validReleaseVersion(currentVersion) && compareReleaseVersions(release.version, currentVersion) > 0;
+        return reply({
+          available,
+          current_version: currentVersion,
+          release: available ? {
+            version: release.version, sha256: release.sha256, size_bytes: release.size_bytes,
+            notes: release.notes || "", published_at: release.published_at,
+          } : null,
+        });
+      }
+      if (request.method === "GET" && path === "/v1/updates/download") {
+        const deviceHash = await authenticate(request, env);
+        if (!deviceHash) return fail(401, "An active IPVerity license is required to download updates.");
+        if (!env.UPDATES) return fail(503, "Private update storage is not configured.");
+        const version = safeText(url.searchParams.get("version"), 40);
+        if (!validReleaseVersion(version)) return fail(400, "A valid release version is required.");
+        const release = await env.DB.prepare("SELECT object_key,sha256,size_bytes FROM app_releases WHERE version=?").bind(version).first();
+        if (!release) return fail(404, "The requested update package is not available.");
+        const object = await env.UPDATES.get(release.object_key);
+        if (!object) return fail(404, "The update package is temporarily unavailable.");
+        return new Response(object.body, { status: 200, headers: {
+          "content-type": "application/vnd.microsoft.portable-executable",
+          "content-length": String(release.size_bytes),
+          "content-disposition": 'attachment; filename="IPVerity-Setup-Windows-x64.exe"',
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "x-ipverity-version": version,
+          "x-ipverity-sha256": release.sha256,
+        }});
       }
       if (request.method === "POST" && path === "/v1/licenses/activate") {
         const payload = await bodyJson(request);
