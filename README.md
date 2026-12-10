@@ -49,6 +49,7 @@ Bulk proxy checking automatically selects bounded concurrency, connection timeou
 - IP Lookup is not subject to the private-service device-enrollment limit. The five-attempts-per-minute rule applies only to PC enrollment/connection.
 - Proxy quality/network analytics, searchable history, and credential-safe reports.
 - A Windows installer build workflow with Start Menu and optional Desktop shortcuts.
+- Private in-app software updates for active licensed devices, with owner-only publishing/rollback, private Cloudflare R2 storage, SHA-256 verification, and an owner-controlled minimum required version.
 
 Provider data can be incomplete, stale, or inconsistent. Risk scores are heuristic indicators, not proof of malicious activity. Missing reputation evidence is not proof that an IP is safe. Investigation exports contain saved observations and do not trigger a live recheck.
 
@@ -98,13 +99,13 @@ It builds and validates the packaged desktop application, performs a Windows sta
 - `IPVerity-Windows-Installer-x64` — contains `IPVerity-Setup-Windows-x64.exe`, the per-user Windows installer.
 - `IPVerity-Windows-Portable-x64` — contains `IPVerity-Windows-Portable-x64.zip`, the portable application folder. Extract the ZIP to a writable folder and launch `IPVerity.exe`; no installer is required.
 
-Both artifacts are retained for 90 days. They are GitHub Actions artifacts, not permanent GitHub Release assets.
+Both artifacts are retained for 90 days. They are GitHub Actions artifacts, not permanent GitHub Release assets. The owner can publish the installer artifact through the private Software Update Publisher in the owner License Dashboard; customer update packages are stored in private Cloudflare R2, not public GitHub Releases.
 
 The setup wizard lets the user choose the installation directory, creates a Start Menu shortcut, offers a checked-by-default Desktop shortcut, and can launch IPVerity after setup. Windows registers the app in Installed Apps / Apps & Features with a normal uninstaller. The installer is per-user and does not require administrator privileges by default.
 
 Application data is stored separately under `%LOCALAPPDATA%\\IPVerity`. The installer marks this directory to remain on uninstall, preserving local scan history and preferences across upgrades and uninstall/reinstall. API credentials remain in the Windows credential manager. Removing personal data is a separate manual action.
 
-Closing the main IPVerity window is configured to quit the application rather than leave a hidden tray process. Automatic in-app update checking and installation are a separate feature and are not included in this installer build.
+Closing the main IPVerity window is configured to quit the application rather than leave a hidden tray process. The desktop client checks the private update channel shortly after startup and every ten minutes while running. Active licensed devices can receive owner-published updates; downloaded installers are SHA-256 verified before launch. The owner can also enforce a minimum supported version. Existing 0.1.0 installations require a one-time manual upgrade to updater-enabled version 0.1.1; later updates can be delivered through the private channel.
 
 The Windows build workflow also runs automated fresh-install, in-place-upgrade, shortcut, uninstall, and data-preservation checks against a test profile. It verifies the packaged EXE metadata and performs a startup smoke test. The latest successful build completed these checks and uploaded both artifacts. These CI checks do not replace a real-machine acceptance test on the target Windows PC.
 
