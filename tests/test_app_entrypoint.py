@@ -1241,7 +1241,7 @@ def test_custom_report_builder_supports_selected_pdf_and_csv_sections():
 
 
 def test_floating_support_assistant_has_a_subtle_accessible_pulse_animation():
-    source = APP_SOURCE.read_text(encoding="utf-8")
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     button = source.split("class _DraggableAssistantButton", 1)[1].split("def _create_fallback_window_icon", 1)[0]
     assert "QGraphicsDropShadowEffect(self)" in button
     assert 'QPropertyAnimation(self._pulse_effect, b"blurRadius", self)' in button
@@ -1250,7 +1250,7 @@ def test_floating_support_assistant_has_a_subtle_accessible_pulse_animation():
 
 
 def test_dashboard_globe_animation_pauses_while_dashboard_is_hidden():
-    source = APP_SOURCE.read_text(encoding="utf-8")
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
     assert "def showEvent(self, event)" in globe
     assert "def hideEvent(self, event)" in globe
@@ -1258,7 +1258,7 @@ def test_dashboard_globe_animation_pauses_while_dashboard_is_hidden():
 
 
 def test_dashboard_refresh_normalizes_missing_or_invalid_storage_shapes():
-    source = APP_SOURCE.read_text(encoding="utf-8")
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     refresh = source.split("def refresh_dashboard(self)", 1)[1].split("def _refresh_dashboard_investigation_choices", 1)[0]
     assert 'if not isinstance(snapshot, dict):' in refresh
     assert 'risk_summary = snapshot.get("risk")' in refresh
