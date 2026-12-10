@@ -398,6 +398,20 @@ class NewsArticleDialog(QDialog):
         self.question_input.setFocus()
 
 
+def support_reply_delay_ms(answer: str) -> int:
+    """Return a natural, bounded presentation delay using five reply-length bands."""
+    length = len(str(answer).strip())
+    if length <= 50:
+        return 5000
+    if length <= 120:
+        return 7000
+    if length <= 250:
+        return 8000
+    if length <= 500:
+        return 9000
+    return 10000
+
+
 class _DraggableAssistantButton(QPushButton):
     """Draggable floating support control with a clear headset symbol."""
 
@@ -2262,6 +2276,9 @@ class MainWindow(QMainWindow):
         self.support_toast_timer.setSingleShot(True)
         self.support_toast_timer.timeout.connect(self._hide_support_toast)
 
+        self._support_toast_ticket_id: str | None = None
+        self._support_human_contact_followup = False
+        self._support_human_contact_followup_sent = False
         self.apply_theme(self.preferences.get("theme", "Light"))
         if self.preferences.get("policy_accepted_version") != "2026-12-09-policy-v1":
             QTimer.singleShot(0, self._show_first_run_policy)
@@ -2349,15 +2366,17 @@ class MainWindow(QMainWindow):
         if toast is not None:
             toast.hide()
 
-    def _show_support_toast(self, message: str) -> None:
-        """Show an in-app notification while the support window is not foregrounded."""
+    def _show_support_toast(self, message: str, *, ticket_id: str | None = None) -> None:
+        """Show a dismissible in-app notification tied to the originating ticket."""
         dialog = getattr(self, "support_dialog", None)
         if dialog is not None and dialog.isVisible() and not dialog.isMinimized() and dialog.isActiveWindow():
             return
         toast = getattr(self, "support_toast", None)
         if toast is None:
             return
-        self.support_toast_message.setText(message[:140])
+        self._support_toast_ticket_id = ticket_id or getattr(self, "current_support_ticket_id", None)
+        visible_message = message.strip()
+        self.support_toast_message.setText(visible_message[:200] + ("…" if len(visible_message) > 200 else ""))
         toast.adjustSize()
         root = self.centralWidget()
         button = getattr(self, "support_quick_button", None)
@@ -2370,11 +2389,39 @@ class MainWindow(QMainWindow):
         self.support_toast_timer.start(8000)
 
     def _open_support_from_toast(self) -> None:
+        """Reopen the exact ticket that produced the notification without resetting timers."""
+        ticket_id = getattr(self, "_support_toast_ticket_id", None) or getattr(self, "current_support_ticket_id", None)
         self._hide_support_toast()
         self.open_support_dialog()
-        ticket_id = getattr(self, "current_support_ticket_id", None)
-        if ticket_id:
-            self._load_support_history(ticket_id)
+        if not ticket_id:
+            return
+        try:
+            ticket = get_local_support_ticket(str(ticket_id))
+            self.support_ticket_history.blockSignals(True)
+            index = self.support_ticket_history.findData(str(ticket_id))
+            if index >= 0:
+                self.support_ticket_history.setCurrentIndex(index)
+            self.support_ticket_history.blockSignals(False)
+            self._load_support_history(str(ticket_id))
+            is_active = (
+                str(ticket_id) == getattr(self, "current_support_ticket_id", None)
+                and ticket is not None and not ticket.get("closed_at")
+                and not getattr(self, "_support_ticket_closed", False)
+            )
+            self.support_input.setEnabled(is_active)
+            self.support_send_button.setEnabled(is_active)
+            self.support_new_ticket_button.setVisible(not is_active)
+            self.support_close_ticket_button.setVisible(is_active)
+            self.support_ticket_label.setText(
+                f"Current ticket: {ticket_id}" if is_active else f"Past ticket: {ticket_id}"
+            )
+            if not is_active:
+                self.support_idle_notice.setText("This is a saved, read-only ticket. Start a new support ticket to continue.")
+                self.support_idle_notice.show()
+        except (OSError, sqlite3.Error, ValueError):
+            self.statusBar().showMessage("The notified support ticket could not be reopened from local history.", 7000)
+        finally:
+            self.support_ticket_history.blockSignals(False)
 
     def open_support_dialog(self) -> None:
         if not self.main_tabs.isEnabled():
@@ -2700,7 +2747,7 @@ class MainWindow(QMainWindow):
         return page
 
     def _reset_support_idle_timers(self, *_args) -> None:
-        """Restart the 10-minute inactivity window while this ticket is active."""
+        """Restart the correct inactivity window while this ticket is active."""
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
             return
@@ -3285,36 +3332,35 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not close resolved support ticket: {exc}", 9000)
 
     def _escalate_support_ticket_to_human(self, ticket_id: str) -> None:
-        """Close an unsupported/requested-human ticket and queue its complete transcript."""
+        """Provide human contact after the AI reply limit without closing the ticket."""
         if getattr(self, "_support_ticket_closed", False):
             return
+        if getattr(self, "_support_human_contact_followup", False):
+            return
         try:
-            closed = close_local_support_ticket(ticket_id, "human_required")
-            if not closed:
-                return
-            self._support_ticket_closed = True
-            self.support_idle_prompt_timer.stop()
-            self.support_auto_close_timer.stop()
-            self.support_input.setEnabled(False)
-            self.support_send_button.setEnabled(False)
-            self.support_new_ticket_button.show()
-            self.support_close_ticket_button.hide()
-            self.support_ticket_label.setText(f"Human support required: {ticket_id}")
+            rows = recent_support_messages(limit=500, ticket_id=ticket_id)
+            last_user_message = next((row.get("content", "") for row in reversed(rows) if row.get("role") == "user"), "")
+            language = detect_support_language(str(last_user_message))
+            answer = human_contact_message(language)
+            save_support_message("assistant", answer, topic="human_contact", ticket_id=ticket_id)
+            self._append_support_message("assistant", answer)
+            self._support_human_contact_followup = True
+            self._support_human_contact_followup_sent = False
+            self.support_input.setEnabled(True)
+            self.support_send_button.setEnabled(True)
+            self.support_new_ticket_button.hide()
+            self.support_close_ticket_button.show()
             self.support_idle_notice.setText(
-                "This issue needs a human support specialist. The ticket is closed for follow-up. "
-                "WhatsApp: +923393817860 | Email: cypherXSamii@gmail.com. "
-                "Start a new ticket if you need to add a separate issue."
+                "The 20 AI-reply limit has been reached. Human support contact details are above. "
+                "This ticket remains open; we will check back in 1 minute. If there is no reply after the follow-up, it closes in 3 minutes."
             )
             self.support_idle_notice.show()
-            self._queue_closed_support_transcript(ticket_id, "human_required")
-            self._show_support_toast(f"Support ticket {ticket_id} was closed for human follow-up.")
-            self._refresh_support_ticket_history(ticket_id)
-            self.statusBar().showMessage(
-                "Human support escalation recorded locally. Its full transcript is queued for email delivery.",
-                9000,
-            )
+            self._play_support_sound(received=True)
+            self._show_support_toast(answer, ticket_id=ticket_id)
+            self._reset_support_idle_timers()
+            self.statusBar().showMessage("20 AI replies reached. Human contact details provided; ticket remains open.", 10000)
         except (OSError, sqlite3.Error, ValueError) as exc:
-            self.statusBar().showMessage(f"Could not record human support escalation: {exc}", 9000)
+            self.statusBar().showMessage(f"Could not provide human support details: {exc}", 9000)
 
     def send_support_message(self) -> None:
         question = self.support_input.text().strip()
@@ -3339,13 +3385,21 @@ class MainWindow(QMainWindow):
             save_support_message("user", question, ticket_id=ticket_id)
             self._append_support_message("user", question)
             self._play_support_sound(received=False)
+            if getattr(self, "_support_human_contact_followup", False):
+                self.support_idle_notice.setText(
+                    "Your reply has been saved to this ticket. Human support contact details remain available above."
+                )
+                self.support_idle_notice.show()
+                self._show_support_toast("Your support reply was saved to this ticket.", ticket_id=ticket_id)
+                self.statusBar().showMessage("Your reply is saved. The human-support follow-up timer has restarted.", 8000)
+                return
             if requires_human_support(question):
                 language = detect_support_language(question)
                 answer = human_contact_message(language)
                 save_support_message("assistant", answer, topic="human_contact", ticket_id=ticket_id)
                 self._append_support_message("assistant", answer)
                 self._play_support_sound(received=True)
-                self._show_support_toast("Human support contact details are ready. Open this ticket to view them.")
+                self._show_support_toast(answer, ticket_id=ticket_id)
                 self._support_human_contact_followup = True
                 self._support_human_contact_followup_sent = False
                 self.support_input.setEnabled(True)
@@ -3422,8 +3476,7 @@ class MainWindow(QMainWindow):
             self._handle_online_support_error(str(exc))
 
     def _handle_online_support_reply(self, result: dict) -> None:
-        """Queue a brief presentation pause after the real online reply arrives."""
-        self._set_support_typing(False)
+        """Keep typing feedback visible until the paced reply is actually displayed."""
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
             return
@@ -3431,7 +3484,7 @@ class MainWindow(QMainWindow):
         if not answer:
             self._handle_online_support_error("The online assistant returned an empty reply. Please retry.")
             return
-        delay_ms = 7000 if len(answer) > 50 else 4500
+        delay_ms = support_reply_delay_ms(answer)
         QTimer.singleShot(
             delay_ms,
             lambda reply=result, expected_ticket=ticket_id: self._display_online_support_reply(
@@ -3441,6 +3494,7 @@ class MainWindow(QMainWindow):
 
     def _display_online_support_reply(self, result: dict, expected_ticket_id: str) -> None:
         """Display a completed online reply after its short presentation delay."""
+        self._set_support_typing(False)
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if (
             not ticket_id
@@ -3454,7 +3508,7 @@ class MainWindow(QMainWindow):
             save_support_message("assistant", answer, topic=str(result.get("topic") or "online_ai"), ticket_id=ticket_id)
             self._append_support_message("assistant", answer)
             self._play_support_sound(received=True)
-            self._show_support_toast("New reply from IPVerity Support. Click to open this ticket.")
+            self._show_support_toast(answer, ticket_id=ticket_id)
             self.support_idle_notice.hide()
             self.support_retry_button.hide()
             self.support_input.setEnabled(True)
@@ -3476,7 +3530,10 @@ class MainWindow(QMainWindow):
                 self._close_support_ticket_as_resolved(ticket_id)
             else:
                 ticket_messages = recent_support_messages(limit=500, ticket_id=ticket_id)
-                assistant_reply_count = sum(1 for message in ticket_messages if message.get("role") == "assistant")
+                assistant_reply_count = sum(
+                    1 for message in ticket_messages
+                    if message.get("role") == "assistant" and message.get("topic") != "human_contact"
+                )
                 if assistant_reply_count >= 20:
                     self._escalate_support_ticket_to_human(ticket_id)
                 else:
