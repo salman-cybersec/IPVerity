@@ -14,7 +14,7 @@ def test_pyinstaller_spec_and_windows_workflow_are_present():
     assert "CompanyName" in version_info
     assert "CypherX Samii" in version_info
     assert "ProductName" in version_info
-    assert "0, 1, 1, 0" in version_info
+    assert "0, 1, 2, 0" in version_info
     assert "workflow_dispatch:" in workflow
     assert "pyinstaller --clean --noconfirm IPVerity.spec" in workflow
     assert "IPVerity-Setup-Windows-x64.exe" in workflow
@@ -25,9 +25,9 @@ def test_version_metadata_matches_project_version():
     project = Path("pyproject.toml").read_text(encoding="utf-8")
     version_info = Path("packaging/version_info.txt").read_text(encoding="utf-8")
 
-    assert 'version = "0.1.1"' in project
-    assert "FileVersion', '0.1.1.0'" in version_info
-    assert "ProductVersion', '0.1.1.0'" in version_info
+    assert 'version = "0.1.2"' in project
+    assert "FileVersion', '0.1.2.0'" in version_info
+    assert "ProductVersion', '0.1.2.0'" in version_info
 
 
 def test_windows_workflow_builds_and_uploads_installer_only():
