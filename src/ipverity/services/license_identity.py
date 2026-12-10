@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+from functools import lru_cache
 import platform
 import re
 import subprocess
 from pathlib import Path
 
 
+@lru_cache(maxsize=1)
 def _machine_identity() -> str:
     """Read a hardware UUID that survives a Windows reinstall when hardware is unchanged."""
     if platform.system() == "Windows":
