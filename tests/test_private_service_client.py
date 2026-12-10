@@ -391,3 +391,61 @@ def test_windows_build_workflow_defaults_and_migrates_legacy_worker_url():
     assert '$canonical = "https://ipverity-private-service.sa53155810.workers.dev"' in workflow
     assert '$legacy = "https://winter-sky-b9acip-verity-private-service.sa53155810.workers.dev"' in workflow
     assert 'if ($url -ieq $legacy) { $url = $canonical }' in workflow
+
+
+
+def test_check_for_update_validates_and_returns_release_metadata(monkeypatch):
+    def fake_request(method, path, *, token=None, payload=None, timeout=12.0):
+        assert method == "GET"
+        assert path == "/v1/updates/latest?current_version=0.1.0"
+        assert token == "device-token"
+        return {"available": True, "release": {
+            "version": "0.1.1", "notes": "Stability improvements",
+            "sha256": "a" * 64, "size_bytes": 1024,
+        }}
+    monkeypatch.setattr(private_service, "_request", fake_request)
+    assert private_service.check_for_update(device_token="device-token", current_version="0.1.0") == {
+        "available": True, "version": "0.1.1", "notes": "Stability improvements",
+        "sha256": "a" * 64, "size_bytes": 1024,
+    }
+
+
+def test_check_for_update_requires_enrolled_device():
+    with pytest.raises(private_service.PrivateServiceError, match="Activate"):
+        private_service.check_for_update(device_token="", current_version="0.1.0")
+
+
+def test_check_for_update_rejects_bad_manifest(monkeypatch):
+    monkeypatch.setattr(private_service, "_request", lambda *a, **k: {
+        "available": True, "release": {"version": "0.1.1", "sha256": "bad", "size_bytes": 10}
+    })
+    with pytest.raises(private_service.PrivateServiceError, match="invalid package metadata"):
+        private_service.check_for_update(device_token="device-token", current_version="0.1.0")
+
+
+def test_download_update_installer_verifies_checksum_and_writes_file(monkeypatch, tmp_path):
+    import hashlib
+    class Response:
+        content = b"verified-installer"
+        def raise_for_status(self): pass
+    monkeypatch.setattr(private_service, "service_base_url", lambda: "https://updates.example")
+    monkeypatch.setattr(private_service.httpx, "get", lambda *a, **k: Response())
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    path = private_service.download_update_installer(
+        device_token="device-token", version="0.1.1",
+        expected_sha256=hashlib.sha256(b"verified-installer").hexdigest(),
+    )
+    assert Path(path).read_bytes() == b"verified-installer"
+
+
+def test_download_update_installer_rejects_checksum_mismatch(monkeypatch, tmp_path):
+    class Response:
+        content = b"tampered"
+        def raise_for_status(self): pass
+    monkeypatch.setattr(private_service, "service_base_url", lambda: "https://updates.example")
+    monkeypatch.setattr(private_service.httpx, "get", lambda *a, **k: Response())
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    with pytest.raises(private_service.PrivateServiceError, match="checksum"):
+        private_service.download_update_installer(
+            device_token="device-token", version="0.1.1", expected_sha256="a" * 64
+        )
