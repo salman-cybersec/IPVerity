@@ -13,7 +13,3 @@ binding = "AI"
 
 [vars]
 IPVERITY_ARTICLE_ALLOWED_HOSTS = "thehackernews.com,bleepingcomputer.com,cisa.gov,krebsonsecurity.com"
-
-[[r2_buckets]]
-binding = "UPDATES"
-bucket_name = "ipverity-updates"
