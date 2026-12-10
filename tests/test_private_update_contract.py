@@ -31,3 +31,16 @@ def test_update_bootstrap_version_is_consistent_across_build_metadata():
     assert "ProductVersion', '0.1.1.0'" in version_info
     assert "APP_VERSION" in workflow
     assert 'CompanyName -ne "CypherX Samii Company"' in workflow
+
+
+def test_minimum_update_policy_is_owner_managed_and_enforced():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    owner = worker[worker.index('if (request.method === "GET" && path === "/v1/admin/updates")'):worker.index('if (path.startsWith("/v1/admin/licenses")')]
+    latest = worker[worker.index('if (request.method === "GET" && path === "/v1/updates/latest")'):worker.index('if (request.method === "GET" && path === "/v1/updates/download")')]
+    assert "app_update_policy" in worker
+    assert 'path === "/v1/admin/updates/policy"' in owner
+    assert "minimum_version" in owner
+    assert "The live release must be equal to or newer" in owner
+    assert "belowMinimum" in latest
+    assert "required: belowMinimum" in latest
+    assert "Minimum required version" in worker

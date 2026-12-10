@@ -2172,6 +2172,15 @@ class MainWindow(QMainWindow):
             return
         self._last_update_prompted_version = version
         notes = str(result.get("notes") or "Performance, security and stability improvements.")
+        if result.get("required"):
+            QMessageBox.warning(
+                self, "Required IPVerity Update",
+                "<h3>IPVerity " + html.escape(version) + " is required</h3>"
+                "<p>This version is below the minimum supported version. Update now to continue receiving service.</p>"
+                "<p>" + html.escape(notes).replace("\\n", "<br>") + "</p>",
+            )
+            self._start_update_download(version, str(result.get("sha256") or ""))
+            return
         answer = QMessageBox.question(
             self, "IPVerity Update Available",
             "<h3>IPVerity " + html.escape(version) + " is available</h3>"

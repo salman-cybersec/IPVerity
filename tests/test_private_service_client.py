@@ -407,6 +407,7 @@ def test_check_for_update_validates_and_returns_release_metadata(monkeypatch):
     assert private_service.check_for_update(device_token="device-token", current_version="0.1.0") == {
         "available": True, "version": "0.1.1", "notes": "Stability improvements",
         "sha256": "a" * 64, "size_bytes": 1024,
+        "required": False, "minimum_version": "",
     }
 
 
@@ -449,3 +450,13 @@ def test_download_update_installer_rejects_checksum_mismatch(monkeypatch, tmp_pa
         private_service.download_update_installer(
             device_token="device-token", version="0.1.1", expected_sha256="a" * 64
         )
+
+
+def test_check_for_update_preserves_required_policy_flag(monkeypatch):
+    monkeypatch.setattr(private_service, "_request", lambda *a, **k: {
+        "available": True, "required": True, "minimum_version": "0.2.0",
+        "release": {"version": "0.2.1", "sha256": "b" * 64, "size_bytes": 2048},
+    })
+    result = private_service.check_for_update(device_token="device-token", current_version="0.1.1")
+    assert result["required"] is True
+    assert result["minimum_version"] == "0.2.0"

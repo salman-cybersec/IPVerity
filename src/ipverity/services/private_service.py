@@ -349,6 +349,8 @@ def check_for_update(*, device_token: str, current_version: str) -> dict:
             "available": True, "version": version,
             "notes": str(release.get("notes") or "")[:4000],
             "sha256": digest, "size_bytes": size,
+            "required": bool(result.get("required", False)),
+            "minimum_version": str(result.get("minimum_version") or "")[:40],
         }
     return {"available": False, "version": str(result.get("current_version") or current_version)}
 
