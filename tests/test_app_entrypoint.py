@@ -12,8 +12,9 @@ def test_desktop_entry_point_is_declared():
 def test_application_metadata_and_about_dialog_are_available():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'setApplicationName("IPVerity")' in source
-    assert 'setOrganizationName("CypherX Samii")' in source
-    assert 'setApplicationVersion("0.1.0")' in source
+    assert "from ipverity.build_config import APP_VERSION" in source
+    assert 'setOrganizationName("CypherX Samii Company")' in source
+    assert 'setApplicationVersion(APP_VERSION)' in source
     assert 'utility_link("&About", self.show_about)' in source
     assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
     assert "def show_about(self)" in source

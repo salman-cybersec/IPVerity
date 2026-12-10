@@ -1,0 +1,33 @@
+from pathlib import Path
+
+
+def test_private_update_release_endpoints_and_storage_binding():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    config = Path("backend/cloudflare/wrangler.toml").read_text(encoding="utf-8")
+    schema = Path("backend/cloudflare/schema.sql").read_text(encoding="utf-8")
+    owner_page = worker[worker.index("function ownerLicensePage"):worker.index("async function adminAuthorized")]
+    assert 'path === "/v1/admin/updates/publish"' in worker
+    assert 'path === "/v1/updates/latest"' in worker
+    assert 'path === "/v1/updates/download"' in worker
+    assert "authenticate(request, env)" in worker
+    assert "env.UPDATES.put" in worker
+    assert "env.UPDATES.get" in worker
+    assert 'binding = "UPDATES"' in config
+    assert "CREATE TABLE IF NOT EXISTS app_releases" in schema
+    assert "Software Update Publisher" in owner_page
+    assert "CypherX Samii Company" in owner_page
+
+
+def test_update_bootstrap_version_is_consistent_across_build_metadata():
+    config = Path("src/ipverity/build_config.py").read_text(encoding="utf-8")
+    project = Path("pyproject.toml").read_text(encoding="utf-8")
+    installer = Path("installer/IPVerity.iss").read_text(encoding="utf-8")
+    version_info = Path("packaging/version_info.txt").read_text(encoding="utf-8")
+    workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "0.1.1"' in config
+    assert 'version = "0.1.1"' in project
+    assert '#define MyAppVersion "0.1.1"' in installer
+    assert "FileVersion', '0.1.1.0'" in version_info
+    assert "ProductVersion', '0.1.1.0'" in version_info
+    assert "APP_VERSION" in workflow
+    assert 'CompanyName -ne "CypherX Samii Company"' in workflow

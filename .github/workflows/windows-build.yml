@@ -39,7 +39,10 @@ jobs:
           $url = $url.Trim().TrimEnd("/")
           if ($url -ieq $legacy) { $url = $canonical }
           if ($url -and -not $url.StartsWith("https://")) { throw "IPVERITY_SERVICE_URL must use HTTPS." }
-          Set-Content -Path "src/ipverity/build_config.py" -Value ('DEFAULT_PRIVATE_SERVICE_URL = "' + $url + '"' ) -Encoding UTF8
+          $versionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
+          if (-not $versionLine) { throw "Could not read the IPVerity version from pyproject.toml." }
+          $appVersion = $versionLine.Matches[0].Groups[1].Value
+          Set-Content -Path "src/ipverity/build_config.py" -Value ('DEFAULT_PRIVATE_SERVICE_URL = "' + $url + '"' + "`nAPP_VERSION = `"" + $appVersion + "`"") -Encoding UTF8
           Write-Host "Configured the public service endpoint in the packaged app: $([bool]$url)"
       - name: Run test suite on Windows
         run: python -m pytest -q
@@ -53,8 +56,8 @@ jobs:
           $exe = Get-Item "dist/IPVerity/IPVerity.exe"
           if (-not $exe.Exists) { throw "IPVerity.exe was not created." }
           if ($exe.VersionInfo.ProductName -ne "IPVerity") { throw "Unexpected ProductName: $($exe.VersionInfo.ProductName)" }
-          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
-          if ($exe.VersionInfo.FileVersion -ne "0.1.0.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
+          if ($exe.VersionInfo.CompanyName -ne "CypherX Samii Company") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
+          if ($exe.VersionInfo.FileVersion -ne "0.1.1.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
           Write-Host "Verified $($exe.FullName)"
       - name: Smoke-test packaged application startup
         shell: powershell
