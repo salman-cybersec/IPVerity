@@ -58,6 +58,6 @@ def test_customer_and_owner_documentation_matches_private_updater_behavior():
     guide = Path("docs/USER-GUIDE.md").read_text(encoding="utf-8")
     assert "Automatic in-app update checking and installation are a separate feature" not in readme
     assert "every ten minutes" in readme
-    assert "one-time manual upgrade to updater-enabled version 0.1.2" in readme
+    assert "one-time manual upgrade to updater-enabled version 0.1.1" in readme
     assert "Software updates" in guide
     assert "SHA-256" in guide
