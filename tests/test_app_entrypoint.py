@@ -213,8 +213,12 @@ def test_provider_favicons_load_only_when_settings_is_opened():
     navigation = source.split("def _handle_main_tab_changed", 1)[1].split(
         "def _show_license_navigation_notice", 1
     )[0]
+    dispatch = source.split("def _dispatch_queued_navigation_change", 1)[1].split(
+        "def _show_license_navigation_notice", 1
+    )[0]
     assert "self.main_tabs.currentChanged.connect(self._handle_main_tab_changed)" in source
-    assert "self._maybe_load_provider_logos(index)" in navigation
+    assert "self._queue_navigation_change(index)" in navigation
+    assert "self._maybe_load_provider_logos(index)" in dispatch
     loader = source.split("def _maybe_load_provider_logos", 1)[1].split("def _apply_provider_logos", 1)[0]
     assert "if page_index != 12" in loader
     assert "self._provider_logo_worker.start()" in loader
