@@ -1,0 +1,15 @@
+from pathlib import Path
+
+
+def test_online_support_keeps_messages_in_current_ticket_without_repeated_confirmation():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    prompt = source.split("const SUPPORT_AI_SYSTEM_PROMPT =", 1)[1].split(
+        "\n\nfunction redactSupportSecrets", 1
+    )[0]
+
+    assert "Continue the existing conversation in the current open ticket for every customer message." in prompt
+    assert "Do not ask after each reply whether they want a new chat, a new ticket, or to continue." in prompt
+    assert "Do not show or request a Yes/No confirmation for starting another chat or creating a ticket." in prompt
+    assert "Only a customer action on the explicit Start new support ticket button creates a new ticket." in prompt
+    assert "Never treat a bare Yes or No as a request to create/close a ticket." in prompt
+    assert "Do not repeatedly ask whether the issue is resolved after every answer." in prompt
