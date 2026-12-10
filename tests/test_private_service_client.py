@@ -460,3 +460,35 @@ def test_check_for_update_preserves_required_policy_flag(monkeypatch):
     result = private_service.check_for_update(device_token="device-token", current_version="0.1.1")
     assert result["required"] is True
     assert result["minimum_version"] == "0.2.0"
+def test_authenticated_requests_send_hashed_hardware_fingerprint(monkeypatch):
+    observed = {}
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"status": "ok"}
+
+    monkeypatch.setattr(private_service, "service_base_url", lambda: "https://service.example")
+    monkeypatch.setattr(private_service, "device_fingerprint", lambda: "a" * 64)
+
+    def fake_request(method, url, **kwargs):
+        observed.update(method=method, url=url, **kwargs)
+        return Response()
+
+    monkeypatch.setattr(private_service.httpx, "request", fake_request)
+    assert private_service._request("GET", "/v1/licenses/status", token="d" * 64) == {"status": "ok"}
+    assert observed["headers"]["Authorization"] == "Bearer " + "d" * 64
+    assert observed["headers"]["X-IPVerity-Device-Fingerprint"] == "a" * 64
+
+
+def test_authenticated_request_fails_closed_if_hardware_fingerprint_is_unavailable(monkeypatch):
+    monkeypatch.setattr(private_service, "service_base_url", lambda: "https://service.example")
+
+    def unavailable():
+        raise RuntimeError("Hardware UUID unavailable")
+
+    monkeypatch.setattr(private_service, "device_fingerprint", unavailable)
+    with pytest.raises(private_service.PrivateServiceError, match="Hardware UUID unavailable"):
+        private_service._request("GET", "/v1/licenses/status", token="d" * 64)
