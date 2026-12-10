@@ -2382,10 +2382,6 @@ class MainWindow(QMainWindow):
         self._close_after_support_email = False
         self.close()
 
-    def _close_after_support_email_worker(self) -> None:
-        self._close_after_support_email = False
-        self.close()
-
     def _scroll_page(self, page: QWidget) -> QScrollArea:
         area = QScrollArea()
         area.setWidgetResizable(True)
