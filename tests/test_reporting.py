@@ -580,3 +580,33 @@ def test_batch_summary_csv_includes_p95_latency_overall_and_per_protocol(tmp_pat
     assert "95th percentile working latency (ms)" in content
     assert "http 95th percentile latency (ms)" in content
     assert "socks5 95th percentile latency (ms)" in content
+
+
+def test_pdf_compatible_text_handles_windows_helvetica_unicode():
+    from ipverity.services.reporting import pdf_compatible_text
+
+    value = pdf_compatible_text("IPVerity — Activation → Update ✓ café")
+    assert value == "IPVerity - Activation -> Update [OK] cafe"
+    assert value.encode("cp1252").decode("cp1252") == value
+
+
+def test_atomic_pdf_path_only_publishes_complete_pdf(tmp_path):
+    from ipverity.services.reporting import atomic_pdf_path
+
+    destination = tmp_path / "guide.pdf"
+    with atomic_pdf_path(destination) as temporary:
+        temporary.write_bytes(b"%PDF-1.4\\n" + b"x" * 600 + b"\\n%%EOF\\n")
+    assert destination.read_bytes().startswith(b"%PDF-")
+    assert b"%%EOF" in destination.read_bytes()[-2048:]
+
+
+def test_atomic_pdf_path_does_not_replace_existing_file_on_invalid_output(tmp_path):
+    from ipverity.services.reporting import atomic_pdf_path
+    import pytest
+
+    destination = tmp_path / "existing.pdf"
+    destination.write_bytes(b"existing-valid-file")
+    with pytest.raises(ValueError, match="complete, valid PDF"):
+        with atomic_pdf_path(destination) as temporary:
+            temporary.write_bytes(b"not-a-pdf")
+    assert destination.read_bytes() == b"existing-valid-file"
