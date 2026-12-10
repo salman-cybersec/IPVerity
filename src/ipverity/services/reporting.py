@@ -2,11 +2,35 @@
 from __future__ import annotations
 
 import csv
+import os
+import tempfile
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ipverity.services.proxy_parser import parse_proxy
+
+
+def pdf_compatible_text(value: Any) -> str:
+    """Normalize text to characters supported by ReportLab's built-in Helvetica fonts."""
+    text = str(value)
+    replacements = {
+        "—": " - ", "–": "-", "−": "-", "→": "->", "←": "<-",
+        "•": "-", "…": "...", "“": '"', "”": '"', "‘": "'", "’": "'",
+        "\u00a0": " ", "\u200b": "", "✓": "[OK]", "✗": "[X]",
+    }
+    for source, target in replacements.items():
+        text = text.replace(source, target)
+    return unicodedata.normalize("NFKD", text).encode("cp1252", errors="replace").decode("cp1252")
+
+
+def validate_pdf_file(path: str | Path) -> None:
+    """Reject truncated or non-PDF output before presenting it as a completed export."""
+    content = Path(path).read_bytes()
+    if len(content) < 512 or not content.startswith(b"%PDF-") or b"%%EOF" not in content[-2048:]:
+        raise ValueError("PDF generation did not produce a complete, valid PDF file.")
+
 
 REPORT_FIELDS = (
     ("proxy", "Proxy"),
@@ -128,6 +152,9 @@ def export_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
     from reportlab.platypus import (
         SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, Flowable,
     )
+    from reportlab.platypus import Paragraph as _ReportParagraph
+    def Paragraph(text, style, *args, **kwargs):
+        return _ReportParagraph(pdf_compatible_text(text), style, *args, **kwargs)
     from xml.sax.saxutils import escape
 
     class LocationPinMark(Flowable):
@@ -450,6 +477,9 @@ def export_ip_lookup_pdf(result: dict[str, Any], path: str | Path) -> int:
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Flowable
+    from reportlab.platypus import Paragraph as _ReportParagraph
+    def Paragraph(text, style, *args, **kwargs):
+        return _ReportParagraph(pdf_compatible_text(text), style, *args, **kwargs)
     from xml.sax.saxutils import escape
 
     class LocationPinMark(Flowable):
@@ -954,6 +984,9 @@ def export_proxy_quality_analytics_pdf(
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
+    from reportlab.platypus import Paragraph as _ReportParagraph
+    def Paragraph(text, style, *args, **kwargs):
+        return _ReportParagraph(pdf_compatible_text(text), style, *args, **kwargs)
     from reportlab.graphics.shapes import Drawing, String, Line, Rect
     from reportlab.pdfgen.canvas import Canvas
     from xml.sax.saxutils import escape
