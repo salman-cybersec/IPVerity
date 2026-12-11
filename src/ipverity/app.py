@@ -481,6 +481,34 @@ class _ReportExportWorker(QThread):
                         pass
 
 
+class _InvestigationCaseWorker(QThread):
+    """Load or save investigation case notes away from the Qt UI thread."""
+
+    succeeded = Signal(str, str, object)
+    failed = Signal(str, str, str)
+
+    def __init__(
+        self, operation: str, ip: str, status: str = "", notes: str = "", parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.operation = operation
+        self.ip = ip
+        self.status = status
+        self.notes = notes
+
+    def run(self) -> None:
+        try:
+            if self.operation == "load":
+                result = get_investigation_case(self.ip)
+            elif self.operation == "save":
+                result = save_investigation_case(self.ip, self.status, self.notes)
+            else:
+                raise ValueError("Unsupported investigation case operation.")
+            self.succeeded.emit(self.operation, self.ip, result)
+        except Exception as exc:
+            self.failed.emit(self.operation, self.ip, str(exc)[:240])
+
+
 class _LookupHistorySaveWorker(QThread):
     """Persist one completed IP intelligence result without blocking the Qt UI."""
 
@@ -5687,52 +5715,132 @@ class MainWindow(QMainWindow):
 
 
     def _refresh_dashboard_case_notes(self, ip: str | None) -> None:
-        """Load local case notes without changing the saved IP lookup evidence."""
+        """Load local case notes asynchronously without changing saved IP evidence."""
         if not hasattr(self, "dashboard_case_notes"):
             return
+        self._dashboard_case_load_generation = int(
+            getattr(self, "_dashboard_case_load_generation", 0)
+        ) + 1
+        generation = self._dashboard_case_load_generation
         self._dashboard_selected_case = None
         self.dashboard_case_notes.blockSignals(True)
         self.dashboard_case_notes.clear()
         self.dashboard_case_status.setCurrentIndex(0)
+        self.dashboard_case_notes.blockSignals(False)
         if not ip:
             self.dashboard_case_updated.setText("Select a saved IP address to manage its local case notes.")
+            return
+        if getattr(self, "_is_shutting_down", False):
+            return
+        worker = _InvestigationCaseWorker("load", str(ip), parent=self)
+        workers = getattr(self, "_investigation_case_workers", None)
+        if workers is None:
+            workers = []
+            self._investigation_case_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda operation, address, result, current=worker, token=generation:
+                self._investigation_case_succeeded(current, operation, address, result, token)
+        )
+        worker.failed.connect(
+            lambda operation, address, message, current=worker, token=generation:
+                self._investigation_case_failed(current, operation, address, message, token)
+        )
+        worker.finished.connect(
+            lambda current=worker: self._finish_investigation_case_worker(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        self.dashboard_case_updated.setText("Loading local case notes…")
+        worker.start()
+
+    def _investigation_case_succeeded(
+        self, worker: _InvestigationCaseWorker, operation: str, ip: str,
+        result: object, generation: int,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        if operation == "load":
+            if generation != getattr(self, "_dashboard_case_load_generation", -1):
+                return
+            if str(self.dashboard_investigation_ip.currentData() or "") != ip:
+                return
+            self.dashboard_case_notes.blockSignals(True)
+            if isinstance(result, dict):
+                self._dashboard_selected_case = result
+                index = self.dashboard_case_status.findData(result.get("status"))
+                if index >= 0:
+                    self.dashboard_case_status.setCurrentIndex(index)
+                self.dashboard_case_notes.setPlainText(str(result.get("notes") or ""))
+                self.dashboard_case_updated.setText(
+                    f'Last saved: {result.get("updated_at")} · Stored locally on this computer.'
+                )
+            else:
+                self._dashboard_selected_case = None
+                self.dashboard_case_updated.setText("No case notes saved for this IP yet.")
             self.dashboard_case_notes.blockSignals(False)
             return
-        try:
-            case = get_investigation_case(ip)
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            self.dashboard_case_updated.setText(f"Could not load local case notes: {exc}")
-            self.dashboard_case_notes.blockSignals(False)
+        if operation == "save" and isinstance(result, dict):
+            if str(self.dashboard_investigation_ip.currentData() or "") == ip:
+                self._dashboard_selected_case = result
+                self.dashboard_case_updated.setText(
+                    f'Case saved · {result.get("status")} · {result.get("updated_at")} · Stored locally on this computer.'
+                )
+
+    def _investigation_case_failed(
+        self, worker: _InvestigationCaseWorker, operation: str, ip: str,
+        message: str, generation: int,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
             return
-        if case:
-            self._dashboard_selected_case = case
-            index = self.dashboard_case_status.findData(case["status"])
-            if index >= 0:
-                self.dashboard_case_status.setCurrentIndex(index)
-            self.dashboard_case_notes.setPlainText(case["notes"])
-            self.dashboard_case_updated.setText(f'Last saved: {case["updated_at"]} · Stored locally on this computer.')
-        else:
-            self.dashboard_case_updated.setText("No case notes saved for this IP yet.")
-        self.dashboard_case_notes.blockSignals(False)
+        if operation == "load" and generation == getattr(self, "_dashboard_case_load_generation", -1):
+            self.dashboard_case_updated.setText(f"Could not load local case notes: {message}")
+        elif operation == "save" and str(self.dashboard_investigation_ip.currentData() or "") == ip:
+            self.dashboard_case_updated.setText(f"Case notes could not be saved: {message}")
+
+    def _finish_investigation_case_worker(self, worker: _InvestigationCaseWorker) -> None:
+        workers = getattr(self, "_investigation_case_workers", [])
+        if worker in workers:
+            workers.remove(worker)
 
     def save_dashboard_investigation_case(self) -> None:
-        """Save analyst notes and case status for the currently selected IP."""
+        """Save analyst notes and case status in a tracked background worker."""
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
             QMessageBox.information(self, "Investigation case", "Select a saved IP address first.")
             return
-        try:
-            case = save_investigation_case(
-                str(selected_ip),
-                str(self.dashboard_case_status.currentData()),
-                self.dashboard_case_notes.toPlainText(),
-            )
-        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "Case notes could not be saved", str(exc))
+        if getattr(self, "_is_shutting_down", False):
             return
-        self.dashboard_case_updated.setText(
-            f'Case saved · {case["status"]} · {case["updated_at"]} · Stored locally on this computer.'
+        worker = _InvestigationCaseWorker(
+            "save", str(selected_ip),
+            str(self.dashboard_case_status.currentData()),
+            self.dashboard_case_notes.toPlainText(),
+            self,
         )
+        workers = getattr(self, "_investigation_case_workers", None)
+        if workers is None:
+            workers = []
+            self._investigation_case_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda operation, address, result, current=worker:
+                self._investigation_case_succeeded(
+                    current, operation, address, result,
+                    int(getattr(self, "_dashboard_case_load_generation", 0)),
+                )
+        )
+        worker.failed.connect(
+            lambda operation, address, message, current=worker:
+                self._investigation_case_failed(
+                    current, operation, address, message,
+                    int(getattr(self, "_dashboard_case_load_generation", 0)),
+                )
+        )
+        worker.finished.connect(
+            lambda current=worker: self._finish_investigation_case_worker(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        self.dashboard_case_updated.setText("Saving case notes in the background…")
+        worker.start()
 
     def refresh_dashboard_ip_comparison(self, *_args: Any) -> None:
         """Render side-by-side latest saved intelligence for the chosen IP pair."""
