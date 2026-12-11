@@ -50,10 +50,10 @@ def test_major_pdf_export_handlers_do_not_build_reports_on_the_ui_thread():
 def test_pdf_export_worker_is_tracked_and_ui_callbacks_stay_on_main_window():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     starter = source.split("def _start_report_export", 1)[1].split(
-        "def _finish_pdf_export", 1
+        "def _finish_report_export", 1
     )[0]
     callbacks = source.split("def _report_export_succeeded", 1)[1].split(
-        "def _pdf_export_failed", 1
+        "def _report_export_failed", 1
     )[0]
 
     assert "_ReportExportWorker(" in starter
