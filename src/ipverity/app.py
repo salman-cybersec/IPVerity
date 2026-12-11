@@ -3459,6 +3459,7 @@ class MainWindow(QMainWindow):
         )
         def add_page_nav(label: str, page_index: int) -> None:
             button = AnimatedNavigationButton()
+            button.setObjectName("mainNavigationButton")
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(nav_style)
@@ -3467,6 +3468,7 @@ class MainWindow(QMainWindow):
             nav_layout.addWidget(button)
         def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
             button = AnimatedNavigationButton()
+            button.setObjectName("mainNavigationButton")
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(nav_style)
@@ -3490,6 +3492,7 @@ class MainWindow(QMainWindow):
         utility_row.setSpacing(4)
         def utility_link(label: str, callback) -> None:
             link = QPushButton(label)
+            link.setObjectName("utilityLink")
             link.setFlat(True)
             link.setCursor(Qt.CursorShape.PointingHandCursor)
             link.setStyleSheet("QPushButton { color:#52647a; border:0; padding:2px 7px; font-size:10px; } QPushButton:hover { color:#b91c1c; text-decoration:underline; }")
@@ -4023,6 +4026,38 @@ class MainWindow(QMainWindow):
                 QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
         self.setStyleSheet(stylesheet)
+        if mode == "Dark":
+            nav_style = (
+                "QToolButton { color:#e8f2ff; background:#14243a; border:1px solid #345477; "
+                "border-bottom:3px solid #315d87; border-radius:8px; padding:9px 12px; "
+                "font-size:12px; font-weight:650; }"
+                "QToolButton:hover { color:#ffffff; background:#1c3556; border-color:#21c9f3; }"
+                "QToolButton:pressed { background:#24466d; border-bottom-width:1px; }"
+                "QToolButton::menu-indicator { image:none; width:0px; }"
+            )
+            utility_style = (
+                "QPushButton#utilityLink { color:#a9bfd8; border:0; padding:2px 7px; "
+                "font-size:10px; background:transparent; }"
+                "QPushButton#utilityLink:hover { color:#21c9f3; text-decoration:underline; }"
+            )
+        else:
+            nav_style = (
+                "QToolButton { color:#26364b; background:#f8fafc; border:1px solid #c5d0df; "
+                "border-bottom:3px solid #9aa9bc; border-radius:8px; padding:9px 12px; "
+                "font-size:12px; font-weight:650; }"
+                "QToolButton:hover { color:#991b1b; background:#fffafa; border-color:#dc7777; }"
+                "QToolButton:pressed { background:#fee2e2; border-bottom-width:1px; }"
+                "QToolButton::menu-indicator { image:none; width:0px; }"
+            )
+            utility_style = (
+                "QPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; "
+                "font-size:10px; background:transparent; }"
+                "QPushButton#utilityLink:hover { color:#b91c1c; text-decoration:underline; }"
+            )
+        for button in self.findChildren(QToolButton, "mainNavigationButton"):
+            button.setStyleSheet(nav_style)
+        for link in self.findChildren(QPushButton, "utilityLink"):
+            link.setStyleSheet(utility_style)
         self._active_theme = mode
         self.preferences["theme"] = mode
         try:

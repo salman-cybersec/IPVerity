@@ -1739,3 +1739,16 @@ def test_dashboard_cached_investigation_summaries_share_index_records_without_mu
     default["latest"]["risk_score"] = 99
     assert indexed_record["risk_score"] == 35
     assert cached["latest"]["risk_score"] == 35
+
+
+
+def test_navigation_and_utility_links_follow_the_active_theme():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    build_ui = source.split("def _build_ui", 1)[1].split("def _show_user_guide_dialog", 1)[0]
+    theme = source.split("def apply_theme", 1)[1].split("def _build_support_tab", 1)[0]
+    assert 'button.setObjectName("mainNavigationButton")' in build_ui
+    assert 'link.setObjectName("utilityLink")' in build_ui
+    assert 'self.findChildren(QToolButton, "mainNavigationButton")' in theme
+    assert 'self.findChildren(QPushButton, "utilityLink")' in theme
+    assert '#14243a' in theme and '#f8fafc' in theme
+    assert '#21c9f3' in theme and '#b91c1c' in theme
