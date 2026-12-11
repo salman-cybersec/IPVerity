@@ -41,7 +41,8 @@ def service_base_url(override: str | None = None) -> str | None:
 def _request(method: str, path: str, *, token: str | None = None,
              payload: dict | None = None, timeout: float = 12.0,
              service_url: str | None = None) -> dict:
-    base = service_base_url(service_url)
+    # Keep zero-argument monkeypatches and legacy callers compatible when no override is supplied.
+    base = service_base_url() if service_url is None else service_base_url(service_url)
     if not base:
         raise PrivateServiceError("Private service is not configured on this build.")
     headers = {"Accept": "application/json", "User-Agent": "IPVerity/0.2.0"}
@@ -248,7 +249,10 @@ def fetch_central_security_news(*, device_token: str, service_url: str | None = 
     """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
     if not device_token:
         raise PrivateServiceError("This PC is not enrolled in the shared news service.")
-    result = _request("GET", "/v1/news", token=device_token, timeout=15.0, service_url=service_url)
+    request_options = {"token": device_token, "timeout": 15.0}
+    if service_url is not None:
+        request_options["service_url"] = service_url
+    result = _request("GET", "/v1/news", **request_options)
     items = result.get("items")
     sources = result.get("sources")
     if not isinstance(items, list) or not isinstance(sources, list):
