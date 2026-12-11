@@ -9391,6 +9391,67 @@ class MainWindow(QMainWindow):
     def _history_refresh_failed(self, message: str) -> None:
         self.history_label.setText("History unavailable: " + str(message)[:220])
 
+    def _start_history_table_render(self, tasks: list[tuple[QTableWidget, list[list[Any]]]]) -> None:
+        """Render history tables in bounded UI batches so large trend sets yield to navigation."""
+        previous_timer = getattr(self, "_history_render_timer", None)
+        if previous_timer is not None:
+            previous_timer.stop()
+        for table in getattr(self, "_history_render_tables", []):
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(True)
+            except RuntimeError:
+                pass
+        self._history_render_tables = [table for table, _rows in tasks]
+        self._history_render_queue = [
+            {"table": table, "rows": rows, "index": 0}
+            for table, rows in tasks
+        ]
+        self._history_render_task_index = 0
+        for table, rows in tasks:
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+        timer = previous_timer or QTimer(self)
+        if previous_timer is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_history_table_chunk)
+            self._history_render_timer = timer
+        if self._history_render_queue:
+            timer.start()
+
+    def _render_history_table_chunk(self) -> None:
+        """Populate at most 50 history rows per event-loop turn."""
+        queue = getattr(self, "_history_render_queue", [])
+        task_index = int(getattr(self, "_history_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            rendered = stop - start
+            task["index"] = stop
+            remaining -= rendered
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(True)
+                task_index += 1
+        self._history_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_history_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._history_render_queue = []
+            self._history_render_tables = []
+
     def _apply_history_refresh(self, payload: object) -> None:
         if not isinstance(payload, dict):
             self._history_refresh_failed("History worker returned an invalid result.")
@@ -9405,9 +9466,6 @@ class MainWindow(QMainWindow):
             self._lookup_history_total = int(payload["lookup_total"])
 
             lookup_table = self.lookup_history_table
-            lookup_table.setSortingEnabled(False)
-            lookup_table.setUpdatesEnabled(False)
-            lookup_table.setRowCount(len(lookup_rows))
             self.lookup_history_page_label.setText(f"Page {self.lookup_history_page + 1}")
             self.lookup_history_previous.setEnabled(self.lookup_history_page > 0)
             self.lookup_history_next.setEnabled(bool(payload["lookup_has_next"]))
@@ -9419,7 +9477,8 @@ class MainWindow(QMainWindow):
                     f"Showing {len(lookup_rows)} of {total} matching lookup records."
                     if lookup_rows else "No matching lookup records."
                 )
-            for row_index, result in enumerate(lookup_rows):
+            lookup_render_rows = []
+            for result in lookup_rows:
                 reputation = result.get("reputation") or {}
                 reputation_status = str(reputation.get("status") or "not checked").replace("_", " ").title()
                 reputation_score = reputation.get("abuse_confidence_score")
@@ -9435,43 +9494,24 @@ class MainWindow(QMainWindow):
                     and isinstance(risk_score, int) and not isinstance(risk_score, bool)
                     and risk_level else "Not scored"
                 )
-                values = [
+                lookup_render_rows.append([
                     result.get("checked_at"), result.get("ip"), result.get("source"),
                     result.get("isp") or result.get("organization"), risk_text, reputation_text,
-                ]
-                for column, value in enumerate(values):
-                    lookup_table.setItem(
-                        row_index, column,
-                        QTableWidgetItem(str(value) if value not in (None, "") else "—"),
-                    )
-            lookup_table.setUpdatesEnabled(True)
-            lookup_table.setSortingEnabled(True)
+                ])
 
             trend_table = self.lookup_risk_trend_table
-            trend_table.setSortingEnabled(False)
-            trend_table.setUpdatesEnabled(False)
-            trend_table.setRowCount(len(trends))
             self.lookup_risk_trend_label.setText(
                 f"Comparing earliest and latest valid scores for {len(trends)} IP address(es) in the current history filter."
                 if trends else
                 "No comparable IP history yet. Run another lookup for an IP with a previous saved score to see its trend. Unavailable scores are excluded."
             )
-            for trend_index, trend in enumerate(trends):
-                change_text = f'{trend["change"]:+d} points'
-                values = [
-                    trend["ip"], trend["samples"], trend["first_score"],
-                    trend["latest_score"], change_text, trend["direction"],
-                    trend["latest_level"], trend["latest_checked"],
-                ]
-                for column, value in enumerate(values):
-                    trend_table.setItem(trend_index, column, QTableWidgetItem(str(value)))
-            trend_table.setUpdatesEnabled(True)
-            trend_table.setSortingEnabled(True)
+            trend_render_rows = [[
+                trend["ip"], trend["samples"], trend["first_score"],
+                trend["latest_score"], f'{trend["change"]:+d} points',
+                trend["direction"], trend["latest_level"], trend["latest_checked"],
+            ] for trend in trends]
 
             proxy_table = self.proxy_history_table
-            proxy_table.setSortingEnabled(False)
-            proxy_table.setUpdatesEnabled(False)
-            proxy_table.setRowCount(len(proxy_rows))
             proxy_total = int(payload["proxy_total"])
             self.proxy_history_page_label.setText(
                 f"Page {self.proxy_history_page + 1} · {proxy_total:,} matches"
@@ -9480,21 +9520,19 @@ class MainWindow(QMainWindow):
             self.proxy_history_next.setEnabled(
                 (self.proxy_history_page + 1) * self.proxy_history_page_size < proxy_total
             )
-            for row_index, result in enumerate(proxy_rows):
-                values = [
-                    result.get("history_checked_at"), result.get("proxy"), result.get("status"),
-                    result.get("exit_ip"), result.get("country"),
-                    result.get("isp") or result.get("organization"), result.get("risk_score"),
-                ]
-                for column, value in enumerate(values):
-                    proxy_table.setItem(
-                        row_index, column,
-                        QTableWidgetItem(str(value) if value is not None else "—"),
-                    )
-            proxy_table.setUpdatesEnabled(True)
-            proxy_table.setSortingEnabled(True)
+            proxy_render_rows = [[
+                result.get("history_checked_at"), result.get("proxy"), result.get("status"),
+                result.get("exit_ip"), result.get("country"),
+                result.get("isp") or result.get("organization"), result.get("risk_score"),
+            ] for result in proxy_rows]
             if payload["proxy_invalid"]:
                 self.proxy_history_page_label.setText("Invalid date range: start date must be on or before end date.")
+
+            self._start_history_table_render([
+                (lookup_table, lookup_render_rows),
+                (trend_table, trend_render_rows),
+                (proxy_table, proxy_render_rows),
+            ])
         except Exception as exc:
             for table_name in ("lookup_history_table", "lookup_risk_trend_table", "proxy_history_table"):
                 table = getattr(self, table_name, None)
@@ -9505,7 +9543,6 @@ class MainWindow(QMainWindow):
                     except RuntimeError:
                         pass
             self._history_refresh_failed(str(exc))
-
 
     def previous_lookup_history_page(self) -> None:
         if self.lookup_history_page > 0:
