@@ -33,10 +33,10 @@ def test_navigation_and_utility_links_follow_selected_theme():
     assert "self._navigation_buttons: list[QToolButton]" in build_ui
     assert "self._utility_links: list[QPushButton]" in build_ui
     assert 'link.setObjectName("utilityLink")' in build_ui
-    assert 'for button in getattr(self, "_navigation_buttons", [])' in apply_theme
-    assert 'for link in getattr(self, "_utility_links", [])' in apply_theme
     assert "QPushButton#utilityLink" in apply_theme
-    assert "QToolButton:hover" in apply_theme
+    assert "QToolButton#primaryNavigationButton" in apply_theme
+    assert "button.setStyleSheet(navigation_style)" not in apply_theme
+    assert "link.setStyleSheet(utility_style)" not in apply_theme
 
 
 def test_lookup_form_has_accessible_input_and_public_ip_validation():
