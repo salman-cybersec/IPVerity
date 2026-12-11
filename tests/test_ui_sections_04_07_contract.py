@@ -17,6 +17,8 @@ def test_application_shell_has_branded_header_footer_and_version():
     assert "root_layout.addWidget(app_shell, 1)" in build_ui
     assert "root_layout.addWidget(footer)" in build_ui
     assert "footer_layout.addLayout(utility_row)" in build_ui
+    assert build_ui.index("root_layout.addWidget(app_shell, 1)") < build_ui.index("root_layout.addWidget(footer)")
+    assert "root_layout.addLayout(utility_row)" not in build_ui
     assert "All rights reserved." in build_ui
     assert "+92 339 3817860" in build_ui
 
