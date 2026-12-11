@@ -9018,7 +9018,15 @@ class MainWindow(QMainWindow):
             "# Supports URI, IP:PORT, USER:PASS@HOST:PORT, HOST:PORT:USER:PASS and IPv6"
         )
         self.proxy_input.setMinimumHeight(130)
+        self.proxy_input.setAccessibleName("Authorized proxy endpoints, one per line")
         layout.addWidget(self.proxy_input)
+        self.proxy_input_summary = QLabel(
+            "0 non-empty entries detected · plan and service limits are checked before starting."
+        )
+        self.proxy_input_summary.setObjectName("muted")
+        self.proxy_input_summary.setAccessibleName("Bulk proxy input entry count")
+        layout.addWidget(self.proxy_input_summary)
+        self.proxy_input.textChanged.connect(self._update_proxy_input_summary)
 
         controls.addWidget(QLabel("Default protocol"))
         self.proxy_default_protocol = QComboBox()
@@ -9148,7 +9156,49 @@ class MainWindow(QMainWindow):
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
         controls.addWidget(self.proxy_pdf_button)
+
+        export_actions = (
+            self.proxy_export_button,
+            self.proxy_working_export_button,
+            self.proxy_quality_export_button,
+            self.proxy_quality_pdf_button,
+            self.proxy_output_format,
+            self.proxy_copy_working_button,
+            self.proxy_adspower_export_button,
+            self.proxy_failed_export_button,
+            self.proxy_failure_summary_button,
+            self.proxy_failed_pdf_button,
+            self.proxy_pdf_button,
+        )
+        actions_widget = QWidget()
+        actions_layout = QGridLayout(actions_widget)
+        actions_layout.setContentsMargins(4, 4, 4, 4)
+        actions_layout.setHorizontalSpacing(8)
+        actions_layout.setVerticalSpacing(8)
+        for index, action_widget in enumerate(export_actions):
+            controls.removeWidget(action_widget)
+            actions_layout.addWidget(action_widget, index // 3, index % 3)
+
+        actions_panel = QFrame()
+        actions_panel.setObjectName("panel")
+        actions_panel_layout = QVBoxLayout(actions_panel)
+        actions_panel_layout.setContentsMargins(10, 6, 10, 6)
+        actions_heading = QLabel("Export & copy results")
+        actions_heading.setObjectName("muted")
+        actions_panel_layout.addWidget(actions_heading)
+        actions_panel_layout.addWidget(actions_widget)
+
+        export_scroll = QScrollArea()
+        export_scroll.setObjectName("proxyExportScrollArea")
+        export_scroll.setAccessibleName("Scrollable bulk proxy export and copy controls")
+        export_scroll.setWidgetResizable(True)
+        export_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        export_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        export_scroll.setMaximumHeight(190)
+        export_scroll.setWidget(actions_panel)
+
         layout.addLayout(controls)
+        layout.addWidget(export_scroll)
 
         self.proxy_status = QLabel("Ready — only test proxies you are authorized to assess.")
         self.proxy_status.setObjectName("muted")
