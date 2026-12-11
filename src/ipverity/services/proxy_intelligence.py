@@ -214,6 +214,60 @@ def enrich_proxy_results(
             else:
                 pool.shutdown(wait=True)
 
+    # FFraud supports authenticated batches of up to 100 IPs. Chunk the
+    # unique exit IPs so a 5,000-IP proxy run needs at most 50 provider calls.
+    ffraud_by_ip: dict[str, dict[str, Any]] = {}
+    if (private_device_token or ffraud_api_key) and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        for offset in range(0, len(unique_ips), 100):
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            chunk = unique_ips[offset:offset + 100]
+            try:
+                if private_device_token:
+                    rows = lookup_central_ffraud_batch(chunk, device_token=private_device_token)
+                elif ffraud_api_key:
+                    rows = lookup_ffraud_ip_batch(chunk, api_key=ffraud_api_key, timeout=12.0)
+                else:
+                    rows = []
+                for row in rows:
+                    if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
+                        ffraud_by_ip[str(row["ip"])] = row
+            except Exception:
+                # Keep proxy connectivity and other intelligence sources usable.
+                # A locally configured FFraud key remains a fallback if central
+                # service delivery is unavailable.
+                if private_device_token and ffraud_api_key:
+                    try:
+                        rows = lookup_ffraud_ip_batch(chunk, api_key=ffraud_api_key, timeout=12.0)
+                        for row in rows:
+                            if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
+                                ffraud_by_ip[str(row["ip"])] = row
+                    except Exception:
+                        pass
+
+    # ProxyCheck v3 batch checks are authenticated only. Keep a conservative
+    # 1,000-query UTC-day ceiling in the local database so repeated scans cannot
+    # silently exceed the provider's published free registered allowance.
+    proxycheck_by_ip: dict[str, dict[str, Any]] = {}
+    if proxycheck_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+        try:
+            reserved = reserve_provider_daily_queries(
+                "proxycheck", len(unique_ips), 1000
+            )
+            for offset in range(0, reserved, 1000):
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                chunk = unique_ips[offset:min(offset + 1000, reserved)]
+                rows = lookup_proxycheck_ip_batch(
+                    chunk, api_key=proxycheck_api_key, timeout=30.0
+                )
+                for row in rows:
+                    if isinstance(row, dict) and row.get("ip"):
+                        proxycheck_by_ip[str(row["ip"])] = row
+        except Exception:
+            # Quota storage or provider failures must not invalidate connectivity.
+            proxycheck_by_ip = {}
+
     # These independent enrichment sources used to run one after another.
     # Run their bounded batch workers concurrently so a slow public feed does
     # not delay unrelated provider evidence. Each source keeps its own limits,
