@@ -24,7 +24,7 @@ def test_lookup_history_persistence_uses_a_background_worker():
 def test_lookup_result_handlers_do_not_write_to_sqlite_on_the_ui_thread():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     for start, end in (
-        ("def show_proxy_detector_result", "def _build_proxy_detector_result"),
+        ("def show_proxy_detector_result", "def _build_history_tab"),
         ("def show_result", "def show_error"),
     ):
         body = source.split(start, 1)[1].split(end, 1)[0]
