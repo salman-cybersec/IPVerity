@@ -1307,8 +1307,8 @@ def _normalize_public_lookup_ip(value: str) -> str:
         address = ipaddress.ip_address(candidate)
     except ValueError as exc:
         raise ValueError("Enter a valid IPv4 or IPv6 address.") from exc
-    if not address.is_global:
-        raise ValueError("Only public, globally routable IP addresses can be analyzed.")
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        raise ValueError("Only public, globally routable unicast IP addresses can be analyzed.")
     return address.compressed
 
 
