@@ -15,8 +15,9 @@ def test_application_metadata_and_about_dialog_are_available():
     assert "from ipverity.build_config import APP_VERSION" in source
     assert 'setOrganizationName("CypherX Samii Company")' in source
     assert 'setApplicationVersion(APP_VERSION)' in source
-    assert 'utility_link("&About", self.show_about)' in source
-    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
+    assert 'utility_link("&About", lambda: self._open_footer_info_page("About"))' in source
+    assert 'utility_link("&User Guide", lambda: self._open_footer_info_page("User Guide"))' in source
+    assert "def _open_footer_info_page(self, page_name: str)" in source
     assert "def show_about(self)" in source
     assert "Lookup history and preferences are stored locally" in source
 
@@ -1362,7 +1363,9 @@ def test_dashboard_refresh_analytics_reject_invalid_snapshot_shape():
 
 def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert "class HoverMenuButton(QToolButton)" in source
+    assert "button = AnimatedNavigationButton()" in source
+    assert "button.setMenu(menu)" in source
+    assert "def add_group_nav(" in source
     assert 'add_group_nav("IP Lookup"' in source
     assert 'add_group_nav("Bulk Proxy"' in source
     assert 'add_group_nav("Email Validator"' in source
@@ -1418,7 +1421,7 @@ def test_globe_uses_public_domain_country_boundaries_and_labels():
 
 def test_navigation_user_guide_link_opens_compact_dialog():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
+    assert 'utility_link("&User Guide", lambda: self._open_footer_info_page("User Guide"))' in source
     assert "def _show_user_guide_dialog(self)" in source
     assert "Export Guide with Screenshots (PDF)" in source
 

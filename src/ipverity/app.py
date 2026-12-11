@@ -6,6 +6,7 @@ import asyncio
 import base64
 import csv
 import html
+import ipaddress
 import logging
 import logging.handlers
 import math
@@ -2524,6 +2525,7 @@ class BulkEmailCheckWorker(QObject):
             self.failed.emit(str(exc)[:220])
 
 
+
 class HoverMenuButton(QToolButton):
     """Navigation menu that opens when the pointer reaches its tab."""
 
@@ -3495,14 +3497,21 @@ class MainWindow(QMainWindow):
             link.setStyleSheet("QPushButton { color:#52647a; border:0; padding:2px 7px; font-size:10px; } QPushButton:hover { color:#b91c1c; text-decoration:underline; }")
             link.clicked.connect(callback)
             utility_row.addWidget(link)
-        utility_link("&About", self.show_about)
-        utility_link("&Privacy", self.show_policy_notice)
-        utility_link("&Terms", self.show_policy_notice)
-        utility_link("&Contact", self.show_contact_dialog)
-        utility_link("&User Guide", self._show_user_guide_dialog)
+        utility_link("&About", lambda: self._open_footer_info_page("About"))
+        utility_link("&Privacy", lambda: self._open_footer_info_page("Privacy"))
+        utility_link("&Terms", lambda: self._open_footer_info_page("Terms"))
+        utility_link("&Contact", lambda: self._open_footer_info_page("Contact"))
+        utility_link("&User Guide", lambda: self._open_footer_info_page("User Guide"))
         utility_row.addStretch(1)
         root_layout.addLayout(utility_row)
         root_layout.addWidget(tabs)
+        footer = QLabel(
+            f"© 2026 CypherX Samii Company. All rights reserved.  |  "
+            f"IPVerity {APP_VERSION}  |  Support: cypherXSamii@gmail.com  |  WhatsApp: +92 339 3817860"
+        )
+        footer.setObjectName("appFooter")
+        footer.setWordWrap(True)
+        root_layout.addWidget(footer)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
         support_quick_button.raise_()
@@ -3928,6 +3937,125 @@ class MainWindow(QMainWindow):
         close_button.clicked.connect(dialog.accept)
         layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
         dialog.exec()
+
+    def _open_footer_info_page(self, page_name: str) -> None:
+        """Open the dedicated About, policy, contact or guide page from the footer."""
+        page_names = ("About", "Privacy", "Terms", "Contact", "User Guide")
+        if page_name not in page_names:
+            return
+        dialog = getattr(self, "_footer_info_dialog", None)
+        if dialog is None:
+            dialog = QDialog(self)
+            dialog.setWindowTitle("IPVerity | Company & Information")
+            dialog.setWindowIcon(self.windowIcon())
+            dialog.resize(920, 720)
+            dialog.setMinimumSize(680, 520)
+            dialog_layout = QVBoxLayout(dialog)
+            tabs = QTabWidget(dialog)
+            self._footer_info_page_indices: dict[str, int] = {}
+
+            about_html = (
+                "<h1>IPVerity</h1><h3>IP Intelligence &amp; Quality Analysis</h3>"
+                "<p>Check. Analyze. Trust.</p>"
+                "<p>Published by <b>CypherX Samii Company</b>, an IT solutions and cybersecurity company.</p>"
+                f"<p><b>Application version:</b> {html.escape(APP_VERSION)}</p>"
+                "<p>IPVerity combines network ownership, location, reputation and privacy indicators "
+                "into an explainable assessment. Risk estimates and geolocation are indicators, not proof.</p>"
+                "<p>© 2026 CypherX Samii Company. All rights reserved.</p>"
+            )
+            privacy_markdown = """# IPVerity Privacy Notice
+
+_Last updated: 10 December 2026_
+
+## Data stored on your computer
+IPVerity stores scan history, reports, preferences and support conversation history locally on this computer. Local scan history is not automatically synchronized between installations.
+
+## Online lookups and checks
+When you perform an online lookup or check, the relevant IP address, proxy endpoint or email address may be sent to the external services needed to provide the requested result. Each external service has its own data-handling practices.
+
+## Online support
+Support messages and relevant recent conversation context may be processed by IPVerity's online support service to generate a reply. Conversations are also saved locally. Do not enter passwords, activation keys, private credentials or payment information in support messages.
+
+## Support ticket follow-up
+When a ticket is closed or escalated, the transcript and contact details you supplied may be sent to the IPVerity support team for follow-up.
+
+## Device and license authorization
+Some online features require an activated installation. The licensing service may process an installation identifier, activation status, plan and expiry information to provide licensed services and enforce device limits.
+
+## Retention and deletion
+Local records remain until you clear them, remove application data, or the storage device is reset or fails. Information sent to external services may be retained under their own policies.
+
+## Contact
+Email: cypherXSamii@gmail.com  
+WhatsApp: +92 339 3817860
+"""
+            terms_markdown = """# IPVerity Terms of Use
+
+_Last updated: 10 December 2026_
+
+## Acceptable use
+IPVerity is an IP and proxy intelligence utility. You are responsible for ensuring that you own or are authorized to assess every proxy, IP address, system and network you submit. Do not use the application to violate law, access systems without permission, or infringe another person's rights.
+
+## Results and availability
+Information may be incomplete, delayed, unavailable or inaccurate. Risk estimates and classifications are indicators, not proof. Do not rely on IPVerity as the sole basis for a consequential decision.
+
+## Local data
+Scan history, reports, preferences and support conversation history are designed to be stored locally on this computer and are not automatically synchronized to other installations. You are responsible for device security and backups.
+
+## Support conversation handling
+Support messages and replies may be saved locally. When a ticket is closed or escalated, the transcript and contact details you supplied may be sent to the IPVerity support team. Do not submit passwords, activation keys, private credentials or payment information in support messages.
+
+## Activation
+Certain licensed features require the installation to be activated by IPVerity. Activation is service authorization and may be restricted to one device under the license issued to you.
+
+## Contact
+Email: cypherXSamii@gmail.com  
+WhatsApp: +92 339 3817860
+"""
+            contact_html = (
+                "<h1>Contact IPVerity Support</h1>"
+                "<p><b>Publisher:</b> CypherX Samii Company</p>"
+                "<p><b>Email:</b> <a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a></p>"
+                "<p><b>WhatsApp:</b> <a href='https://wa.me/923393817860'>+92 339 3817860</a></p>"
+                "<p>When requesting help, include the application version, Windows version, page name and exact error. "
+                "Never send passwords, private credentials or proxy account details.</p>"
+            )
+            guide_source = self.help_page_widget.widget() if hasattr(self, "help_page_widget") else None
+            guide_editor = guide_source.findChild(QTextEdit) if guide_source is not None else None
+
+            for label in page_names:
+                page = QWidget()
+                page_layout = QVBoxLayout(page)
+                viewer = QTextEdit()
+                viewer.setReadOnly(True)
+                viewer.setAcceptRichText(True)
+                viewer.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
+                if label == "About":
+                    viewer.setHtml(about_html)
+                elif label == "Privacy":
+                    viewer.setMarkdown(privacy_markdown)
+                elif label == "Terms":
+                    viewer.setMarkdown(terms_markdown)
+                elif label == "Contact":
+                    viewer.setHtml(contact_html)
+                elif guide_editor is not None and guide_editor.toHtml().strip():
+                    viewer.setHtml(guide_editor.toHtml())
+                else:
+                    viewer.setPlainText("The User Guide is currently unavailable. Please contact IPVerity Support.")
+                page_layout.addWidget(viewer)
+                self._footer_info_page_indices[label] = tabs.addTab(page, label)
+
+            dialog_layout.addWidget(tabs, 1)
+            close_button = QPushButton("Close")
+            close_button.clicked.connect(dialog.accept)
+            dialog_layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
+            self._footer_info_dialog = dialog
+            self._footer_info_tabs = tabs
+
+        self._footer_info_tabs.setCurrentIndex(self._footer_info_page_indices[page_name])
+        self._footer_info_dialog.show()
+        self._footer_info_dialog.raise_()
+        self._footer_info_dialog.activateWindow()
 
     def show_about(self) -> None:
         QMessageBox.about(
@@ -8619,13 +8747,30 @@ class MainWindow(QMainWindow):
         layout.addWidget(description)
         search_row = QHBoxLayout()
         self.ip_input = QLineEdit()
+        self.ip_input.setClearButtonEnabled(True)
+        self.ip_input.setAccessibleName("Public IPv4 or IPv6 address")
+        self.ip_input.setMaxLength(64)
         self.ip_input.setPlaceholderText("Enter public IPv4 or IPv6 address")
+        self.ip_input.setToolTip("Enter one public IPv4 or IPv6 address. Private and reserved addresses are not queried.")
         self.ip_input.returnPressed.connect(self.start_lookup)
         self.lookup_button = QPushButton("Analyze IP")
+        self.lookup_button.setAccessibleName("Analyze IP address")
+        self.lookup_button.setToolTip("Run a consolidated IP intelligence lookup.")
         self.lookup_button.clicked.connect(self.start_lookup)
+        self.lookup_copy_button = QPushButton("Copy result")
+        self.lookup_copy_button.setAccessibleName("Copy latest consolidated IP report")
+        self.lookup_copy_button.setToolTip("Copy the latest complete user-facing IP assessment.")
+        self.lookup_copy_button.setEnabled(False)
+        self.lookup_copy_button.clicked.connect(self._copy_latest_lookup_summary)
         search_row.addWidget(self.ip_input, 1)
         search_row.addWidget(self.lookup_button)
-        layout.addLayout(search_row)
+        search_row.addWidget(self.lookup_copy_button)
+        lookup_input_panel = QFrame()
+        lookup_input_panel.setObjectName("panel")
+        lookup_input_layout = QVBoxLayout(lookup_input_panel)
+        lookup_input_layout.setContentsMargins(14, 12, 14, 12)
+        lookup_input_layout.addLayout(search_row)
+        layout.addWidget(lookup_input_panel)
         self.status = QLabel("Ready — enter an IP address to begin.")
         self.status.setObjectName("muted")
         layout.addWidget(self.status)
@@ -8942,7 +9087,12 @@ class MainWindow(QMainWindow):
             "# Supports URI, IP:PORT, USER:PASS@HOST:PORT, HOST:PORT:USER:PASS and IPv6"
         )
         self.proxy_input.setMinimumHeight(130)
+        self.proxy_input.setAccessibleName("Authorized proxy endpoints, one per line")
         layout.addWidget(self.proxy_input)
+        self.proxy_input_summary = QLabel("0 entries detected · plan and service limits are checked before starting.")
+        self.proxy_input_summary.setObjectName("muted")
+        layout.addWidget(self.proxy_input_summary)
+        self.proxy_input.textChanged.connect(self._update_proxy_input_summary)
 
         controls.addWidget(QLabel("Default protocol"))
         self.proxy_default_protocol = QComboBox()
@@ -9072,7 +9222,38 @@ class MainWindow(QMainWindow):
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
         controls.addWidget(self.proxy_pdf_button)
+        export_actions = (
+            self.proxy_export_button,
+            self.proxy_working_export_button,
+            self.proxy_quality_export_button,
+            self.proxy_quality_pdf_button,
+            self.proxy_output_format,
+            self.proxy_copy_working_button,
+            self.proxy_adspower_export_button,
+            self.proxy_failed_export_button,
+            self.proxy_failure_summary_button,
+            self.proxy_failed_pdf_button,
+            self.proxy_pdf_button,
+        )
+        actions_widget = QWidget()
+        actions_layout = QGridLayout(actions_widget)
+        actions_layout.setContentsMargins(4, 4, 4, 4)
+        actions_layout.setHorizontalSpacing(8)
+        actions_layout.setVerticalSpacing(8)
+        for index, action_widget in enumerate(export_actions):
+            controls.removeWidget(action_widget)
+            actions_layout.addWidget(action_widget, index // 3, index % 3)
+        actions_panel = QFrame()
+        actions_panel.setObjectName("panel")
+        actions_panel_layout = QVBoxLayout(actions_panel)
+        actions_panel_layout.setContentsMargins(10, 6, 10, 6)
+        actions_heading = QLabel("Export & copy results")
+        actions_heading.setObjectName("muted")
+        actions_panel_layout.addWidget(actions_heading)
+        actions_panel_layout.addWidget(actions_widget)
+
         layout.addLayout(controls)
+        layout.addWidget(actions_panel)
 
         self.proxy_status = QLabel("Ready — only test proxies you are authorized to assess.")
         self.proxy_status.setObjectName("muted")
@@ -9557,11 +9738,27 @@ class MainWindow(QMainWindow):
         self._thread = None
 
     def start_lookup(self) -> None:
+        if not self.lookup_button.isEnabled():
+            return
         address = self.ip_input.text().strip()
         if not address:
             self.status.setText("Enter an IP address first.")
+            self.ip_input.setFocus()
             return
+        try:
+            parsed_address = ipaddress.ip_address(address)
+        except ValueError:
+            self.status.setText("Enter a valid IPv4 or IPv6 address.")
+            self.ip_input.setFocus()
+            return
+        if not parsed_address.is_global:
+            self.status.setText("Only public, globally routable IP addresses can be analyzed.")
+            self.ip_input.setFocus()
+            return
+        address = parsed_address.compressed
+        self.ip_input.setText(address)
         self.lookup_button.setEnabled(False)
+        self.lookup_copy_button.setEnabled(False)
         self.status.setText("Checking IP intelligence, network ownership and RDAP registration…")
         try:
             api_key = get_abuseipdb_key()
@@ -10036,6 +10233,7 @@ class MainWindow(QMainWindow):
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
+        self.lookup_copy_button.setEnabled(True)
         self._start_lookup_history_save(result)
         while self.result_layout.count():
             item = self.result_layout.takeAt(0)
@@ -10185,6 +10383,25 @@ class MainWindow(QMainWindow):
             "Residential proxy detected": result.get("is_residential_proxy"),
             "Anycast": result.get("is_anycast"),
         })
+        proxycheck = result.get("proxycheck")
+        if isinstance(proxycheck, dict) and proxycheck.get("status") == "available":
+            operator = proxycheck.get("operator")
+            if isinstance(operator, dict) and operator.get("name"):
+                lines.append(f"Network operator: {operator['name']}")
+            for key, label in (
+                ("risk_score", "Additional network risk score"),
+                ("confidence", "Additional detection confidence"),
+                ("network_type", "Additional network allocation"),
+                ("is_anonymous", "Anonymous infrastructure"),
+                ("is_scraper", "Scraper indicator"),
+                ("is_compromised", "Compromised infrastructure indicator"),
+                ("warning", "Network intelligence warning"),
+            ):
+                value = proxycheck.get(key)
+                if value is not None and value != "":
+                    if isinstance(value, bool):
+                        value = "Detected" if value else "Not detected"
+                    lines.append(f"{label}: {value}")
         reputation = result.get("reputation")
         if isinstance(reputation, dict):
             self._add_community_reputation_evidence(reputation)
@@ -10201,6 +10418,96 @@ class MainWindow(QMainWindow):
 
 
 
+
+    def _copy_latest_lookup_summary(self) -> None:
+        """Copy the consolidated user-facing IP assessment without raw provider payloads."""
+        result = getattr(self, "_last_lookup_result", None)
+        if not isinstance(result, dict) or not result:
+            return
+        fields = (
+            ("ip", "IP address"),
+            ("version", "IP version"),
+            ("checked_at", "Checked at (UTC)"),
+            ("risk_score", "IPVerity risk score"),
+            ("quality_level", "Risk classification"),
+            ("risk_summary", "Assessment summary"),
+            ("risk_method", "Assessment method"),
+            ("risk_disclaimer", "Assessment limitation"),
+            ("continent", "Continent"),
+            ("country", "Country"),
+            ("country_code", "Country code"),
+            ("region", "Region / State"),
+            ("region_code", "Region code"),
+            ("city", "City"),
+            ("postal", "Postal code"),
+            ("capital", "Capital"),
+            ("timezone", "Timezone"),
+            ("latitude", "Latitude"),
+            ("longitude", "Longitude"),
+            ("calling_code", "Calling code"),
+            ("isp", "Internet service provider"),
+            ("organization", "Company / Organization"),
+            ("asn", "ASN"),
+            ("asn_number", "ASN number"),
+            ("network", "Network"),
+            ("domain", "Domain"),
+            ("ip_range", "IP range"),
+            ("hostname", "Hostname"),
+            ("hosted_domains", "Hosted domains"),
+            ("as_type", "AS type"),
+            ("network_name", "Registered network name"),
+            ("network_owner", "Network owner / registrant"),
+            ("network_handle", "Network handle"),
+            ("network_type", "Network allocation type"),
+            ("rdap_cidr", "Registered CIDR"),
+            ("network_start_address", "Registered range start"),
+            ("network_end_address", "Registered range end"),
+            ("parent_network", "Parent network"),
+            ("allocation_date", "Allocation / registration date"),
+            ("last_network_update", "Last network record update"),
+            ("rdap_status", "RDAP record status"),
+            ("rdap_registry", "RDAP registry"),
+            ("abuse_contact", "Abuse contact"),
+            ("provider_count", "Checks completed"),
+            ("comparison_status", "Evidence consistency"),
+            ("provider_field_coverage_summary", "Coverage summary"),
+            ("verification_coverage", "Verification coverage"),
+            ("is_proxy", "Proxy detected"),
+            ("proxy_type", "Proxy type"),
+            ("is_vpn", "VPN detected"),
+            ("is_tor", "Tor detected"),
+            ("is_hosting", "Hosting detected"),
+            ("is_residential_proxy", "Residential proxy detected"),
+        )
+        lines = ["IPVerity — IP Intelligence & Quality Analysis"]
+        for key, label in fields:
+            value = result.get(key)
+            if value is None or value == "":
+                continue
+            if isinstance(value, bool):
+                value = "Detected" if value else "Not detected"
+            elif isinstance(value, (list, tuple)):
+                value = ", ".join(str(item) for item in value if item not in (None, ""))
+            lines.append(f"{label}: {value}")
+        for key, label in (
+            ("risk_reasons", "Assessment findings"),
+            ("risk_evidence_notes", "Evidence limitations"),
+        ):
+            values = result.get(key)
+            if isinstance(values, (list, tuple)) and values:
+                lines.append(f"{label}: " + " | ".join(str(item) for item in values))
+        reputation = result.get("reputation")
+        if isinstance(reputation, dict):
+            for key, label in (
+                ("status", "Reputation status"),
+                ("evidence_count", "Reputation evidence count"),
+                ("abuse_confidence_score", "Abuse confidence score"),
+            ):
+                value = reputation.get(key)
+                if value not in (None, ""):
+                    lines.append(f"{label}: {value}")
+        QApplication.clipboard().setText("\n".join(lines))
+        self.statusBar().showMessage("Consolidated IP lookup summary copied to clipboard.", 5000)
 
     def export_ip_lookup_csv_report(self) -> None:
         if not self._last_lookup_result:
@@ -10235,6 +10542,7 @@ class MainWindow(QMainWindow):
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
         self.lookup_button.setEnabled(True)
+        self.lookup_copy_button.setEnabled(bool(self._last_lookup_result))
 
 
     def _reset_lookup_history_page(self, *_args: Any) -> None:
@@ -10635,6 +10943,19 @@ class MainWindow(QMainWindow):
         self.auth_proxy_status.setText(
             "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
         )
+
+    def _update_proxy_input_summary(self) -> None:
+        """Show a lightweight input count without parsing or starting network work."""
+        raw = self.proxy_input.toPlainText()
+        count = count_proxy_batch_entries(raw)
+        if count > 5000:
+            self.proxy_input_summary.setText(
+                f"{count:,} non-empty entries detected · hard maximum 5,000; plan and service limits may be lower."
+            )
+        else:
+            self.proxy_input_summary.setText(
+                f"{count:,} non-empty entries detected · plan and service limits are checked before starting."
+            )
 
     def start_proxy_check(self, resume: bool = False) -> None:
         if not resume:
