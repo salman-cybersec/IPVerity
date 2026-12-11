@@ -131,14 +131,16 @@ def test_daily_proxy_analytics_exposes_csv_export_action():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'QPushButton("Export analytics CSV")' in source
     assert "def export_proxy_quality_analytics(self)" in source
-    assert "export_proxy_quality_analytics_csv(report, path)" in source
+    worker = source.split("class _ReportExportWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
+    assert "export_proxy_quality_analytics_csv(report, self.path)" in worker
 
 
 def test_daily_proxy_analytics_exposes_pdf_export_action():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert 'QPushButton("Export analytics PDF")' in source
     assert "def export_proxy_quality_analytics_pdf(self)" in source
-    assert "export_proxy_quality_analytics_pdf(report, path, period=period)" in source
+    worker = source.split("class _ReportExportWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
+    assert "export_proxy_quality_analytics_pdf(report, self.path, period=period)" in worker
 
 
 
@@ -724,8 +726,11 @@ def test_dashboard_investigation_export_buttons_and_handlers_are_connected():
     assert "self.dashboard_investigation_pdf_button = QPushButton" in source
     assert "self.export_dashboard_investigation_csv" in source
     assert "self.export_dashboard_investigation_pdf" in source
-    assert "export_dashboard_investigation_csv(investigation, comparison, path, case)" in source
-    assert "export_dashboard_investigation_pdf(investigation, comparison, path, case)" in source
+    worker = source.split("class _ReportExportWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
+    assert "export_dashboard_investigation_csv(" in worker
+    assert "export_dashboard_investigation_pdf(" in worker
+    assert 'self.payload["investigation"]' in worker
+    assert 'self.payload.get("case")' in worker
 
 
 
@@ -761,8 +766,10 @@ def test_dashboard_investigation_case_notes_workspace_is_connected():
 def test_dashboard_investigation_exports_include_selected_ip_case_notes():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "case = get_investigation_case(str(selected_ip))" in source
-    assert "export_dashboard_investigation_csv(investigation, comparison, path, case)" in source
-    assert "export_dashboard_investigation_pdf(investigation, comparison, path, case)" in source
+    worker = source.split("class _ReportExportWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
+    assert "export_dashboard_investigation_csv(" in worker
+    assert "export_dashboard_investigation_pdf(" in worker
+    assert 'self.payload.get("case")' in worker
 
 
 
