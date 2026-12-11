@@ -184,6 +184,7 @@ def test_dashboard_snapshot_skips_non_object_and_malformed_history_rows(tmp_path
     assert snapshot["proxy_checks"] == 2
     assert snapshot["working"] == 1
     assert snapshot["failed"] == 1
+    assert snapshot["working"] + snapshot["failed"] <= snapshot["proxy_checks"]
     assert len(snapshot["recent_activity"]) == 2
     assert {item["type"] for item in snapshot["recent_activity"]} == {"IP lookup", "Proxy check"}
 
