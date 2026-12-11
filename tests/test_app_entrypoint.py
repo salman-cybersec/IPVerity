@@ -752,21 +752,23 @@ def test_dashboard_investigation_case_notes_workspace_is_connected():
     assert 'QLabel("Investigation case notes")' in source
     assert 'self.dashboard_case_notes = QTextEdit()' in source
     assert 'self._dashboard_selected_case = None' in source
-    assert 'self._dashboard_selected_case = case' in source
+    assert 'self._dashboard_selected_case = result' in source
     assert 'case_text = f' in source
     assert 'Case: Not created' in source
     assert 'self.dashboard_case_status = QComboBox()' in source
     assert 'save_case_button.clicked.connect(self.save_dashboard_investigation_case)' in source
-    assert 'get_investigation_case(ip)' in source
-    assert 'save_investigation_case(' in source
+    case_worker = source.split('class _InvestigationCaseWorker', 1)[1].split('class _LookupHistorySaveWorker', 1)[0]
+    assert 'get_investigation_case(self.ip)' in case_worker
+    assert 'save_investigation_case(self.ip, self.status, self.notes)' in case_worker
     assert 'self._refresh_dashboard_case_notes(str(selected_ip))' in source
     assert 'Stored locally on this computer.' in source
 
 
 def test_dashboard_investigation_exports_include_selected_ip_case_notes():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert "case = get_investigation_case(str(selected_ip))" in source
     worker = source.split("class _ReportExportWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
+    assert 'get_investigation_case(str(self.payload["investigation"]["ip"]))' in worker
+    assert '"load_case": True' in source
     assert "export_dashboard_investigation_csv(" in worker
     assert "export_dashboard_investigation_pdf(" in worker
     assert 'self.payload.get("case")' in worker
