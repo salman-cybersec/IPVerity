@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import ipaddress
 import json
 import os
@@ -481,7 +482,18 @@ def dashboard_snapshot(
         ).fetchall()
 
     risk = {"low": 0, "medium": 0, "high": 0, "unknown": 0}
-    activity: list[dict[str, Any]] = []
+    activity_heap: list[tuple[str, int, dict[str, Any]]] = []
+    activity_sequence = 0
+
+    def retain_activity(item: dict[str, Any]) -> None:
+        nonlocal activity_sequence
+        timestamp = str(item.get("time", ""))
+        entry = (timestamp, -activity_sequence, item)
+        activity_sequence += 1
+        if len(activity_heap) < 10:
+            heapq.heappush(activity_heap, entry)
+        elif entry[:2] > activity_heap[0][:2]:
+            heapq.heapreplace(activity_heap, entry)
     for raw_json, checked_at in proxy_rows:
         try:
             item = json.loads(raw_json)
@@ -498,7 +510,7 @@ def dashboard_snapshot(
             else:
                 level = "low" if score <= 30 else "medium" if score <= 69 else "high"
         risk[level] += 1
-        activity.append({
+        retain_activity({
             "time": checked_at, "type": "Proxy check",
             "target": item.get("proxy", "Proxy"), "status": item.get("status", "unknown"),
             "detail": item.get("exit_ip") or item.get("error_code") or "—",
@@ -511,12 +523,12 @@ def dashboard_snapshot(
             continue
         if not isinstance(item, dict):
             continue
-        activity.append({
+        retain_activity({
             "time": item.get("checked_at", ""), "type": "IP lookup",
             "target": item.get("ip", "IP address"), "status": "Completed",
             "detail": item.get("source", "—"),
         })
-    activity.sort(key=lambda item: str(item.get("time", "")), reverse=True)
+    recent_activity = [entry[2] for entry in sorted(activity_heap, key=lambda entry: entry[:2], reverse=True)]
     return {
         "period": period,
         "ip_lookups": int(ip_total),
@@ -524,7 +536,7 @@ def dashboard_snapshot(
         "working": int(working),
         "failed": int(failed),
         "risk": risk,
-        "recent_activity": activity[:10],
+        "recent_activity": recent_activity,
     }
 
 
