@@ -5672,8 +5672,7 @@ class MainWindow(QMainWindow):
         ordered = sorted(latest_by_ip, key=lambda address: latest_by_ip[address], reverse=True)
         self.dashboard_investigation_ip.blockSignals(True)
         self.dashboard_investigation_ip.clear()
-        for address in ordered:
-            self.dashboard_investigation_ip.addItem(address, address)
+        self.dashboard_investigation_ip.addItems(ordered)
         if selected in ordered:
             self.dashboard_investigation_ip.setCurrentIndex(ordered.index(selected))
         self.dashboard_investigation_ip.blockSignals(False)
@@ -5683,8 +5682,7 @@ class MainWindow(QMainWindow):
                 current = selector.currentData()
                 selector.blockSignals(True)
                 selector.clear()
-                for address in ordered:
-                    selector.addItem(address, address)
+                selector.addItems(ordered)
                 if current in ordered:
                     selector.setCurrentIndex(ordered.index(current))
                 selector.blockSignals(False)
