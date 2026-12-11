@@ -5766,6 +5766,8 @@ class MainWindow(QMainWindow):
         """Render the selected IP's saved network evidence and lookup history."""
         if not hasattr(self, "dashboard_investigation_details"):
             return
+        # Cancel any older queued rows before applying a new selection or empty state.
+        self._start_dashboard_investigation_table_render([])
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
             self._refresh_dashboard_case_notes(None)
