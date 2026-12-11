@@ -1236,7 +1236,7 @@ class LookupWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None, ffraud_api_key: str | None = None, proxycheck_api_key: str | None = None) -> None:
+    def __init__(self, address: str, timeout: int = 10, api_key: str | None = None, ipqs_api_key: str | None = None, ffraud_api_key: str | None = None, proxycheck_api_key: str | None = None, service_url: str | None = None) -> None:
         super().__init__()
         self.address = address
         self.timeout = timeout
@@ -1244,9 +1244,7 @@ class LookupWorker(QObject):
         self.ipqs_api_key = ipqs_api_key
         self.ffraud_api_key = ffraud_api_key
         self.proxycheck_api_key = proxycheck_api_key
-        service_url = str(load_preferences().get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL).strip()
-        if service_url:
-            os.environ["IPVERITY_SERVICE_URL"] = service_url
+        self.service_url = str(service_url or DEFAULT_PRIVATE_SERVICE_URL).strip()
 
     def run(self) -> None:
         try:
@@ -1269,7 +1267,7 @@ class LookupWorker(QObject):
                     try:
                         device_token = get_private_device_token()
                         if device_token:
-                            return lookup_central_ffraud(self.address, device_token=device_token)
+                            return lookup_central_ffraud(self.address, device_token=device_token, service_url=self.service_url)
                     except Exception:
                         # If the private service is not enrolled/available, retain
                         # the existing public or locally configured FFraud path.
@@ -1582,9 +1580,10 @@ class NewsFeedWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, device_token: str | None = None) -> None:
+    def __init__(self, device_token: str | None = None, service_url: str | None = None) -> None:
         super().__init__()
         self.device_token = device_token
+        self.service_url = str(service_url or DEFAULT_PRIVATE_SERVICE_URL).strip()
 
     def _attach_original_images(self, payload: dict[str, Any]) -> None:
         """Fetch a small number of publisher-provided thumbnails off the UI thread."""
@@ -1605,11 +1604,10 @@ class NewsFeedWorker(QObject):
     def run(self) -> None:
         try:
             if self.device_token:
-                service_url = str(load_preferences().get("private_service_url", "")).strip()
-                if service_url:
-                    os.environ["IPVERITY_SERVICE_URL"] = service_url
                 try:
-                    payload = fetch_central_security_news(device_token=self.device_token)
+                    payload = fetch_central_security_news(
+                        device_token=self.device_token, service_url=self.service_url,
+                    )
                     payload["delivery"] = "shared"
                     self._attach_original_images(payload)
                     self.finished.emit(payload)
@@ -4235,7 +4233,10 @@ class MainWindow(QMainWindow):
         self.news_refresh_button.setEnabled(False)
         self.news_status.setText("Checking cybersecurity news feeds…")
         thread = QThread(self)
-        worker = NewsFeedWorker(device_token=get_private_device_token())
+        worker = NewsFeedWorker(
+            device_token=get_private_device_token(),
+            service_url=self.preferences.get("private_service_url"),
+        )
         self._news_thread = thread
         self._news_worker = worker
         worker.moveToThread(thread)
@@ -7162,7 +7163,7 @@ class MainWindow(QMainWindow):
         except CredentialStoreError:
             proxycheck_api_key = None
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key, self.preferences.get("private_service_url")),
             self.show_proxy_detector_result,
             self.show_proxy_detector_error,
         )
@@ -8045,7 +8046,7 @@ class MainWindow(QMainWindow):
             proxycheck_api_key = None
             self.settings_status.setText(str(exc))
         self._start_thread(
-            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key),
+            LookupWorker(address, self.preferences["lookup_timeout"], api_key, ipqs_api_key, ffraud_api_key, proxycheck_api_key, self.preferences.get("private_service_url")),
             self.show_result,
             self.show_error,
         )
