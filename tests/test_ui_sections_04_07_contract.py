@@ -86,8 +86,8 @@ def test_bulk_proxy_export_actions_scroll_instead_of_overflowing_the_run_control
     )[0]
     assert "export_actions = (" in proxy_ui
     assert "controls.removeWidget(action_widget)" in proxy_ui
-    assert "actions_scroll.setWidgetResizable(False)" in proxy_ui
-    assert "ScrollBarAsNeeded" in proxy_ui
+    assert "actions_layout = QGridLayout(actions_widget)" in proxy_ui
+    assert "index // 3, index % 3" in proxy_ui
     assert 'actions_heading = QLabel("Export & copy results")' in proxy_ui
     assert "layout.addWidget(actions_panel)" in proxy_ui
 
