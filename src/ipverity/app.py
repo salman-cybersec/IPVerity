@@ -6,6 +6,7 @@ import asyncio
 import base64
 import csv
 import html
+import ipaddress
 import logging
 import logging.handlers
 import math
@@ -1293,6 +1294,22 @@ class LocationMapWorker(QThread):
             self.loaded.emit(canvas)
         except Exception:
             self.failed.emit("The map tiles could not be loaded.")
+
+
+def _normalize_public_lookup_ip(value: str) -> str:
+    """Validate and canonicalize a globally routable IPv4 or IPv6 address."""
+    if not isinstance(value, str):
+        raise ValueError("Enter a valid IPv4 or IPv6 address.")
+    candidate = value.strip()
+    if not candidate:
+        raise ValueError("Enter an IP address first.")
+    try:
+        address = ipaddress.ip_address(candidate)
+    except ValueError as exc:
+        raise ValueError("Enter a valid IPv4 or IPv6 address.") from exc
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        raise ValueError("Only public, globally routable unicast IP addresses can be analyzed.")
+    return address.compressed
 
 
 def filter_lookup_history(
@@ -8661,13 +8678,30 @@ class MainWindow(QMainWindow):
         layout.addWidget(description)
         search_row = QHBoxLayout()
         self.ip_input = QLineEdit()
+        self.ip_input.setClearButtonEnabled(True)
+        self.ip_input.setAccessibleName("Public IPv4 or IPv6 address")
+        self.ip_input.setMaxLength(64)
         self.ip_input.setPlaceholderText("Enter public IPv4 or IPv6 address")
+        self.ip_input.setToolTip("Enter one public IPv4 or IPv6 address. Private and reserved addresses are not queried.")
         self.ip_input.returnPressed.connect(self.start_lookup)
         self.lookup_button = QPushButton("Analyze IP")
+        self.lookup_button.setAccessibleName("Analyze IP address")
+        self.lookup_button.setToolTip("Run a consolidated IP intelligence lookup.")
         self.lookup_button.clicked.connect(self.start_lookup)
+        self.lookup_copy_button = QPushButton("Copy result")
+        self.lookup_copy_button.setAccessibleName("Copy latest consolidated IP report")
+        self.lookup_copy_button.setToolTip("Copy the latest complete user-facing IP assessment.")
+        self.lookup_copy_button.setEnabled(False)
+        self.lookup_copy_button.clicked.connect(self._copy_latest_lookup_summary)
         search_row.addWidget(self.ip_input, 1)
         search_row.addWidget(self.lookup_button)
-        layout.addLayout(search_row)
+        search_row.addWidget(self.lookup_copy_button)
+        lookup_input_panel = QFrame()
+        lookup_input_panel.setObjectName("panel")
+        lookup_input_layout = QVBoxLayout(lookup_input_panel)
+        lookup_input_layout.setContentsMargins(14, 12, 14, 12)
+        lookup_input_layout.addLayout(search_row)
+        layout.addWidget(lookup_input_panel)
         self.status = QLabel("Ready — enter an IP address to begin.")
         self.status.setObjectName("muted")
         layout.addWidget(self.status)
@@ -9599,11 +9633,17 @@ class MainWindow(QMainWindow):
         self._thread = None
 
     def start_lookup(self) -> None:
-        address = self.ip_input.text().strip()
-        if not address:
-            self.status.setText("Enter an IP address first.")
+        if not self.lookup_button.isEnabled():
             return
+        try:
+            address = _normalize_public_lookup_ip(self.ip_input.text())
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            self.ip_input.setFocus()
+            return
+        self.ip_input.setText(address)
         self.lookup_button.setEnabled(False)
+        self.lookup_copy_button.setEnabled(False)
         self.status.setText("Checking IP intelligence, network ownership and RDAP registration…")
         try:
             api_key = get_abuseipdb_key()
@@ -10078,6 +10118,7 @@ class MainWindow(QMainWindow):
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
+        self.lookup_copy_button.setEnabled(True)
         self._start_lookup_history_save(result)
         while self.result_layout.count():
             item = self.result_layout.takeAt(0)
@@ -10277,6 +10318,94 @@ class MainWindow(QMainWindow):
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
         self.lookup_button.setEnabled(True)
+        self.lookup_copy_button.setEnabled(bool(getattr(self, "_last_lookup_result", None)))
+
+    def _copy_latest_lookup_summary(self) -> None:
+        """Copy the consolidated user-facing assessment without raw provider payloads."""
+        result = getattr(self, "_last_lookup_result", None)
+        if not isinstance(result, dict) or not result:
+            return
+        fields = (
+            ("ip", "IP address"),
+            ("version", "IP version"),
+            ("checked_at", "Checked at (UTC)"),
+            ("risk_score", "IPVerity risk score"),
+            ("quality_level", "Risk classification"),
+            ("risk_summary", "Assessment summary"),
+            ("risk_method", "Assessment method"),
+            ("risk_disclaimer", "Assessment limitation"),
+            ("continent", "Continent"),
+            ("country", "Country"),
+            ("country_code", "Country code"),
+            ("region", "Region / State"),
+            ("region_code", "Region code"),
+            ("city", "City"),
+            ("postal", "Postal code"),
+            ("capital", "Capital"),
+            ("timezone", "Timezone"),
+            ("latitude", "Latitude"),
+            ("longitude", "Longitude"),
+            ("isp", "Internet service provider"),
+            ("organization", "Company / Organization"),
+            ("asn", "ASN"),
+            ("asn_number", "ASN number"),
+            ("network", "Network"),
+            ("domain", "Domain"),
+            ("ip_range", "IP range"),
+            ("hostname", "Hostname"),
+            ("network_name", "Registered network name"),
+            ("network_owner", "Network owner / registrant"),
+            ("network_handle", "Network handle"),
+            ("network_type", "Network allocation type"),
+            ("rdap_cidr", "Registered CIDR"),
+            ("network_start_address", "Registered range start"),
+            ("network_end_address", "Registered range end"),
+            ("parent_network", "Parent network"),
+            ("allocation_date", "Allocation / registration date"),
+            ("last_network_update", "Last network record update"),
+            ("rdap_status", "RDAP record status"),
+            ("rdap_registry", "RDAP registry"),
+            ("abuse_contact", "Abuse contact"),
+            ("provider_count", "Checks completed"),
+            ("comparison_status", "Evidence consistency"),
+            ("provider_field_coverage_summary", "Coverage summary"),
+            ("verification_coverage", "Verification coverage"),
+            ("is_proxy", "Proxy detected"),
+            ("proxy_type", "Proxy type"),
+            ("is_vpn", "VPN detected"),
+            ("is_tor", "Tor detected"),
+            ("is_hosting", "Hosting detected"),
+            ("is_residential_proxy", "Residential proxy detected"),
+        )
+        lines = ["IPVerity — IP Intelligence & Quality Analysis"]
+        for key, label in fields:
+            value = result.get(key)
+            if value is None or value == "":
+                continue
+            if isinstance(value, bool):
+                value = "Detected" if value else "Not detected"
+            elif isinstance(value, (list, tuple)):
+                value = ", ".join(str(item) for item in value if item not in (None, ""))
+            lines.append(f"{label}: {value}")
+        for key, label in (
+            ("risk_reasons", "Assessment findings"),
+            ("risk_evidence_notes", "Evidence limitations"),
+        ):
+            values = result.get(key)
+            if isinstance(values, (list, tuple)) and values:
+                lines.append(f"{label}: " + " | ".join(str(item) for item in values))
+        reputation = result.get("reputation")
+        if isinstance(reputation, dict):
+            for key, label in (
+                ("status", "Reputation status"),
+                ("evidence_count", "Reputation evidence count"),
+                ("abuse_confidence_score", "Abuse confidence score"),
+            ):
+                value = reputation.get(key)
+                if value not in (None, ""):
+                    lines.append(f"{label}: {value}")
+        QApplication.clipboard().setText("\n".join(lines))
+        self.statusBar().showMessage("Consolidated IP lookup summary copied to clipboard.", 5000)
 
 
     def _reset_lookup_history_page(self, *_args: Any) -> None:

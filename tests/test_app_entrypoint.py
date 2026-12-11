@@ -1766,3 +1766,44 @@ def test_main_window_shows_cypherx_company_version_and_support_footer():
     assert "cypherXSamii@gmail.com" in build_ui
     assert "+92 339 3817860" in build_ui
     assert "root_layout.addWidget(footer)" in build_ui
+
+
+def test_lookup_normalizes_public_ipv4_and_ipv6_addresses():
+    from ipverity.app import _normalize_public_lookup_ip
+
+    assert _normalize_public_lookup_ip(" 8.8.8.8 ") == "8.8.8.8"
+    assert _normalize_public_lookup_ip("2001:4860:4860:0:0:0:0:8888") == "2001:4860:4860::8888"
+
+
+def test_lookup_rejects_invalid_and_non_global_addresses():
+    from ipverity.app import _normalize_public_lookup_ip
+
+    for value in ("", "not-an-ip", "192.168.1.1", "127.0.0.1", "169.254.1.1",
+                  "10.0.0.1", "224.0.0.1", "240.0.0.1", "2001:db8::1"):
+        try:
+            _normalize_public_lookup_ip(value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Expected {value!r} to be rejected")
+
+
+def test_lookup_ui_has_accessible_input_and_consolidated_copy_action():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    lookup_ui = source.split("def _build_lookup_tab", 1)[1].split(
+        "def _build_proxy_detector_tab", 1
+    )[0]
+    start_lookup = source.split("def start_lookup", 1)[1].split(
+        "def _add_result_section", 1
+    )[0]
+    copy_summary = source.split("def _copy_latest_lookup_summary", 1)[1].split(
+        "def _reset_lookup_history_page", 1
+    )[0]
+    assert "setClearButtonEnabled(True)" in lookup_ui
+    assert 'setAccessibleName("Public IPv4 or IPv6 address")' in lookup_ui
+    assert 'QPushButton("Copy result")' in lookup_ui
+    assert "_normalize_public_lookup_ip(self.ip_input.text())" in start_lookup
+    assert "if not self.lookup_button.isEnabled()" in start_lookup
+    assert "self.lookup_copy_button.setEnabled(True)" in source
+    assert "provider_results" not in copy_summary
+    assert "QApplication.clipboard().setText" in copy_summary
