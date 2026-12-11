@@ -19,6 +19,7 @@ def test_location_map_workers_are_owned_and_discovered_during_shutdown():
     assert "worker.finished.connect(worker.deleteLater)" in startup
     assert "self.findChildren(QThread)" in shutdown
     assert "worker.finished.connect(" in startup
+    assert "worker.start()" in startup
     assert 'setattr(self, "_location_map_worker", None)' in startup
 
 
