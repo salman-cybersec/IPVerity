@@ -5851,9 +5851,11 @@ class MainWindow(QMainWindow):
         worker.finished.connect(lambda current=worker: self._finish_proxy_history_save(current))
         worker.finished.connect(worker.deleteLater)
         if context == "auth" and hasattr(self, "auth_proxy_status"):
-            self.auth_proxy_status.setText("Proxy checks complete. Saving local history in the background…")
+            self.auth_proxy_status.setText(self.auth_proxy_status.text() + " · Saving history…")
         elif hasattr(self, "proxy_status"):
-            self.proxy_status.setText("Proxy checks complete. Saving local history in the background…")
+            current_text = self.proxy_status.text()
+            if "History save: pending" not in current_text:
+                self.proxy_status.setText(current_text + " · Saving history…")
         worker.start()
 
     def _proxy_history_save_succeeded(
@@ -5866,15 +5868,23 @@ class MainWindow(QMainWindow):
         self.refresh_proxy_analytics()
         if context == "auth" and hasattr(self, "auth_proxy_status"):
             self.auth_proxy_status.setText(
-                self.auth_proxy_status.text() + f" · Saved locally: {count:,} records"
-            )
-        elif hasattr(self, "proxy_status"):
-            self.proxy_status.setText(
-                self.proxy_status.text().replace(
-                    "Saving local history in the background…",
-                    f"Saved locally: {count:,} records",
+                self.auth_proxy_status.text().replace(
+                    "Saving history…", f"Saved locally: {count:,} records"
                 )
             )
+        elif hasattr(self, "proxy_status"):
+            current_text = self.proxy_status.text()
+            if "History save: pending" in current_text:
+                current_text = current_text.replace(
+                    "History save: pending", f"Saved locally: {count:,} records"
+                )
+            elif "Saving history…" in current_text:
+                current_text = current_text.replace(
+                    "Saving history…", f"Saved locally: {count:,} records"
+                )
+            else:
+                current_text += f" · Saved locally: {count:,} records"
+            self.proxy_status.setText(current_text)
 
     def _proxy_history_save_failed(
         self, worker: _ProxyHistorySaveWorker, message: str, context: str,
@@ -5882,11 +5892,21 @@ class MainWindow(QMainWindow):
         if getattr(self, "_is_shutting_down", False):
             return
         detail = str(message)[:200]
+        failure_text = "History save failed: " + detail
         if context == "auth" and hasattr(self, "auth_proxy_status"):
-            self.auth_proxy_status.setText("Results ready; local history could not be saved: " + detail)
+            self.auth_proxy_status.setText(
+                self.auth_proxy_status.text().replace("Saving history…", failure_text)
+            )
             return
         if hasattr(self, "proxy_status"):
-            self.proxy_status.setText("Results remain available for export; local history could not be saved: " + detail)
+            current_text = self.proxy_status.text()
+            if "History save: pending" in current_text:
+                current_text = current_text.replace("History save: pending", failure_text)
+            elif "Saving history…" in current_text:
+                current_text = current_text.replace("Saving history…", failure_text)
+            else:
+                current_text += " · " + failure_text
+            self.proxy_status.setText(current_text)
         QMessageBox.warning(
             self, "History save failed",
             "Completed proxy results remain available for export, but could not be saved locally: " + detail,
