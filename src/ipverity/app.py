@@ -2587,7 +2587,7 @@ class MainWindow(QMainWindow):
             getattr(self, name, None)
             for name in (
                 "_support_email_thread", "_news_thread", "_thread",
-                "_dashboard_refresh_worker", "_proxy_analytics_worker",
+                "_dashboard_refresh_worker", "_proxy_analytics_worker", "_history_refresh_worker",
                 "_provider_logo_worker", "_update_check_worker",
                 "_update_download_worker", "_license_status_worker",
                 "_support_chat_worker", "_cloudflare_usage_worker",
