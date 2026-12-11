@@ -339,8 +339,13 @@ def test_lookup_history_search_uses_literal_query_and_rejects_invalid_date_range
     assert invalid_total == 0
 
 
-def test_all_lookup_history_exports_every_matching_page_in_newest_first_order(tmp_path):
+def test_all_lookup_history_exports_every_matching_page_in_newest_first_order(tmp_path, monkeypatch):
     from ipverity.storage import all_lookup_history
+
+    def reject_offset_pagination(*_args, **_kwargs):
+        raise AssertionError("all_lookup_history must not use COUNT/OFFSET search pagination")
+
+    monkeypatch.setattr("ipverity.storage.search_lookup_history", reject_offset_pagination)
 
     db = tmp_path / "all-lookup-history.sqlite3"
     for index in range(1007):
