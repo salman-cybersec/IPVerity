@@ -7464,6 +7464,10 @@ WhatsApp: +92 339 3817860
         self.lookup_pdf_button.setEnabled(False)
         self.lookup_pdf_button.clicked.connect(self.export_ip_lookup_pdf_report)
         latest_layout.addWidget(self.lookup_pdf_button)
+        self.lookup_copy_button = QPushButton("Copy latest summary")
+        self.lookup_copy_button.setEnabled(False)
+        self.lookup_copy_button.clicked.connect(self._copy_latest_lookup_summary)
+        latest_layout.addWidget(self.lookup_copy_button)
         layout.addWidget(latest)
 
         self.report_status = QLabel("Select at least one section to build a report.")
@@ -10299,6 +10303,7 @@ WhatsApp: +92 339 3817860
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
+        self.lookup_copy_button.setEnabled(True)
         self._start_lookup_history_save(result)
         while self.result_layout.count():
             item = self.result_layout.takeAt(0)
@@ -10464,6 +10469,63 @@ WhatsApp: +92 339 3817860
 
 
 
+
+    def _copy_latest_lookup_summary(self) -> None:
+        """Copy the consolidated user-facing IP assessment without raw provider payloads."""
+        result = getattr(self, "_last_lookup_result", None)
+        if not isinstance(result, dict) or not result:
+            return
+        fields = (
+            ("ip", "IP address"),
+            ("version", "IP version"),
+            ("checked_at", "Checked at (UTC)"),
+            ("risk_score", "IPVerity risk score"),
+            ("quality_level", "Risk classification"),
+            ("risk_summary", "Assessment summary"),
+            ("country", "Country"),
+            ("region", "Region / State"),
+            ("city", "City"),
+            ("isp", "Internet service provider"),
+            ("organization", "Company / Organization"),
+            ("asn", "ASN"),
+            ("asn_number", "ASN number"),
+            ("network", "Network"),
+            ("is_proxy", "Proxy detected"),
+            ("proxy_type", "Proxy type"),
+            ("is_vpn", "VPN detected"),
+            ("is_tor", "Tor detected"),
+            ("is_hosting", "Hosting detected"),
+            ("is_residential_proxy", "Residential proxy detected"),
+        )
+        lines = ["IPVerity — IP Intelligence & Quality Analysis"]
+        for key, label in fields:
+            value = result.get(key)
+            if value is None or value == "":
+                continue
+            if isinstance(value, bool):
+                value = "Detected" if value else "Not detected"
+            elif isinstance(value, (list, tuple)):
+                value = ", ".join(str(item) for item in value if item not in (None, ""))
+            lines.append(f"{label}: {value}")
+        for key, label in (
+            ("risk_reasons", "Assessment findings"),
+            ("risk_evidence_notes", "Evidence limitations"),
+        ):
+            values = result.get(key)
+            if isinstance(values, (list, tuple)) and values:
+                lines.append(f"{label}: " + " | ".join(str(item) for item in values))
+        reputation = result.get("reputation")
+        if isinstance(reputation, dict):
+            for key, label in (
+                ("status", "Reputation status"),
+                ("evidence_count", "Reputation evidence count"),
+                ("abuse_confidence_score", "Abuse confidence score"),
+            ):
+                value = reputation.get(key)
+                if value not in (None, ""):
+                    lines.append(f"{label}: {value}")
+        QApplication.clipboard().setText("\\n".join(lines))
+        self.statusBar().showMessage("Consolidated IP lookup summary copied to clipboard.", 5000)
 
     def export_ip_lookup_csv_report(self) -> None:
         if not self._last_lookup_result:
@@ -10905,11 +10967,11 @@ WhatsApp: +92 339 3817860
         count = count_proxy_batch_entries(raw)
         if count > 5000:
             self.proxy_input_summary.setText(
-                f"{count:,} non-empty entries detected · the supported maximum is 5,000 per run."
+                f"{count:,} non-empty entries detected · hard maximum 5,000; plan and service limits may be lower."
             )
         else:
             self.proxy_input_summary.setText(
-                f"{count:,} non-empty entries detected · batch and service limits are checked before starting."
+                f"{count:,} non-empty entries detected · plan and service limits are checked before starting."
             )
 
     def start_proxy_check(self, resume: bool = False) -> None:
