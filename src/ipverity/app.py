@@ -3937,6 +3937,7 @@ class MainWindow(QMainWindow):
         if current is not None and current.isRunning():
             return
         self.activation_connect_button.setEnabled(False)
+        self.activation_remove_button.setEnabled(False)
         self.activation_status_label.setText("Validating activation key and this PC…")
         worker = _ActivationWorker(key, self)
         self._activation_worker = worker
@@ -3971,7 +3972,11 @@ class MainWindow(QMainWindow):
     def _activation_worker_finished(self) -> None:
         """Release the completed activation worker on the GUI thread."""
         self._activation_worker = None
-        self.activation_connect_button.setEnabled(not getattr(self, "_is_shutting_down", False))
+        shutting_down = getattr(self, "_is_shutting_down", False)
+        self.activation_connect_button.setEnabled(not shutting_down)
+        self.activation_remove_button.setEnabled(
+            not shutting_down and bool(getattr(self, "_license_active", False))
+        )
 
     def remove_activation_key(self) -> None:
         """Disconnect this PC and return IPVerity to its locked activation state."""
