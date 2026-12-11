@@ -1525,3 +1525,49 @@ def test_dashboard_investigation_table_render_batches_yield_to_the_qt_event_loop
     assert "remaining = 50" in chunk
     assert "table.setUpdatesEnabled(False)" in renderer
     assert "table.setUpdatesEnabled(True)" in chunk
+
+
+def test_dashboard_investigation_index_normalizes_and_sorts_saved_observations():
+    from ipverity.app import (
+        build_dashboard_investigation_index,
+        summarize_dashboard_ip_comparison,
+        summarize_dashboard_ip_investigation,
+    )
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-12-02T10:00:00Z", "risk_score": 20},
+        {"ip": "2001:4860:4860::8888", "checked_at": "2026-12-01T10:00:00Z", "risk_score": 10},
+        {"ip": "8.8.8.8", "checked_at": "2026-12-03T10:00:00Z", "risk_score": 35},
+        {"ip": "not-an-ip", "checked_at": "2026-12-04T10:00:00Z"},
+        {"ip": "8.8.8.8", "checked_at": "not-a-timestamp"},
+    ]
+
+    index = build_dashboard_investigation_index(rows)
+    assert set(index) == {"8.8.8.8", "2001:4860:4860::8888"}
+    assert [record["risk_score"] for _, record in index["8.8.8.8"]] == [20, 35]
+
+    investigation = summarize_dashboard_ip_investigation(rows, "8.8.8.8", index)
+    assert [record["risk_score"] for record in investigation["history"]] == [20, 35]
+    assert investigation["latest"]["risk_score"] == 35
+    assert investigation["risk_change"]["change"] == 15
+
+    comparison = summarize_dashboard_ip_comparison(
+        rows, "8.8.8.8", "2001:4860:4860::8888", index
+    )
+    assert comparison["first"]["risk_score"] == 35
+    assert comparison["second"]["risk_score"] == 10
+
+
+def test_dashboard_refresh_prepares_investigation_index_off_ui_thread():
+    from ipverity.app import prepare_dashboard_refresh_payload
+
+    snapshot = {"recent_activity": [], "risk": {}}
+    rows = [
+        {"ip": "1.1.1.1", "checked_at": "2026-12-01T00:00:00Z"},
+        {"ip": "1.1.1.1", "checked_at": "2026-12-02T00:00:00Z"},
+    ]
+
+    _period, prepared, _rows = prepare_dashboard_refresh_payload("all", snapshot, rows)
+    index = prepared["_dashboard_investigation_index"]
+    assert list(index) == ["1.1.1.1"]
+    assert len(index["1.1.1.1"]) == 2
