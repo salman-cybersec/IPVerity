@@ -1519,7 +1519,7 @@ def test_dashboard_table_render_batches_yield_to_the_qt_event_loop():
 
     assert "timer.setInterval(16)" in renderer
     assert "timer.timeout.connect(self._render_dashboard_table_chunk)" in renderer
-    assert "remaining = 50" in chunk
+    assert "remaining_cells = 240" in chunk
     assert "table.setUpdatesEnabled(False)" in renderer
     assert "table.setUpdatesEnabled(True)" in chunk
 
@@ -1535,7 +1535,7 @@ def test_dashboard_investigation_table_render_batches_yield_to_the_qt_event_loop
 
     assert "timer.setInterval(16)" in renderer
     assert "timer.timeout.connect(self._render_dashboard_investigation_table_chunk)" in renderer
-    assert "remaining = 50" in chunk
+    assert "remaining_cells = 240" in chunk
     assert "table.setUpdatesEnabled(False)" in renderer
     assert "table.setUpdatesEnabled(True)" in chunk
 
