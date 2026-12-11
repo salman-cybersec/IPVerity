@@ -3643,7 +3643,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Terms accepted. Enter your activation key in Settings when ready. Security News and Help remain free.", 9000)
         else:
             self._apply_access_gate()
-            self.main_tabs.setCurrentIndex(1)
+            self.main_tabs.setCurrentIndex(11)
             self.statusBar().showMessage("Privacy & Terms were not accepted. Online services and protected features remain unavailable.", 8000)
 
     def accept_first_run_policy(self) -> None:
