@@ -10453,6 +10453,25 @@ WhatsApp: +92 339 3817860
             "Residential proxy detected": result.get("is_residential_proxy"),
             "Anycast": result.get("is_anycast"),
         })
+        proxycheck = result.get("proxycheck")
+        if isinstance(proxycheck, dict) and proxycheck.get("status") == "available":
+            operator = proxycheck.get("operator")
+            if isinstance(operator, dict) and operator.get("name"):
+                lines.append(f"Network operator: {operator['name']}")
+            for key, label in (
+                ("risk_score", "Additional network risk score"),
+                ("confidence", "Additional detection confidence"),
+                ("network_type", "Additional network allocation"),
+                ("is_anonymous", "Anonymous infrastructure"),
+                ("is_scraper", "Scraper indicator"),
+                ("is_compromised", "Compromised infrastructure indicator"),
+                ("warning", "Network intelligence warning"),
+            ):
+                value = proxycheck.get(key)
+                if value is not None and value != "":
+                    if isinstance(value, bool):
+                        value = "Detected" if value else "Not detected"
+                    lines.append(f"{label}: {value}")
         reputation = result.get("reputation")
         if isinstance(reputation, dict):
             self._add_community_reputation_evidence(reputation)
@@ -10482,14 +10501,47 @@ WhatsApp: +92 339 3817860
             ("risk_score", "IPVerity risk score"),
             ("quality_level", "Risk classification"),
             ("risk_summary", "Assessment summary"),
+            ("risk_method", "Assessment method"),
+            ("risk_disclaimer", "Assessment limitation"),
+            ("continent", "Continent"),
             ("country", "Country"),
+            ("country_code", "Country code"),
             ("region", "Region / State"),
+            ("region_code", "Region code"),
             ("city", "City"),
+            ("postal", "Postal code"),
+            ("capital", "Capital"),
+            ("timezone", "Timezone"),
+            ("latitude", "Latitude"),
+            ("longitude", "Longitude"),
+            ("calling_code", "Calling code"),
             ("isp", "Internet service provider"),
             ("organization", "Company / Organization"),
             ("asn", "ASN"),
             ("asn_number", "ASN number"),
             ("network", "Network"),
+            ("domain", "Domain"),
+            ("ip_range", "IP range"),
+            ("hostname", "Hostname"),
+            ("hosted_domains", "Hosted domains"),
+            ("as_type", "AS type"),
+            ("network_name", "Registered network name"),
+            ("network_owner", "Network owner / registrant"),
+            ("network_handle", "Network handle"),
+            ("network_type", "Network allocation type"),
+            ("rdap_cidr", "Registered CIDR"),
+            ("network_start_address", "Registered range start"),
+            ("network_end_address", "Registered range end"),
+            ("parent_network", "Parent network"),
+            ("allocation_date", "Allocation / registration date"),
+            ("last_network_update", "Last network record update"),
+            ("rdap_status", "RDAP record status"),
+            ("rdap_registry", "RDAP registry"),
+            ("abuse_contact", "Abuse contact"),
+            ("provider_count", "Checks completed"),
+            ("comparison_status", "Evidence consistency"),
+            ("provider_field_coverage_summary", "Coverage summary"),
+            ("verification_coverage", "Verification coverage"),
             ("is_proxy", "Proxy detected"),
             ("proxy_type", "Proxy type"),
             ("is_vpn", "VPN detected"),
