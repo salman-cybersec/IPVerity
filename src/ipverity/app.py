@@ -2582,7 +2582,7 @@ class AnimatedGlobeWidget(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(80)
         self._timer.timeout.connect(self._advance)
-        self._timer.start()
+        # Start only after Qt shows the dashboard; construction happens during startup.
 
     def enterEvent(self, event) -> None:
         self._timer.stop()
@@ -2595,14 +2595,20 @@ class AnimatedGlobeWidget(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if self._drag_position is None:
+        if self._drag_position is None and not self.underMouse():
             self._timer.start()
+        else:
+            self._timer.stop()
 
     def hideEvent(self, event) -> None:
         self._timer.stop()
         super().hideEvent(event)
 
     def _advance(self) -> None:
+        # Never repaint a hidden, hovered, or actively dragged globe.
+        if not self.isVisible() or self.underMouse() or self._drag_position is not None:
+            self._timer.stop()
+            return
         # Gentle idle movement; user interaction remains in full control.
         self._rotation_y = (self._rotation_y + 0.009) % (math.pi * 2)
         self.update()

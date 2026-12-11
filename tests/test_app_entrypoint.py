@@ -820,8 +820,13 @@ def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
     assert "self._timer.setInterval(80)" in globe
+    assert "self._timer.timeout.connect(self._advance)" in globe
     assert "self._timer.stop()" in globe
     assert "self._timer.start()" in globe
+    assert "self.underMouse()" in globe
+    assert "self._drag_position is not None" in globe
+    init = globe.split("def enterEvent", 1)[0]
+    assert "self._timer.start()" not in init
     assert "self._rotation_y = (self._rotation_y + 0.009)" in globe
     assert "def _rotate_by_drag(self, delta_x: int, delta_y: int)" in globe
     assert "delta_x * 0.009" in globe
@@ -1285,6 +1290,8 @@ def test_dashboard_globe_animation_pauses_while_dashboard_is_hidden():
     globe = source.split("class AnimatedGlobeWidget", 1)[1].split("class MainWindow", 1)[0]
     assert "def showEvent(self, event)" in globe
     assert "def hideEvent(self, event)" in globe
+    assert "if self._drag_position is None and not self.underMouse():" in globe
+    assert "if not self.isVisible() or self.underMouse() or self._drag_position is not None:" in globe
     assert "self._timer.stop()" in globe
 
 
