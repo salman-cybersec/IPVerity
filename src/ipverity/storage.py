@@ -456,17 +456,21 @@ def dashboard_snapshot(
         else:
             where_sql = " WHERE julianday(checked_at) >= julianday(?)"
             params = (cutoff,)
-        ip_total = connection.execute(
-            f"SELECT COUNT(*) FROM ip_lookups{where_sql}", params
-        ).fetchone()[0]
-        proxy_counts = connection.execute(
-            f"""SELECT COUNT(*),
-                       COALESCE(SUM(CASE WHEN lower(status) = 'working' THEN 1 ELSE 0 END), 0),
-                       COALESCE(SUM(CASE WHEN lower(status) = 'failed' THEN 1 ELSE 0 END), 0)
-                FROM proxy_checks{where_sql}""",
-            params,
+        metrics = connection.execute(
+            f"""SELECT
+                    (SELECT COUNT(*) FROM ip_lookups{where_sql}),
+                    proxy_metrics.proxy_total,
+                    proxy_metrics.working,
+                    proxy_metrics.failed
+                FROM (
+                    SELECT COUNT(*) AS proxy_total,
+                           COALESCE(SUM(CASE WHEN lower(status) = 'working' THEN 1 ELSE 0 END), 0) AS working,
+                           COALESCE(SUM(CASE WHEN lower(status) = 'failed' THEN 1 ELSE 0 END), 0) AS failed
+                    FROM proxy_checks{where_sql}
+                ) AS proxy_metrics""",
+            (*params, *params),
         ).fetchone()
-        proxy_total, working, failed = (int(value or 0) for value in proxy_counts)
+        ip_total, proxy_total, working, failed = (int(value or 0) for value in metrics)
         proxy_rows = connection.execute(
             f"SELECT result_json, checked_at FROM proxy_checks{where_sql} ORDER BY id DESC LIMIT 1000",
             params,
