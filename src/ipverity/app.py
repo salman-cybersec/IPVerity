@@ -2356,7 +2356,6 @@ class MainWindow(QMainWindow):
         self._proxy_render_timer.timeout.connect(self._render_proxy_filter_chunk)
         self._proxy_render_queue: list[dict[str, Any]] = []
         self._proxy_render_index = 0
-        self._proxy_render_generation = 0
         self._last_lookup_result: dict[str, Any] | None = None
         self._news_thread: QThread | None = None
         self._news_worker: NewsFeedWorker | None = None
@@ -9982,7 +9981,6 @@ class MainWindow(QMainWindow):
         # slices. Each timer turn yields to Qt so the window remains responsive.
         table = self.proxy_table
         self._proxy_render_timer.stop()
-        self._proxy_render_generation += 1
         self._proxy_render_queue = filtered
         self._proxy_render_index = 0
         table.setUpdatesEnabled(False)
