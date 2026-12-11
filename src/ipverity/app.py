@@ -3263,6 +3263,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
+        current_export = getattr(self, "_report_export_worker", None)
+        if current_export is not None and current_export.isRunning():
+            self.statusBar().showMessage("A report export is already running. Please wait.", 5000)
+            return
         temporary_images: list[Path] = []
         temporary_dir = Path(tempfile.mkdtemp(prefix="ipverity-guide-"))
         guide_export_started = False
