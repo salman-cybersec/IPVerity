@@ -1408,7 +1408,7 @@ def test_support_chat_transcript_uses_distinct_readable_user_and_assistant_bubbl
 
 def test_location_map_worker_is_owned_and_cleaned_up_by_main_window():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    usage = source.split("worker = LocationMapWorker", 1)[1].split(
+    usage = source.split("def show_result", 1)[1].split(
         'self._add_result_section("ISP, COMPANY & ASN"', 1
     )[0]
     shutdown = source.split("def closeEvent", 1)[1].split(
