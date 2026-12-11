@@ -24,11 +24,11 @@ Open **Security News** to read current security stories. Select a story to open 
 ## 4. IP Lookup
 
 1. Open **IP Lookup**.
-2. Enter one valid IPv4 or IPv6 address.
-3. Start the lookup.
+2. Enter a public, globally routable IPv4 or IPv6 address. Private, loopback, reserved and malformed addresses are rejected before any lookup starts.
+3. Start the lookup. Valid addresses are normalized automatically, and duplicate submissions are ignored while a lookup is running.
 4. Wait for the available intelligence to load.
 5. Review the consolidated result, network/ASN context, approximate location, proxy/VPN/Tor/hosting indicators, risk signals, and any unavailable-information notices.
-6. Save or export a report if the relevant controls are available.
+6. Use **Copy result** for a readable consolidated assessment, or use the existing CSV/PDF export controls.
 
 A result marked unavailable is not a zero-risk result. Geolocation is approximate. Review the evidence before drawing a conclusion.
 
