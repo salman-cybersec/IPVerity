@@ -2525,43 +2525,6 @@ class BulkEmailCheckWorker(QObject):
             self.failed.emit(str(exc)[:220])
 
 
-class HoverMenuButton(QToolButton):
-    """Navigation menu that opens when the pointer reaches its tab."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-
-    def enterEvent(self, event) -> None:
-        if self.menu() is not None:
-            self.showMenu()
-        super().enterEvent(event)
-
-
-class AnimatedNavigationButton(HoverMenuButton):
-    """Raised navigation control that expands on hover and contracts smoothly."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setMinimumWidth(108)
-        self.setMaximumWidth(164)
-        self._width_animation = QPropertyAnimation(self, b"maximumWidth", self)
-        self._width_animation.setDuration(135)
-        self._width_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-    def _animate_width(self, target: int) -> None:
-        self._width_animation.stop()
-        self._width_animation.setStartValue(self.maximumWidth())
-        self._width_animation.setEndValue(target)
-        self._width_animation.start()
-
-    def enterEvent(self, event) -> None:
-        self._animate_width(188)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event) -> None:
-        self._animate_width(164)
-        super().leaveEvent(event)
 
 
 class ProxyBatchWorker(QObject):
@@ -3469,8 +3432,7 @@ class MainWindow(QMainWindow):
             "QToolButton::menu-indicator { image:none; width:0px; }"
         )
         def add_page_nav(label: str, page_index: int) -> None:
-            button = AnimatedNavigationButton()
-            button.setObjectName("primaryNavigationButton")
+            button = QToolButton()
             self._navigation_buttons.append(button)
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3478,7 +3440,7 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
             nav_layout.addWidget(button)
         def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
-            button = AnimatedNavigationButton()
+            button = QToolButton()
             button.setObjectName("primaryNavigationButton")
             self._navigation_buttons.append(button)
             button.setText(label)
@@ -3488,6 +3450,7 @@ class MainWindow(QMainWindow):
             for entry_label, page_index in entries:
                 action = menu.addAction(entry_label)
                 action.triggered.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
+            button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             button.setMenu(menu)
             nav_layout.addWidget(button)
         add_page_nav("Dashboard", 0)
@@ -4182,50 +4145,18 @@ WhatsApp: +92 339 3817860
                 QTableWidget::item:selected { background: #fee2e2; color: #7f1d1d; }
                 QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
+        # Utility links use scoped selectors in the application stylesheet.
         if mode == "Dark":
-            navigation_style = (
-                "QToolButton { color:#e8f2ff; background:#17283f; border:1px solid #345477; "
-                "border-bottom:3px solid #315d87; border-radius:8px; padding:9px 12px; "
-                "font-size:12px; font-weight:650; }"
-                "QToolButton:hover { color:#ffffff; border-color:#21c9f3; background:#203a58; }"
-                "QToolButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
-                "QToolButton::menu-indicator { image:none; width:0px; }"
-            )
             utility_style = (
-                "QPushButton#utilityLink { color:#a9bfd8; border:0; padding:2px 7px; font-size:10px; }"
+                "\\nQPushButton#utilityLink { color:#a9bfd8; border:0; padding:2px 7px; font-size:10px; }"
                 "QPushButton#utilityLink:hover { color:#21c9f3; text-decoration:underline; }"
             )
         else:
-            navigation_style = (
-                "QToolButton { color:#26364b; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffffff,stop:1 #e8eef6); "
-                "border:1px solid #c5d0df; border-bottom:3px solid #9aa9bc; border-radius:8px; "
-                "padding:9px 12px; font-size:12px; font-weight:650; }"
-                "QToolButton:hover { color:#991b1b; border-color:#dc7777; "
-                "background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #fffafa,stop:1 #fee2e2); }"
-                "QToolButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
-                "QToolButton::menu-indicator { image:none; width:0px; }"
-            )
             utility_style = (
-                "QPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }"
+                "\\nQPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }"
                 "QPushButton#utilityLink:hover { color:#b91c1c; text-decoration:underline; }"
             )
-        # Keep widget styling in the window-level stylesheet. Repeatedly assigning
-        # QSS to individual QToolButtons during startup/theme changes can trigger
-        # native Qt Widgets crashes in packaged Windows builds.
-        stylesheet += (
-            "\nQToolButton#primaryNavigationButton {"
-            + navigation_style.split("QToolButton {", 1)[1].split("}", 1)[0]
-            + "}\nQToolButton#primaryNavigationButton:hover {"
-            + navigation_style.split("QToolButton:hover {", 1)[1].split("}", 1)[0]
-            + "}\nQToolButton#primaryNavigationButton:pressed {"
-            + navigation_style.split("QToolButton:pressed {", 1)[1].split("}", 1)[0]
-            + "}\nQPushButton#utilityLink {"
-            + utility_style.split("QPushButton#utilityLink {", 1)[1].split("}", 1)[0]
-            + "}\nQPushButton#utilityLink:hover {"
-            + utility_style.split("QPushButton#utilityLink:hover {", 1)[1].split("}", 1)[0]
-            + "}"
-        )
-        self.setStyleSheet(stylesheet)
+        self.setStyleSheet(stylesheet + utility_style)
         self._active_theme = mode
         self.preferences["theme"] = mode
         try:
