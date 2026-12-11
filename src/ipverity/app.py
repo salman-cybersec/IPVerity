@@ -2969,7 +2969,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_history_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
+                "_history_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -6458,15 +6458,58 @@ class MainWindow(QMainWindow):
         self.bulk_email_status.setText("Bulk check failed: " + str(message)[:220])
 
     def render_bulk_email_results(self, *_args) -> None:
+        """Queue filtered email rows for bounded rendering without freezing navigation."""
+        timer = getattr(self, "_bulk_email_render_timer", None)
+        if timer is not None:
+            timer.stop()
         rows = list(getattr(self, "_bulk_email_results", []))
         domain_filter = self.bulk_email_domain_filter.text().strip().casefold() if hasattr(self, "bulk_email_domain_filter") else ""
         if domain_filter:
             rows = [row for row in rows if domain_filter in str(row.get("domain", "")).casefold()]
-        self.bulk_email_table.setRowCount(len(rows))
-        for row_index, row in enumerate(rows):
-            values = [row.get("email", ""), row.get("domain", ""), row.get("status", "Unverified"), row.get("detail", "")]
-            for column, value in enumerate(values):
-                self.bulk_email_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+        self._bulk_email_render_rows = [
+            [
+                row.get("email", ""), row.get("domain", ""),
+                row.get("status", "Unverified"), row.get("detail", ""),
+            ]
+            for row in rows
+        ]
+        self._bulk_email_render_index = 0
+        table = self.bulk_email_table
+        table.setSortingEnabled(False)
+        table.setUpdatesEnabled(False)
+        table.setRowCount(len(self._bulk_email_render_rows))
+        timer = timer or QTimer(self)
+        if getattr(self, "_bulk_email_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_bulk_email_results_chunk)
+            self._bulk_email_render_timer = timer
+        if self._bulk_email_render_rows:
+            timer.start()
+        else:
+            table.setUpdatesEnabled(True)
+            table.setSortingEnabled(True)
+
+    def _render_bulk_email_results_chunk(self) -> None:
+        """Render at most 50 bulk-email rows per event-loop turn."""
+        rows = getattr(self, "_bulk_email_render_rows", [])
+        start = int(getattr(self, "_bulk_email_render_index", 0))
+        stop = min(start + 50, len(rows))
+        table = self.bulk_email_table
+        for row_index in range(start, stop):
+            for column, value in enumerate(rows[row_index]):
+                table.setItem(
+                    row_index, column,
+                    QTableWidgetItem(str(value) if value is not None else ""),
+                )
+        self._bulk_email_render_index = stop
+        if stop >= len(rows):
+            timer = getattr(self, "_bulk_email_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            table.setUpdatesEnabled(True)
+            table.setSortingEnabled(True)
+            self._bulk_email_render_rows = []
+            self._bulk_email_render_index = 0
 
     def copy_bulk_email_results(self, status: str) -> None:
         domain_filter = self.bulk_email_domain_filter.text().strip().casefold()
