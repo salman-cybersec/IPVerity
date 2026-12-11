@@ -1674,3 +1674,36 @@ def test_dashboard_investigation_history_rows_are_prepared_off_ui_thread():
     assert prepared["8.8.8.8"][1][1] == "20/100"
     assert prepared["8.8.8.8"][1][5] == "Checked · 12%"
     assert prepared["8.8.8.8"][0][5] == "Not Checked"
+def test_dashboard_investigation_summaries_are_prepared_off_ui_thread():
+    from ipverity.app import (
+        build_dashboard_investigation_summaries,
+        prepare_dashboard_refresh_payload,
+    )
+
+    rows = [
+        {
+            "ip": "1.1.1.1", "checked_at": "2026-12-01T10:00:00Z",
+            "risk_score": 22, "risk_level": "Guarded",
+        },
+        {
+            "ip": "1.1.1.1", "checked_at": "2026-12-02T10:00:00Z",
+            "risk_score": 48, "risk_level": "Elevated",
+        },
+        {
+            "ip": "2001:4860:4860::8888", "checked_at": "2026-12-03T10:00:00Z",
+            "risk_score": 10, "risk_level": "Low",
+        },
+    ]
+    _period, snapshot, _filtered = prepare_dashboard_refresh_payload(
+        "all", {"recent_activity": [], "risk": {}}, rows,
+    )
+
+    summaries = snapshot["_dashboard_investigation_summaries"]
+    assert summaries == build_dashboard_investigation_summaries(
+        snapshot["_dashboard_investigation_index"]
+    )
+    assert summaries["1.1.1.1"]["latest"]["risk_score"] == 48
+    assert summaries["1.1.1.1"]["risk_change"]["change"] == 26
+    assert summaries["2001:4860:4860::8888"]["latest"]["risk_score"] == 10
+
+

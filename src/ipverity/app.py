@@ -1443,6 +1443,7 @@ def prepare_dashboard_refresh_payload(
     investigation_index = build_dashboard_investigation_index(rows)
     prepared_snapshot["_dashboard_investigation_index"] = investigation_index
     prepared_snapshot["_dashboard_investigation_history_rows"] = build_dashboard_investigation_history_rows(investigation_index)
+    prepared_snapshot["_dashboard_investigation_summaries"] = build_dashboard_investigation_summaries(investigation_index)
     choices, choice_positions = build_dashboard_investigation_choices(investigation_index)
     prepared_snapshot["_dashboard_investigation_choices"] = choices
     prepared_snapshot["_dashboard_investigation_choice_positions"] = choice_positions
@@ -1618,6 +1619,16 @@ def summarize_dashboard_ip_investigation(
             "observations": len(scored),
         }
     return {"ip": target, "latest": history[-1], "history": history, "risk_change": risk_change}
+
+def build_dashboard_investigation_summaries(
+    index: dict[str, list[tuple[datetime, dict[str, Any]]]],
+) -> dict[str, dict[str, Any]]:
+    """Prepare per-IP investigation summaries once in the dashboard refresh worker."""
+    return {
+        ip: summarize_dashboard_ip_investigation([], ip, index)
+        for ip in index
+    }
+
 
 def summarize_dashboard_ip_risk(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Build evidence-only daily score averages and severity counts from saved lookups."""
@@ -5793,6 +5804,11 @@ class MainWindow(QMainWindow):
                 prepared_history_rows if isinstance(prepared_history_rows, dict) else
                 build_dashboard_investigation_history_rows(self._dashboard_investigation_index)
             )
+            prepared_summaries = snapshot.get("_dashboard_investigation_summaries")
+            self._dashboard_investigation_summaries = (
+                prepared_summaries if isinstance(prepared_summaries, dict) else
+                build_dashboard_investigation_summaries(self._dashboard_investigation_index)
+            )
             prepared_choices = snapshot.get("_dashboard_investigation_choices")
             prepared_positions = snapshot.get("_dashboard_investigation_choice_positions")
             if isinstance(prepared_choices, list) and isinstance(prepared_positions, dict):
@@ -6004,10 +6020,16 @@ class MainWindow(QMainWindow):
             self.dashboard_investigation_history.setRowCount(0)
             return
         self._refresh_dashboard_case_notes(str(selected_ip))
-        investigation = summarize_dashboard_ip_investigation(
-            getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
-            getattr(self, "_dashboard_investigation_index", None),
+        prepared_summaries = getattr(self, "_dashboard_investigation_summaries", None)
+        investigation = (
+            prepared_summaries.get(str(selected_ip))
+            if isinstance(prepared_summaries, dict) else None
         )
+        if not isinstance(investigation, dict):
+            investigation = summarize_dashboard_ip_investigation(
+                getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
+                getattr(self, "_dashboard_investigation_index", None),
+            )
         latest = investigation["latest"]
         history = investigation["history"]
         if not latest:
@@ -6359,9 +6381,15 @@ class MainWindow(QMainWindow):
             # dashboard refresh payload, while building the index only once.
             index = build_dashboard_investigation_index(rows)
             self._dashboard_investigation_index = index
-        investigation = summarize_dashboard_ip_investigation(
-            rows, str(selected_ip), index,
+        prepared_summaries = getattr(self, "_dashboard_investigation_summaries", None)
+        investigation = (
+            prepared_summaries.get(str(selected_ip))
+            if isinstance(prepared_summaries, dict) else None
         )
+        if not isinstance(investigation, dict):
+            investigation = summarize_dashboard_ip_investigation(
+                rows, str(selected_ip), index,
+            )
         if not investigation.get("latest"):
             raise ValueError("No valid saved observations are available for the selected IP.")
         comparison = None
