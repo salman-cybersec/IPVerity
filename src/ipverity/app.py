@@ -23,7 +23,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlparse
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl, QPropertyAnimation, QEasingCurve
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl, QPropertyAnimation, QEasingCurve, qInstallMessageHandler
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices, QImage
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -9870,7 +9870,67 @@ def _configure_crash_logging() -> Path:
         )
         previous_hook(exc_type, exc_value, exc_traceback)
 
-    sys.excepthook = _log_uncaught_exception
+    if not getattr(sys.excepthook, "_ipverity_wrapped", False):
+        _log_uncaught_exception._ipverity_wrapped = True
+        sys.excepthook = _log_uncaught_exception
+
+    # Exceptions raised by ordinary Python threads do not pass through
+    # sys.excepthook. Preserve the existing hook and record the full traceback.
+    previous_thread_hook = threading.excepthook
+    if not getattr(previous_thread_hook, "_ipverity_wrapped", False):
+        def _log_uncaught_thread_exception(args) -> None:
+            logging.getLogger("ipverity.crash").critical(
+                "Uncaught exception in Python thread %s",
+                getattr(args.thread, "name", "unknown"),
+                exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+            )
+            previous_thread_hook(args)
+
+        _log_uncaught_thread_exception._ipverity_wrapped = True
+        threading.excepthook = _log_uncaught_thread_exception
+
+    # Capture exceptions that Python cannot otherwise propagate (for example,
+    # errors raised from object finalizers) without replacing normal reporting.
+    previous_unraisable_hook = sys.unraisablehook
+    if not getattr(previous_unraisable_hook, "_ipverity_wrapped", False):
+        def _log_unraisable_exception(args) -> None:
+            logging.getLogger("ipverity.crash").error(
+                "Unraisable exception%s%s",
+                ": " if args.err_msg else "",
+                args.err_msg or "",
+                exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+            )
+            previous_unraisable_hook(args)
+
+        _log_unraisable_exception._ipverity_wrapped = True
+        sys.unraisablehook = _log_unraisable_exception
+
+    # Qt warnings often reveal deleted-object access, invalid widget state and
+    # signal/slot lifecycle faults before they become visible application crashes.
+    def _log_qt_message(mode, context, message) -> None:
+        logger = logging.getLogger("ipverity.qt")
+        detail = str(message)
+        location = ""
+        if context is not None:
+            file_name = getattr(context, "file", None)
+            line_number = getattr(context, "line", 0)
+            function_name = getattr(context, "function", None)
+            location = " [%s:%s %s]" % (
+                file_name or "unknown", line_number or 0, function_name or ""
+            )
+        mode_name = getattr(mode, "name", str(mode)).lower()
+        if "fatal" in mode_name:
+            logger.critical("Qt %s%s", detail, location)
+        elif "critical" in mode_name:
+            logger.error("Qt %s%s", detail, location)
+        elif "warning" in mode_name:
+            logger.warning("Qt %s%s", detail, location)
+        elif "info" in mode_name:
+            logger.info("Qt %s%s", detail, location)
+        else:
+            logger.debug("Qt %s%s", detail, location)
+
+    qInstallMessageHandler(_log_qt_message)
     logging.getLogger("ipverity").info("Application diagnostic logging initialized")
     return log_path
 
