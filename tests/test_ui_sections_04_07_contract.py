@@ -53,6 +53,9 @@ def test_lookup_form_has_accessible_input_and_public_ip_validation():
     assert "parsed_address.is_global" in lookup
     assert "parsed_address.compressed" in lookup
     assert "if not self.lookup_button.isEnabled()" in lookup
+    assert "self.lookup_copy_button.setEnabled(False)" in lookup
+    error_handler = APP_SOURCE.split("def show_error", 1)[1].split("def ", 1)[0]
+    assert "self.lookup_copy_button.setEnabled(bool(self._last_lookup_result))" in error_handler
 
 
 def test_bulk_proxy_input_count_is_visible_and_updates_without_starting_checks():
