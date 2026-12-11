@@ -1167,8 +1167,8 @@ class LocationMapWorker(QThread):
     loaded = Signal(QImage)
     failed = Signal(str)
 
-    def __init__(self, latitude: float, longitude: float) -> None:
-        super().__init__()
+    def __init__(self, latitude: float, longitude: float, parent=None) -> None:
+        super().__init__(parent)
         self.latitude = latitude
         self.longitude = longitude
 
@@ -9639,16 +9639,34 @@ class MainWindow(QMainWindow):
             self.result_layout.addWidget(map_group)
             if getattr(self, "_is_shutting_down", False):
                 return
-            self._location_map_worker = LocationMapWorker(latitude, longitude)
-            self._location_map_worker.loaded.connect(
-                lambda image, target=map_preview: target.set_map_image(image)
-            )
-            self._location_map_worker.failed.connect(
-                lambda message, target=map_preview: target.setText(
-                    "Map preview unavailable. Click here to open the location map."
+            worker = LocationMapWorker(latitude, longitude, self)
+            self._location_map_worker = worker
+
+            def apply_map_image(image: QImage, target=map_preview) -> None:
+                try:
+                    target.set_map_image(image)
+                except RuntimeError:
+                    # A newer lookup may already have replaced this result widget.
+                    return
+
+            def apply_map_error(_message: str, target=map_preview) -> None:
+                try:
+                    target.setText(
+                        "Map preview unavailable. Click here to open the location map."
+                    )
+                except RuntimeError:
+                    return
+
+            worker.loaded.connect(apply_map_image)
+            worker.failed.connect(apply_map_error)
+            worker.finished.connect(
+                lambda current=worker: (
+                    setattr(self, "_location_map_worker", None)
+                    if getattr(self, "_location_map_worker", None) is current else None
                 )
             )
-            self._location_map_worker.start()
+            worker.finished.connect(worker.deleteLater)
+            worker.start()
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),
             "Company / Organization": result.get("organization"),
