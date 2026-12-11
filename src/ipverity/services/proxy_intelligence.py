@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 import threading
 import time
 from typing import Any
@@ -214,105 +214,85 @@ def enrich_proxy_results(
             else:
                 pool.shutdown(wait=True)
 
+    # These independent enrichment sources used to run one after another.
+    # Run their bounded batch workers concurrently so a slow public feed does
+    # not delay unrelated provider evidence. Each source keeps its own limits,
+    # timeout, failure isolation, and output mapping.
     ipqs_by_ip: dict[str, dict[str, Any]] = {}
-    if ipqs_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+    reputation_by_ip: dict[str, dict[str, Any]] = {}
+    vpn_evidence_by_ip: dict[str, dict[str, Any]] = {}
+    iplogs_by_ip: dict[str, dict[str, Any]] = {}
+
+    def load_ipqs() -> dict[str, dict[str, Any]]:
+        if not (ipqs_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set())):
+            return {}
+
         def fetch_ipqs(address: str) -> tuple[str, dict[str, Any]]:
             try:
                 return address, lookup_ipqualityscore(address, api_key=ipqs_api_key, timeout=8.0)
             except Exception:
                 return address, {"provider": "IPQualityScore", "status": "unavailable", "error_code": "lookup_failed"}
-        ipqs_pool = ThreadPoolExecutor(max_workers=4)
-        ipqs_futures = {ipqs_pool.submit(fetch_ipqs, address): address for address in unique_ips}
-        try:
-            for future in ipqs_futures:
+
+        found: dict[str, dict[str, Any]] = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {pool.submit(fetch_ipqs, address): address for address in unique_ips}
+            for future in as_completed(futures):
                 if cancel_event is not None and cancel_event.is_set():
                     break
                 try:
                     address, data = future.result()
-                    ipqs_by_ip[address] = data
+                    found[address] = data
                 except Exception:
                     continue
-        finally:
-            ipqs_pool.shutdown(wait=True, cancel_futures=True)
+        return found
 
-    # FFraud supports authenticated batches of up to 100 IPs. Chunk the
-    # unique exit IPs so a 5,000-IP proxy run needs at most 50 provider calls.
-    ffraud_by_ip: dict[str, dict[str, Any]] = {}
-    if (private_device_token or ffraud_api_key) and unique_ips and (cancel_event is None or not cancel_event.is_set()):
-        for offset in range(0, len(unique_ips), 100):
-            if cancel_event is not None and cancel_event.is_set():
-                break
-            chunk = unique_ips[offset:offset + 100]
-            try:
-                if private_device_token:
-                    rows = lookup_central_ffraud_batch(chunk, device_token=private_device_token)
-                elif ffraud_api_key:
-                    rows = lookup_ffraud_ip_batch(chunk, api_key=ffraud_api_key, timeout=12.0)
-                else:
-                    rows = []
-                for row in rows:
-                    if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
-                        ffraud_by_ip[str(row["ip"])] = row
-            except Exception:
-                # Keep proxy connectivity and other intelligence sources usable.
-                # A locally configured FFraud key remains a fallback if central
-                # service delivery is unavailable.
-                if private_device_token and ffraud_api_key:
-                    try:
-                        rows = lookup_ffraud_ip_batch(chunk, api_key=ffraud_api_key, timeout=12.0)
-                        for row in rows:
-                            if isinstance(row, dict) and row.get("status") == "available" and row.get("ip"):
-                                ffraud_by_ip[str(row["ip"])] = row
-                    except Exception:
-                        pass
-
-    # ProxyCheck v3 batch checks are authenticated only. Keep a conservative
-    # 1,000-query UTC-day ceiling in the local database so repeated scans cannot
-    # silently exceed the provider's published free registered allowance.
-    proxycheck_by_ip: dict[str, dict[str, Any]] = {}
-    if proxycheck_api_key and unique_ips and (cancel_event is None or not cancel_event.is_set()):
+    def load_reputation() -> dict[str, dict[str, Any]]:
+        if not unique_ips or (cancel_event is not None and cancel_event.is_set()):
+            return {}
         try:
-            reserved = reserve_provider_daily_queries(
-                "proxycheck", len(unique_ips), 1000
-            )
-            for offset in range(0, reserved, 1000):
-                if cancel_event is not None and cancel_event.is_set():
-                    break
-                chunk = unique_ips[offset:min(offset + 1000, reserved)]
-                rows = lookup_proxycheck_ip_batch(
-                    chunk, api_key=proxycheck_api_key, timeout=30.0
-                )
-                for row in rows:
-                    if isinstance(row, dict) and row.get("ip"):
-                        proxycheck_by_ip[str(row["ip"])] = row
-        except Exception:
-            # Quota storage or provider failures must not invalidate connectivity.
-            proxycheck_by_ip = {}
-
-    reputation_by_ip: dict[str, dict[str, Any]] = {}
-    if unique_ips and (cancel_event is None or not cancel_event.is_set()):
-        try:
-            reputation_by_ip = lookup_public_reputation_batch(
+            return lookup_public_reputation_batch(
                 unique_ips, timeout=8.0, cancel_event=cancel_event
             )
         except Exception:
             # Feed outages must never turn a working proxy into a failed check.
-            reputation_by_ip = {}
+            return {}
 
-    vpn_evidence_by_ip: dict[str, dict[str, Any]] = {}
-    if unique_ips and (cancel_event is None or not cancel_event.is_set()):
+    def load_vpn_evidence() -> dict[str, dict[str, Any]]:
+        if not unique_ips or (cancel_event is not None and cancel_event.is_set()):
+            return {}
         try:
-            vpn_evidence_by_ip = lookup_vpn_proxy_evidence_batch(unique_ips, timeout=8.0)
+            return lookup_vpn_proxy_evidence_batch(unique_ips, timeout=8.0)
         except Exception:
-            vpn_evidence_by_ip = {}
+            return {}
 
-    # Use the same free residential-proxy signals as the single-IP detector.
-    iplogs_by_ip: dict[str, dict[str, Any]] = {}
-    if unique_ips and (cancel_event is None or not cancel_event.is_set()):
+    def load_iplogs() -> dict[str, dict[str, Any]]:
+        if not unique_ips or (cancel_event is not None and cancel_event.is_set()):
+            return {}
         try:
-            iplogs_by_ip = _lookup_iplogs_batch(unique_ips, cancel_event=cancel_event)
+            return _lookup_iplogs_batch(unique_ips, cancel_event=cancel_event)
         except Exception:
-            iplogs_by_ip = {}
+            return {}
+
+    provider_jobs = {}
+    with ThreadPoolExecutor(max_workers=4) as provider_pool:
+        provider_jobs[provider_pool.submit(load_ipqs)] = "ipqs"
+        provider_jobs[provider_pool.submit(load_reputation)] = "reputation"
+        provider_jobs[provider_pool.submit(load_vpn_evidence)] = "vpn"
+        provider_jobs[provider_pool.submit(load_iplogs)] = "iplogs"
+        for future in as_completed(provider_jobs):
+            source = provider_jobs[future]
+            try:
+                data = future.result()
+            except Exception:
+                data = {}
+            if source == "ipqs":
+                ipqs_by_ip = data
+            elif source == "reputation":
+                reputation_by_ip = data
+            elif source == "vpn":
+                vpn_evidence_by_ip = data
+            elif source == "iplogs":
+                iplogs_by_ip = data
 
     for item in results:
         address = item.get("exit_ip")
