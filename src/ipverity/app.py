@@ -287,6 +287,7 @@ def _write_custom_report_file(
     include_lookup: bool,
     include_proxy: bool,
     include_analytics: bool,
+    include_email: bool,
     period: str,
     email_rows: list[dict[str, Any]],
 ) -> int:
@@ -305,7 +306,7 @@ def _write_custom_report_file(
             *[{"section": "ASN", **row} for row in analytics.get("asns", [])],
             *[{"section": "Network", **row} for row in analytics.get("networks", [])],
         ]))
-    if email_rows:
+    if include_email:
         sections.append(("Email validation results", email_rows))
 
     def cell(value: Any) -> str:
@@ -381,7 +382,7 @@ def _write_custom_report_file(
 
 
 class _ReportExportWorker(QThread):
-    """Build PDF reports away from the Qt UI thread using immutable input snapshots."""
+    """Build report files away from the Qt UI thread using immutable input snapshots."""
 
     succeeded = Signal(str, int)
     failed = Signal(str, str)
@@ -394,7 +395,7 @@ class _ReportExportWorker(QThread):
 
     def run(self) -> None:
         try:
-            if self.export_kind == "investigation":
+            if self.export_kind == "investigation_pdf":
                 count = export_dashboard_investigation_pdf(
                     self.payload["investigation"],
                     self.payload.get("comparison"),
@@ -425,6 +426,7 @@ class _ReportExportWorker(QThread):
                     bool(self.payload.get("include_lookup")),
                     bool(self.payload.get("include_proxy")),
                     bool(self.payload.get("include_analytics")),
+                    bool(self.payload.get("include_email")),
                     str(self.payload.get("period") or "30d"),
                     list(self.payload.get("email_rows") or []),
                 )
@@ -5774,16 +5776,16 @@ class MainWindow(QMainWindow):
         return investigation, comparison, case
 
     def _start_report_export(self, export_kind: str, payload: Any, path: str, success_message: str) -> None:
-        """Run a report writer in a tracked worker and keep all widget updates on the UI thread."""
+        """Run report file generation in a tracked worker; keep widget updates on the UI thread."""
         if getattr(self, "_is_shutting_down", False):
             return
         current = getattr(self, "_report_export_worker", None)
         if current is not None and current.isRunning():
-            self.statusBar().showMessage("A PDF export is already running. Please wait.", 5000)
+            self.statusBar().showMessage("A report export is already running. Please wait.", 5000)
             return
         worker = _ReportExportWorker(export_kind, payload, path, self)
         self._report_export_worker = worker
-        self._pdf_export_success_message = success_message
+        self._report_export_success_message = success_message
         worker.succeeded.connect(
             lambda kind, count, target=path, message=success_message:
                 self._report_export_succeeded(kind, count, target, message)
@@ -5791,7 +5793,7 @@ class MainWindow(QMainWindow):
         worker.failed.connect(self._report_export_failed)
         worker.finished.connect(lambda current=worker: self._finish_report_export(current))
         worker.finished.connect(worker.deleteLater)
-        self.statusBar().showMessage("Generating PDF report in the background…")
+        self.statusBar().showMessage("Generating report in the background…")
         worker.start()
 
     def _finish_report_export(self, worker: _ReportExportWorker) -> None:
@@ -5822,7 +5824,7 @@ class MainWindow(QMainWindow):
             "custom_pdf": "Custom PDF export failed",
             "custom_csv": "Custom CSV export failed",
         }
-        title = titles.get(export_kind, "PDF export failed")
+        title = titles.get(export_kind, "Report export failed")
         if not getattr(self, "_is_shutting_down", False):
             QMessageBox.critical(self, title, str(message))
         self.statusBar().showMessage(title + ": " + str(message)[:180], 8000)
@@ -6357,6 +6359,7 @@ class MainWindow(QMainWindow):
                 "include_lookup": include_lookup,
                 "include_proxy": include_proxy,
                 "include_analytics": include_analytics,
+                "include_email": include_email,
                 "period": str(self.report_period.currentData() or "30d"),
                 "email_rows": email_rows,
             },
