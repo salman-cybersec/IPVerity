@@ -62,10 +62,20 @@ jobs:
       - name: Smoke-test packaged application startup
         shell: powershell
         run: |
+          $startedAt = Get-Date
           $process = Start-Process -FilePath "dist/IPVerity/IPVerity.exe" -WorkingDirectory "dist/IPVerity" -PassThru
           Start-Sleep -Seconds 10
           $process.Refresh()
-          if ($process.HasExited) { throw "IPVerity exited during startup smoke test with code $($process.ExitCode)." }
+          if ($process.HasExited) {
+            $event = Get-WinEvent -FilterHashtable @{ LogName = "Application"; Id = 1000; StartTime = $startedAt.AddSeconds(-2) } -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match "IPVerity.exe" } |
+              Select-Object -First 1
+            if ($event) { Write-Host ("Windows Application Error event: " + $event.Message) }
+            $qtLog = Get-ChildItem "$env:LOCALAPPDATA\Temp" -Filter "qt*.log" -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($qtLog) { Get-Content $qtLog.FullName -Tail 100 }
+            throw "IPVerity exited during startup smoke test with code $($process.ExitCode)."
+          }
           Stop-Process -Id $process.Id -Force
           Write-Host "IPVerity remained running during the startup smoke test."
       - name: Install Inno Setup
