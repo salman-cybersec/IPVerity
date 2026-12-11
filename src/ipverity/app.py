@@ -238,6 +238,28 @@ class _ActivationWorker(QThread):
             self.failed.emit(str(exc)[:200])
 
 
+class _DeactivationWorker(QThread):
+    """Disconnect this device and clear its local token off the UI thread."""
+
+    succeeded = Signal()
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            token = get_private_device_token()
+            if token:
+                try:
+                    deactivate_private_license(device_token=token)
+                except Exception:
+                    # Expired licenses cannot authenticate; their expiry already
+                    # blocks server access, so local disconnection may proceed.
+                    pass
+            delete_private_device_token()
+            self.succeeded.emit()
+        except Exception as exc:
+            self.failed.emit(str(exc)[:200])
+
+
 class _LicenseStatusWorker(QThread):
     """Verify the current PC license away from the Qt UI thread."""
 
@@ -3979,8 +4001,11 @@ class MainWindow(QMainWindow):
         )
 
     def remove_activation_key(self) -> None:
-        """Disconnect this PC and return IPVerity to its locked activation state."""
-        if not self._license_active:
+        """Disconnect this PC without blocking the application UI."""
+        if not self._license_active or getattr(self, "_is_shutting_down", False):
+            return
+        current = getattr(self, "_deactivation_worker", None)
+        if current is not None and current.isRunning():
             return
         answer = QMessageBox.question(
             self, "Remove activation key",
@@ -3991,22 +4016,39 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            token = get_private_device_token()
-            if token:
-                try:
-                    deactivate_private_license(device_token=token)
-                except Exception:
-                    # Expired licenses cannot authenticate; their expiry already blocks server access.
-                    pass
-            delete_private_device_token()
-            self._license_active = False
-            self._license_info = {}
-            self.activation_status_label.setText("Removed — IPVerity is locked until a valid key is connected.")
-            self._apply_access_gate()
-            self.statusBar().showMessage("Activation removed. IPVerity is now locked.", 6000)
-        except Exception as exc:
-            QMessageBox.warning(self, "Could not remove activation", str(exc))
+        self.activation_remove_button.setEnabled(False)
+        self.activation_connect_button.setEnabled(False)
+        self.activation_status_label.setText("Disconnecting this PC from IPVerity services…")
+        worker = _DeactivationWorker(self)
+        self._deactivation_worker = worker
+        worker.succeeded.connect(self._deactivation_succeeded)
+        worker.failed.connect(self._deactivation_failed)
+        worker.finished.connect(self._deactivation_worker_finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _deactivation_succeeded(self) -> None:
+        """Apply the completed local disconnection on the GUI thread."""
+        self._license_active = False
+        self._license_info = {}
+        self.activation_status_label.setText(
+            "Removed — IPVerity is locked until a valid key is connected."
+        )
+        self._apply_access_gate()
+        self.statusBar().showMessage("Activation removed. IPVerity is now locked.", 6000)
+
+    def _deactivation_failed(self, message: str) -> None:
+        """Keep the current activation state if secure local cleanup fails."""
+        self.activation_status_label.setText("Could not remove activation: " + str(message)[:200])
+        QMessageBox.warning(self, "Could not remove activation", str(message)[:200])
+
+    def _deactivation_worker_finished(self) -> None:
+        self._deactivation_worker = None
+        shutting_down = getattr(self, "_is_shutting_down", False)
+        self.activation_connect_button.setEnabled(not shutting_down)
+        self.activation_remove_button.setEnabled(
+            not shutting_down and bool(getattr(self, "_license_active", False))
+        )
 
     def _refresh_support_connection_status(self) -> None:
         service_url = str(self.preferences.get("private_service_url") or DEFAULT_PRIVATE_SERVICE_URL).strip()
