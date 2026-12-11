@@ -1388,6 +1388,32 @@ def summarize_dashboard_risk_changes(rows: list[dict[str, Any]]) -> dict[str, An
 
 
 
+def build_dashboard_investigation_history_rows(
+    index: dict[str, list[tuple[datetime, dict[str, Any]]]],
+) -> dict[str, list[list[Any]]]:
+    """Prepare display-ready investigation timelines away from the Qt UI thread."""
+    prepared: dict[str, list[list[Any]]] = {}
+    for ip, observations in index.items():
+        rows: list[list[Any]] = []
+        for _timestamp, item in reversed(observations):
+            reputation_item = item.get("reputation")
+            reputation_item = reputation_item if isinstance(reputation_item, dict) else {}
+            rep_status = str(reputation_item.get("status") or "Not checked").replace("_", " ").title()
+            rep_score = reputation_item.get("abuse_confidence_score")
+            if isinstance(rep_score, int) and not isinstance(rep_score, bool) and 0 <= rep_score <= 100:
+                rep_status += f" · {rep_score}%"
+            score = item.get("risk_score")
+            score_text = f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100 else "Not scored"
+            rows.append([
+                item.get("checked_at"), score_text, item.get("risk_level") or "Unclassified",
+                item.get("network_owner") or item.get("network_name") or item.get("isp") or "Not available",
+                item.get("country") or "Not available", rep_status,
+                f'{item.get("provider_count")} source(s)' if isinstance(item.get("provider_count"), int) and not isinstance(item.get("provider_count"), bool) else "Not recorded",
+            ])
+        prepared[ip] = rows
+    return prepared
+
+
 def prepare_dashboard_refresh_payload(
     period: str, snapshot: object, lookup_rows: object,
 ) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
@@ -1416,6 +1442,7 @@ def prepare_dashboard_refresh_payload(
     prepared_snapshot = dict(snapshot)
     investigation_index = build_dashboard_investigation_index(rows)
     prepared_snapshot["_dashboard_investigation_index"] = investigation_index
+    prepared_snapshot["_dashboard_investigation_history_rows"] = build_dashboard_investigation_history_rows(investigation_index)
     choices, choice_positions = build_dashboard_investigation_choices(investigation_index)
     prepared_snapshot["_dashboard_investigation_choices"] = choices
     prepared_snapshot["_dashboard_investigation_choice_positions"] = choice_positions
@@ -5761,6 +5788,11 @@ class MainWindow(QMainWindow):
             self._dashboard_investigation_rows = lookup_rows
             investigation_index = snapshot.get("_dashboard_investigation_index")
             self._dashboard_investigation_index = investigation_index if isinstance(investigation_index, dict) else build_dashboard_investigation_index(lookup_rows)
+            prepared_history_rows = snapshot.get("_dashboard_investigation_history_rows")
+            self._dashboard_investigation_history_rows = (
+                prepared_history_rows if isinstance(prepared_history_rows, dict) else
+                build_dashboard_investigation_history_rows(self._dashboard_investigation_index)
+            )
             prepared_choices = snapshot.get("_dashboard_investigation_choices")
             prepared_positions = snapshot.get("_dashboard_investigation_choice_positions")
             if isinstance(prepared_choices, list) and isinstance(prepared_positions, dict):
@@ -6051,22 +6083,18 @@ class MainWindow(QMainWindow):
                 value = str(value)
             detail_render_rows.append([label, value])
 
-        history_render_rows = []
-        for item in reversed(history):
-            reputation_item = item.get("reputation")
-            reputation_item = reputation_item if isinstance(reputation_item, dict) else {}
-            rep_status = str(reputation_item.get("status") or "Not checked").replace("_", " ").title()
-            rep_score = reputation_item.get("abuse_confidence_score")
-            if isinstance(rep_score, int) and not isinstance(rep_score, bool) and 0 <= rep_score <= 100:
-                rep_status += f" · {rep_score}%"
-            score = item.get("risk_score")
-            score_text = f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100 else "Not scored"
-            history_render_rows.append([
-                item.get("checked_at"), score_text, item.get("risk_level") or "Unclassified",
-                item.get("network_owner") or item.get("network_name") or item.get("isp") or "Not available",
-                item.get("country") or "Not available", rep_status,
-                f'{item.get("provider_count")} source(s)' if isinstance(item.get("provider_count"), int) and not isinstance(item.get("provider_count"), bool) else "Not recorded",
-            ])
+        prepared_history = getattr(self, "_dashboard_investigation_history_rows", None)
+        history_render_rows = (
+            prepared_history.get(str(selected_ip))
+            if isinstance(prepared_history, dict) else None
+        )
+        if not isinstance(history_render_rows, list):
+            # Compatibility fallback for windows created before a prepared refresh payload.
+            history_render_rows = build_dashboard_investigation_history_rows({
+                str(selected_ip): [
+                    (datetime.min.replace(tzinfo=timezone.utc), item) for item in history
+                ],
+            }).get(str(selected_ip), [])
         self._start_dashboard_investigation_table_render([
             (self.dashboard_investigation_details, detail_render_rows),
             (self.dashboard_investigation_history, history_render_rows),

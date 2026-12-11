@@ -1640,3 +1640,37 @@ def test_dashboard_case_note_load_reuses_inflight_worker_for_same_ip():
     assert "if is_new_worker:" in method
     assert "worker.start()" in method
     assert method.count("worker.finished.connect(") == 2  # cleanup and deleteLater, each wired once
+
+
+def test_dashboard_investigation_history_rows_are_prepared_off_ui_thread():
+    from ipverity.app import (
+        build_dashboard_investigation_history_rows,
+        prepare_dashboard_refresh_payload,
+    )
+
+    rows = [
+        {
+            "ip": "8.8.8.8", "checked_at": "2026-12-02T10:00:00Z",
+            "risk_score": 20, "risk_level": "Guarded", "country": "US",
+            "reputation": {"status": "checked", "abuse_confidence_score": 12},
+            "provider_count": 3,
+        },
+        {
+            "ip": "8.8.8.8", "checked_at": "2026-12-03T10:00:00Z",
+            "risk_score": 35, "risk_level": "Elevated", "country": "US",
+            "reputation": {"status": "not_checked"},
+        },
+    ]
+    _period, snapshot, _filtered = prepare_dashboard_refresh_payload(
+        "all", {"recent_activity": [], "risk": {}}, rows,
+    )
+
+    prepared = snapshot["_dashboard_investigation_history_rows"]
+    assert prepared["8.8.8.8"] == build_dashboard_investigation_history_rows(
+        snapshot["_dashboard_investigation_index"]
+    )["8.8.8.8"]
+    assert prepared["8.8.8.8"][0][0] == "2026-12-03T10:00:00Z"
+    assert prepared["8.8.8.8"][0][1] == "35/100"
+    assert prepared["8.8.8.8"][1][1] == "20/100"
+    assert prepared["8.8.8.8"][1][5] == "Checked · 12%"
+    assert prepared["8.8.8.8"][0][5] == "Not Checked"
