@@ -14,7 +14,7 @@ import sqlite3
 import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import sys
 import threading
 import time
@@ -1688,6 +1688,9 @@ class BulkEmailCheckWorker(QObject):
     failed = Signal(str)
     progress = Signal(int, int)
 
+    # Keep provider traffic modest while avoiding one network timeout per email.
+    MAX_CONCURRENT_LOOKUPS = 3
+
     def __init__(self, emails: list[str], api_key: str | None = None) -> None:
         super().__init__()
         self.emails = list(emails)
@@ -1696,9 +1699,14 @@ class BulkEmailCheckWorker(QObject):
     def run(self) -> None:
         try:
             from ipverity.services.ffraud import lookup_email
-            rows: list[dict[str, Any]] = []
+
             total = len(self.emails)
-            for index, address in enumerate(self.emails, 1):
+            if total == 0:
+                self.finished.emit([])
+                return
+
+            def check_one(item: tuple[int, str]) -> tuple[int, dict[str, Any]]:
+                index, address = item
                 domain = address.rsplit("@", 1)[-1].casefold() if "@" in address else ""
                 try:
                     result = lookup_email(address, api_key=self.api_key, timeout=10.0)
@@ -1706,13 +1714,52 @@ class BulkEmailCheckWorker(QObject):
                         "is_valid", "valid", "email_valid", "deliverable"
                     ) if isinstance(result.get(key), bool)), None)
                     status = "Valid" if explicit is True else "Invalid" if explicit is False else "Unverified"
-                    rows.append({"email": address, "domain": domain, "status": status,
-                                 "detail": str(result.get("reason") or result.get("message") or "Provider response received")[:180]})
+                    row = {
+                        "email": address,
+                        "domain": domain,
+                        "status": status,
+                        "detail": str(
+                            result.get("reason") or result.get("message") or "Provider response received"
+                        )[:180],
+                    }
                 except Exception as exc:
-                    rows.append({"email": address, "domain": domain, "status": "Unverified",
-                                 "detail": str(exc)[:180]})
-                self.progress.emit(index, total)
-            self.finished.emit(rows)
+                    row = {
+                        "email": address,
+                        "domain": domain,
+                        "status": "Unverified",
+                        "detail": str(exc)[:180],
+                    }
+                return index, row
+
+            rows: list[dict[str, Any] | None] = [None] * total
+            completed = 0
+            with ThreadPoolExecutor(
+                max_workers=min(self.MAX_CONCURRENT_LOOKUPS, total)
+            ) as executor:
+                futures = [
+                    executor.submit(check_one, (index, address))
+                    for index, address in enumerate(self.emails)
+                ]
+                for future in as_completed(futures):
+                    try:
+                        index, row = future.result()
+                    except Exception as exc:
+                        # A defensive fallback keeps one unexpected task failure
+                        # from discarding the remaining batch.
+                        index = futures.index(future)
+                        address = self.emails[index]
+                        domain = address.rsplit("@", 1)[-1].casefold() if "@" in address else ""
+                        row = {
+                            "email": address,
+                            "domain": domain,
+                            "status": "Unverified",
+                            "detail": str(exc)[:180],
+                        }
+                    rows[index] = row
+                    completed += 1
+                    self.progress.emit(completed, total)
+
+            self.finished.emit([row for row in rows if row is not None])
         except Exception as exc:
             self.failed.emit(str(exc)[:220])
 
