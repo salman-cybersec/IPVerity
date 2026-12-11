@@ -6050,6 +6050,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_is_shutting_down", False):
             return
         worker = None
+        is_new_worker = False
         workers = getattr(self, "_investigation_case_workers", None)
         if workers is None:
             workers = []
@@ -6069,6 +6070,8 @@ class MainWindow(QMainWindow):
             worker = _InvestigationCaseWorker("load", str(ip), parent=self)
             worker.dashboard_generation = generation
             workers.append(worker)
+            is_new_worker = True
+        if is_new_worker:
             worker.succeeded.connect(
                 lambda operation, address, result, current=worker:
                     self._investigation_case_succeeded(
@@ -6076,7 +6079,6 @@ class MainWindow(QMainWindow):
                         int(getattr(current, "dashboard_generation", -1)),
                     )
             )
-        if worker is not None and not worker.isRunning():
             worker.failed.connect(
                 lambda operation, address, message, current=worker:
                     self._investigation_case_failed(
@@ -6084,12 +6086,12 @@ class MainWindow(QMainWindow):
                         int(getattr(current, "dashboard_generation", -1)),
                     )
             )
-        worker.finished.connect(
-            lambda current=worker: self._finish_investigation_case_worker(current)
-        )
-        worker.finished.connect(worker.deleteLater)
+            worker.finished.connect(
+                lambda current=worker: self._finish_investigation_case_worker(current)
+            )
+            worker.finished.connect(worker.deleteLater)
         self.dashboard_case_updated.setText("Loading local case notes…")
-        if not worker.isRunning():
+        if is_new_worker:
             worker.start()
 
     def _investigation_case_succeeded(
