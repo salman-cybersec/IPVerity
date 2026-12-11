@@ -28,7 +28,7 @@ Open **Security News** to read current security stories. Select a story to open 
 3. Start the lookup.
 4. Wait for the available intelligence to load.
 5. Review the consolidated result, network/ASN context, approximate location, proxy/VPN/Tor/hosting indicators, risk signals, and any unavailable-information notices.
-6. Save or export a report if the relevant controls are available.
+6. Use **Copy result** on the IP Lookup page to copy the consolidated user-facing assessment. Use **Reports → Quick export — latest IP lookup** for CSV or PDF output.
 
 A result marked unavailable is not a zero-risk result. Geolocation is approximate. Review the evidence before drawing a conclusion.
 
@@ -54,7 +54,7 @@ Use the proxy-quality and country/ASN/network pages to inspect saved check trend
 
 1. Open **Bulk Proxy Checker**.
 2. Paste or import proxy entries in the supported formats shown by the page.
-3. Review the parsed input count and any invalid-line warnings.
+3. Review the live non-empty input count and any invalid-line warnings. The hard maximum is 5,000 entries per run; plan and service limits may be lower.
 4. Start the check and monitor progress.
 5. Review working, failed, unknown, and risk classifications.
 6. Apply the available filters and export results if needed.
@@ -96,7 +96,7 @@ Keep activation details private. Do not share screenshots that expose them.
 
 ## 14. Help, About and support
 
-Use the **Help** menu for this guide, Privacy & Terms, and About IPVerity. About identifies CypherX Samii Company as the publisher.
+Use the application footer links for the dedicated **About**, **Privacy**, **Terms**, **Contact**, and **User Guide** pages. The footer identifies CypherX Samii Company, the application version, copyright, email and WhatsApp support details.
 
 For help with installation, activation, or a feature:
 
