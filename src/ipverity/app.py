@@ -14,7 +14,7 @@ import sqlite3
 import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 import sys
 import threading
 import time
@@ -1733,31 +1733,47 @@ class BulkEmailCheckWorker(QObject):
 
             rows: list[dict[str, Any] | None] = [None] * total
             completed = 0
-            with ThreadPoolExecutor(
-                max_workers=min(self.MAX_CONCURRENT_LOOKUPS, total)
-            ) as executor:
-                futures = [
-                    executor.submit(check_one, (index, address))
-                    for index, address in enumerate(self.emails)
-                ]
-                for future in as_completed(futures):
-                    try:
-                        index, row = future.result()
-                    except Exception as exc:
-                        # A defensive fallback keeps one unexpected task failure
-                        # from discarding the remaining batch.
-                        index = futures.index(future)
-                        address = self.emails[index]
-                        domain = address.rsplit("@", 1)[-1].casefold() if "@" in address else ""
-                        row = {
-                            "email": address,
-                            "domain": domain,
-                            "status": "Unverified",
-                            "detail": str(exc)[:180],
-                        }
-                    rows[index] = row
-                    completed += 1
-                    self.progress.emit(completed, total)
+            max_workers = min(self.MAX_CONCURRENT_LOOKUPS, total)
+            next_index = 0
+            # Keep only a small bounded window of futures in memory. A 5,000
+            # address batch must not enqueue thousands of pending Future objects.
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                pending: dict[Any, tuple[int, str]] = {}
+
+                def submit_next() -> bool:
+                    nonlocal next_index
+                    if next_index >= total:
+                        return False
+                    index = next_index
+                    address = self.emails[index]
+                    pending[executor.submit(check_one, (index, address))] = (index, address)
+                    next_index += 1
+                    return True
+
+                for _ in range(max_workers):
+                    submit_next()
+
+                while pending:
+                    done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+                    for future in done:
+                        index, address = pending.pop(future)
+                        try:
+                            result_index, row = future.result()
+                            index = result_index
+                        except Exception as exc:
+                            # Preserve the original input position without a
+                            # linear scan through all submitted futures.
+                            domain = address.rsplit("@", 1)[-1].casefold() if "@" in address else ""
+                            row = {
+                                "email": address,
+                                "domain": domain,
+                                "status": "Unverified",
+                                "detail": str(exc)[:180],
+                            }
+                        rows[index] = row
+                        completed += 1
+                        self.progress.emit(completed, total)
+                        submit_next()
 
             self.finished.emit([row for row in rows if row is not None])
         except Exception as exc:
