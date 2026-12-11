@@ -3,14 +3,17 @@ from pathlib import Path
 
 def test_pdf_report_generation_is_dispatched_to_a_background_worker():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    worker = source.split("class _PdfExportWorker", 1)[1].split(
+    worker = source.split("class _ReportExportWorker", 1)[1].split(
         "class _ProxyAnalyticsWorker", 1
     )[0]
 
-    assert "class _PdfExportWorker(QThread)" in source
+    assert "class _ReportExportWorker(QThread)" in source
     assert "export_dashboard_investigation_pdf(" in worker
+    assert "export_dashboard_investigation_csv(" in worker
     assert "proxy_quality_analytics(period=period)" in worker
     assert "export_proxy_quality_analytics_pdf(" in worker
+    assert "export_proxy_quality_analytics_csv(" in worker
+    assert "_write_custom_report_file(" in worker
     assert "export_ip_lookup_pdf(" in worker
     assert "write_proxy_pdf(" in worker
     assert "self.succeeded.emit(self.export_kind" in worker
@@ -23,6 +26,9 @@ def test_major_pdf_export_handlers_do_not_build_reports_on_the_ui_thread():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     handlers = (
         ("def export_dashboard_investigation_pdf", "def _build_proxy_quality_tab"),
+        ("def export_dashboard_investigation_csv", "def export_dashboard_investigation_pdf"),
+        ("def export_custom_report", "def refresh_proxy_analytics"),
+        ("def export_proxy_quality_analytics", "def export_proxy_quality_analytics_pdf"),
         ("def export_proxy_quality_analytics_pdf", "def start_cloudflare_usage_refresh"),
         ("def export_auth_proxy_pdf", "def show_auth_proxy_cancelled"),
         ("def export_ip_lookup_pdf_report", "def show_error"),
@@ -32,23 +38,25 @@ def test_major_pdf_export_handlers_do_not_build_reports_on_the_ui_thread():
     )
     for start, end in handlers:
         body = source.split(start, 1)[1].split(end, 1)[0]
-        assert "_start_pdf_export(" in body
+        assert "_start_report_export(" in body
         assert "write_proxy_pdf(" not in body
         assert "export_ip_lookup_pdf(" not in body
         assert "export_dashboard_investigation_pdf(" not in body
+        assert "export_dashboard_investigation_csv(" not in body
+        assert "_collect_custom_report_sections(" not in body
         assert "export_proxy_quality_analytics_pdf(" not in body
 
 
 def test_pdf_export_worker_is_tracked_and_ui_callbacks_stay_on_main_window():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    starter = source.split("def _start_pdf_export", 1)[1].split(
+    starter = source.split("def _start_report_export", 1)[1].split(
         "def _finish_pdf_export", 1
     )[0]
-    callbacks = source.split("def _pdf_export_succeeded", 1)[1].split(
+    callbacks = source.split("def _report_export_succeeded", 1)[1].split(
         "def _pdf_export_failed", 1
     )[0]
 
-    assert "_PdfExportWorker(" in starter
+    assert "_ReportExportWorker(" in starter
     assert "worker.finished.connect" in starter
     assert "worker.start()" in starter
     assert "worker.succeeded.connect" in starter
