@@ -48,7 +48,7 @@ def test_declining_policy_keeps_protected_features_locked():
     rejected = dialog.split("else:", 1)[1]
     assert "self._apply_access_gate()" in rejected
     assert "self.main_tabs.setCurrentIndex(11)" in rejected
-    assert "online services and protected features remain unavailable" in rejected
+    assert "Online services and protected features remain unavailable." in rejected
 
 
 def test_accepting_policy_persists_version_before_starting_online_services():
