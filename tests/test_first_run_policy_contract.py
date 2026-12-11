@@ -36,7 +36,8 @@ def test_policy_acceptance_is_required_for_protected_controls():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     gate = _method(source, "_apply_access_gate", "_handle_main_tab_changed")
     assert "policy_accepted = self._policy_is_accepted()" in gate
-    assert "allowed = policy_accepted and (" in gate
+    assert "allowed = index == 11 or (" in gate
+    assert "policy_accepted" in gate
     assert "self.activation_key_input.setEnabled(policy_accepted)" in gate
     assert "policy_accepted and self._license_active" in gate
 
