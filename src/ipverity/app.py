@@ -10857,6 +10857,15 @@ class MainWindow(QMainWindow):
             "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
         )
 
+    def _update_proxy_input_summary(self, *_args: Any) -> None:
+        """Refresh the visible count without starting proxy checks or network work."""
+        raw = self.proxy_input.toPlainText()
+        count = count_proxy_batch_entries(raw)
+        self.proxy_input_summary.setText(
+            f"{count:,} non-empty entries detected · hard maximum 5,000; "
+            "plan and service limits are checked before starting."
+        )
+
     def start_proxy_check(self, resume: bool = False) -> None:
         if not resume:
             self._proxy_duplicate_count = 0
