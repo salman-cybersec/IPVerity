@@ -137,3 +137,37 @@ def test_generic_worker_startup_keeps_shutdown_guard_before_registration():
     guard = 'if getattr(self, "_is_shutting_down", False):'
     assert guard in start
     assert start.index(guard) < start.index("self._background_tasks[id(thread)] = (thread, worker)")
+
+
+def test_crash_logging_captures_python_thread_and_unraisable_exceptions():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    logging_setup = source.split("def _configure_crash_logging", 1)[1].split(
+        "def main", 1
+    )[0]
+    assert "threading.excepthook" in logging_setup
+    assert "previous_thread_hook(args)" in logging_setup
+    assert "sys.unraisablehook" in logging_setup
+    assert "previous_unraisable_hook(args)" in logging_setup
+    assert "exc_info=(args.exc_type, args.exc_value, args.exc_traceback)" in logging_setup
+
+
+def test_crash_logging_captures_qt_runtime_messages_with_context():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    logging_setup = source.split("def _configure_crash_logging", 1)[1].split(
+        "def main", 1
+    )[0]
+    assert "qInstallMessageHandler(_log_qt_message)" in logging_setup
+    assert "logger.warning" in logging_setup
+    assert "logger.error" in logging_setup
+    assert "logger.critical" in logging_setup
+    assert "context.file" in logging_setup or 'getattr(context, "file", None)' in logging_setup
+
+
+def test_crash_logging_hooks_are_installed_only_once():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    logging_setup = source.split("def _configure_crash_logging", 1)[1].split(
+        "def main", 1
+    )[0]
+    assert 'getattr(sys.excepthook, "_ipverity_wrapped", False)' in logging_setup
+    assert 'getattr(previous_thread_hook, "_ipverity_wrapped", False)' in logging_setup
+    assert 'getattr(previous_unraisable_hook, "_ipverity_wrapped", False)' in logging_setup
