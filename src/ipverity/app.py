@@ -3506,6 +3506,13 @@ class MainWindow(QMainWindow):
         utility_row.addStretch(1)
         root_layout.addLayout(utility_row)
         root_layout.addWidget(tabs)
+        footer = QLabel(
+            f"© 2026 CypherX Samii Company. All rights reserved.  |  "
+            f"IPVerity {APP_VERSION}  |  Support: cypherXSamii@gmail.com  |  WhatsApp: +92 339 3817860"
+        )
+        footer.setObjectName("appFooter")
+        footer.setWordWrap(True)
+        root_layout.addWidget(footer)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
         support_quick_button.raise_()
