@@ -5591,7 +5591,8 @@ class MainWindow(QMainWindow):
         self._dashboard_render_task_index = 0
         timer = timer or QTimer(self)
         if getattr(self, "_dashboard_render_timer", None) is None:
-            timer.setInterval(0)
+            # Yield briefly between bounded batches so input, paint, and navigation events stay responsive.
+            timer.setInterval(16)
             timer.timeout.connect(self._render_dashboard_table_chunk)
             self._dashboard_render_timer = timer
         if self._dashboard_render_queue:
