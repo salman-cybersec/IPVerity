@@ -5875,6 +5875,58 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Generating report in the background…")
         worker.start()
 
+    def _start_lookup_history_save(self, result: dict[str, Any]) -> None:
+        """Persist completed lookup intelligence asynchronously and refresh saved views."""
+        if not result or getattr(self, "_is_shutting_down", False):
+            return
+        worker = _LookupHistorySaveWorker(result, self)
+        workers = getattr(self, "_lookup_history_save_workers", None)
+        if workers is None:
+            workers = []
+            self._lookup_history_save_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda ip, current=worker: self._lookup_history_save_succeeded(current, ip)
+        )
+        worker.failed.connect(
+            lambda ip, message, current=worker:
+                self._lookup_history_save_failed(current, ip, message)
+        )
+        worker.finished.connect(
+            lambda current=worker: self._finish_lookup_history_save(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        self.statusBar().showMessage("Saving IP intelligence to local history in the background…")
+        worker.start()
+
+    def _lookup_history_save_succeeded(self, worker: _LookupHistorySaveWorker, ip: str) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.refresh_dashboard()
+        self.refresh_history()
+        self.refresh_proxy_analytics()
+        self.statusBar().showMessage(
+            f"IP intelligence for {ip or 'selected address'} saved to local history.", 5000
+        )
+
+    def _lookup_history_save_failed(
+        self, worker: _LookupHistorySaveWorker, ip: str, message: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        detail = str(message)[:180]
+        self.statusBar().showMessage(
+            f"Lookup result is available, but local history save failed: {detail}", 8000
+        )
+        logging.getLogger("ipverity.history").error(
+            "Could not save lookup history for %s: %s", ip, detail
+        )
+
+    def _finish_lookup_history_save(self, worker: _LookupHistorySaveWorker) -> None:
+        workers = getattr(self, "_lookup_history_save_workers", [])
+        if worker in workers:
+            workers.remove(worker)
+
     def _start_proxy_history_save(self, results: list[dict[str, Any]], context: str) -> None:
         """Persist a completed proxy batch in a child worker and refresh saved views afterward."""
         if not results or getattr(self, "_is_shutting_down", False):
@@ -7837,8 +7889,7 @@ class MainWindow(QMainWindow):
     def show_proxy_detector_result(self, result: dict[str, Any]) -> None:
         self.proxy_detector_button.setEnabled(True)
         result.update(calculate_risk(result, result.get("reputation")))
-        save_lookup(result)
-        self.refresh_dashboard()
+        self._start_lookup_history_save(result)
 
         reputation = result.get("reputation") if isinstance(result.get("reputation"), dict) else {}
         proxy_type = result.get("proxy_type")
@@ -9152,8 +9203,7 @@ class MainWindow(QMainWindow):
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
-        save_lookup(result)
-        self.refresh_dashboard()
+        self._start_lookup_history_save(result)
         while self.result_layout.count():
             item = self.result_layout.takeAt(0)
             widget = item.widget()
