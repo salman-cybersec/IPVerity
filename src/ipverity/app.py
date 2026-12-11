@@ -9070,6 +9070,8 @@ class MainWindow(QMainWindow):
             lookup_rows = payload["lookup_rows"]
             proxy_rows = payload["proxy_rows"]
             trends = payload["trends"]
+            self._lookup_history_has_next = bool(payload["lookup_has_next"])
+            self._lookup_history_total = int(payload["lookup_total"])
 
             lookup_table = self.lookup_history_table
             lookup_table.setSortingEnabled(False)
