@@ -503,6 +503,20 @@ class _ReportExportWorker(QThread):
                         pass
 
 
+class _ClearHistoryWorker(QObject):
+    """Delete saved lookup and proxy history without blocking the settings UI."""
+
+    finished = Signal()
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            clear_history()
+            self.finished.emit()
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _InvestigationCaseWorker(QThread):
     """Load or save investigation case notes away from the Qt UI thread."""
 
@@ -8129,6 +8143,8 @@ class MainWindow(QMainWindow):
         self.settings_status.setText("Saved FFraud API key removed from the OS credential manager.")
 
     def confirm_clear_history(self) -> None:
+        if getattr(self, "_history_clear_in_progress", False):
+            return
         answer = QMessageBox.question(
             self,
             "Clear local history",
@@ -8138,14 +8154,24 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            clear_history()
-        except OSError as exc:
-            QMessageBox.critical(self, "History could not be cleared", str(exc))
-            return
+        self._history_clear_in_progress = True
+        self.settings_status.setText("Clearing local history in the background…")
+        self._start_thread(
+            _ClearHistoryWorker(),
+            self._history_clear_succeeded,
+            self._history_clear_failed,
+        )
+
+    def _history_clear_succeeded(self) -> None:
+        self._history_clear_in_progress = False
         self.refresh_history()
         self.refresh_proxy_analytics()
         self.settings_status.setText("Local lookup and proxy history cleared.")
+
+    def _history_clear_failed(self, message: str) -> None:
+        self._history_clear_in_progress = False
+        QMessageBox.critical(self, "History could not be cleared", str(message))
+        self.settings_status.setText("History could not be cleared: " + str(message)[:180])
 
     def _build_lookup_tab(self) -> QWidget:
         overview = QWidget()
