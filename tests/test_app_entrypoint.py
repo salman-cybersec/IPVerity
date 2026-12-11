@@ -1752,3 +1752,17 @@ def test_navigation_and_utility_links_follow_the_active_theme():
     assert 'self.findChildren(QPushButton, "utilityLink")' in theme
     assert '#14243a' in theme and '#f8fafc' in theme
     assert '#21c9f3' in theme and '#b91c1c' in theme
+
+
+
+def test_main_window_shows_cypherx_company_version_and_support_footer():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    build_ui = source.split("def _build_ui", 1)[1].split(
+        "def _show_user_guide_dialog", 1
+    )[0]
+    assert 'footer.setObjectName("appFooter")' in build_ui
+    assert "CypherX Samii Company" in build_ui
+    assert "IPVerity {APP_VERSION}" in build_ui
+    assert "cypherXSamii@gmail.com" in build_ui
+    assert "+92 339 3817860" in build_ui
+    assert "root_layout.addWidget(footer)" in build_ui
