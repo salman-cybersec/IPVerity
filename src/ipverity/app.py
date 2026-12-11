@@ -9154,7 +9154,7 @@ WhatsApp: +92 339 3817860
         self.proxy_input.setMinimumHeight(130)
         self.proxy_input.setAccessibleName("Authorized proxy endpoints, one per line")
         layout.addWidget(self.proxy_input)
-        self.proxy_input_summary = QLabel("0 entries detected · batch and service limits are checked before starting.")
+        self.proxy_input_summary = QLabel("0 entries detected · plan and service limits are checked before starting.")
         self.proxy_input_summary.setObjectName("muted")
         layout.addWidget(self.proxy_input_summary)
         self.proxy_input.textChanged.connect(self._update_proxy_input_summary)
@@ -9831,6 +9831,7 @@ WhatsApp: +92 339 3817860
         address = parsed_address.compressed
         self.ip_input.setText(address)
         self.lookup_button.setEnabled(False)
+        self.lookup_copy_button.setEnabled(False)
         self.status.setText("Checking IP intelligence, network ownership and RDAP registration…")
         try:
             api_key = get_abuseipdb_key()
@@ -10614,6 +10615,7 @@ WhatsApp: +92 339 3817860
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
         self.lookup_button.setEnabled(True)
+        self.lookup_copy_button.setEnabled(bool(self._last_lookup_result))
 
 
     def _reset_lookup_history_page(self, *_args: Any) -> None:
