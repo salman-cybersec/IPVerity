@@ -1454,3 +1454,19 @@ def test_location_map_worker_skips_failed_tiles_and_honors_shutdown_interrupts()
     assert "if len(tile_data) > 2_000_000" in worker
     assert "A single unavailable tile must not discard the other map tiles." in worker
     assert "if loaded_tiles == 0" in worker
+
+
+def test_dashboard_table_render_batches_yield_to_the_qt_event_loop():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _start_dashboard_table_render", 1)[1].split(
+        "def _render_dashboard_table_chunk", 1
+    )[0]
+    chunk = source.split("def _render_dashboard_table_chunk", 1)[1].split(
+        "def _apply_dashboard_refresh", 1
+    )[0]
+
+    assert "timer.setInterval(16)" in renderer
+    assert "timer.timeout.connect(self._render_dashboard_table_chunk)" in renderer
+    assert "remaining = 50" in chunk
+    assert "table.setUpdatesEnabled(False)" in renderer
+    assert "table.setUpdatesEnabled(True)" in chunk
