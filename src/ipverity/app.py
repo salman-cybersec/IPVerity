@@ -208,6 +208,36 @@ class _CloudflareUsageWorker(QThread):
             self.failed.emit(str(exc)[:240])
 
 
+class _ActivationWorker(QThread):
+    """Validate and bind an activation key without blocking the Qt UI thread."""
+
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, activation_key: str, parent=None) -> None:
+        super().__init__(parent)
+        self.activation_key = activation_key
+
+    def run(self) -> None:
+        try:
+            fingerprint = device_fingerprint()
+            result = activate_private_license(
+                self.activation_key,
+                fingerprint,
+                device_label="IPVerity Windows Desktop",
+            )
+            token = result.get("device_token")
+            license_info = result.get("license")
+            if not isinstance(token, str) or not token.strip():
+                raise ValueError("Activation service returned an invalid device token.")
+            if not isinstance(license_info, dict):
+                raise ValueError("Activation service returned invalid license details.")
+            save_private_device_token(token)
+            self.succeeded.emit(license_info)
+        except Exception as exc:
+            self.failed.emit(str(exc)[:200])
+
+
 class _LicenseStatusWorker(QThread):
     """Verify the current PC license away from the Qt UI thread."""
 
@@ -3896,34 +3926,57 @@ class MainWindow(QMainWindow):
         self._license_status_worker = None
 
     def connect_activation_key(self) -> None:
-        """Validate the owner's key online and bind it to this PC."""
+        """Validate the owner's key online without blocking the application UI."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         key = self.activation_key_input.text().strip()
         if not key:
             self.activation_status_label.setText("Paste the activation key first.")
             return
+        current = getattr(self, "_activation_worker", None)
+        if current is not None and current.isRunning():
+            return
         self.activation_connect_button.setEnabled(False)
+        self.activation_remove_button.setEnabled(False)
         self.activation_status_label.setText("Validating activation key and this PC…")
-        QApplication.processEvents()
-        try:
-            fingerprint = device_fingerprint()
-            result = activate_private_license(key, fingerprint, device_label="IPVerity Windows Desktop")
-            save_private_device_token(result["device_token"])
-            self._license_info = result["license"]
-            self._license_active = True
-            plan = str(self._license_info.get("plan", "active")).replace("_", " ").title()
-            expiry = self._license_info.get("expires_at")
-            expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
-            # Keep the full key in the masked field; Show/Hide reveals it on request.
-            self.activation_status_label.setText(f"Valid · {plan} · Expires: {expiry_text} · This PC is now linked.")
-            self.activation_remove_button.setEnabled(True)
-            self._apply_access_gate()
-            self.statusBar().showMessage("IPVerity activated successfully. All software features are now unlocked.", 7000)
-        except Exception as exc:
-            self._license_active = False
-            self.activation_status_label.setText("Activation failed: " + str(exc)[:200])
-            self._apply_access_gate()
-        finally:
-            self.activation_connect_button.setEnabled(True)
+        worker = _ActivationWorker(key, self)
+        self._activation_worker = worker
+        worker.succeeded.connect(self._activation_succeeded)
+        worker.failed.connect(self._activation_failed)
+        worker.finished.connect(self._activation_worker_finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _activation_succeeded(self, license_info: dict) -> None:
+        """Apply a completed activation result on the GUI thread."""
+        self._license_info = dict(license_info)
+        self._license_active = True
+        plan = str(self._license_info.get("plan", "active")).replace("_", " ").title()
+        expiry = self._license_info.get("expires_at")
+        expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
+        self.activation_status_label.setText(
+            f"Valid · {plan} · Expires: {expiry_text} · This PC is now linked."
+        )
+        self.activation_remove_button.setEnabled(self._license_active)
+        self._apply_access_gate()
+        self.statusBar().showMessage(
+            "IPVerity activated successfully. All software features are now unlocked.", 7000
+        )
+
+    def _activation_failed(self, message: str) -> None:
+        """Report activation failure on the GUI thread without changing saved state."""
+        self._license_active = False
+        self.activation_status_label.setText("Activation failed: " + str(message)[:200])
+        self._apply_access_gate()
+
+    def _activation_worker_finished(self) -> None:
+        """Release the completed activation worker on the GUI thread."""
+        self._activation_worker = None
+        shutting_down = getattr(self, "_is_shutting_down", False)
+        self.activation_connect_button.setEnabled(not shutting_down)
+        self.activation_remove_button.setEnabled(
+            not shutting_down and bool(getattr(self, "_license_active", False))
+        )
 
     def remove_activation_key(self) -> None:
         """Disconnect this PC and return IPVerity to its locked activation state."""
