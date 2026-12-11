@@ -1807,3 +1807,36 @@ def test_lookup_ui_has_accessible_input_and_consolidated_copy_action():
     assert "self.lookup_copy_button.setEnabled(True)" in source
     assert "provider_results" not in copy_summary
     assert "QApplication.clipboard().setText" in copy_summary
+
+
+def test_bulk_proxy_entry_count_ignores_blank_and_comment_lines():
+    from ipverity.services.plan_limits import count_proxy_batch_entries
+
+    assert count_proxy_batch_entries(
+        "192.0.2.1:8080\\n\\n  # sample comment\\n192.0.2.2:8080\\n"
+    ) == 2
+
+
+def test_bulk_proxy_ui_shows_live_entry_count_and_scrollable_export_actions():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    proxy_ui = source.split("def _build_proxy_tab", 1)[1].split(
+        "def _build_terms_tab", 1
+    )[0]
+    summary = source.split("def _update_proxy_input_summary", 1)[1].split(
+        "def start_proxy_check", 1
+    )[0]
+
+    assert 'setAccessibleName("Authorized proxy endpoints, one per line")' in proxy_ui
+    assert "self.proxy_input_summary = QLabel" in proxy_ui
+    assert "self.proxy_input.textChanged.connect(self._update_proxy_input_summary)" in proxy_ui
+    assert "count_proxy_batch_entries(raw)" in summary
+    assert "hard maximum 5,000" in summary
+    assert "plan and service limits are checked before starting" in summary
+    assert "export_actions = (" in proxy_ui
+    assert "controls.removeWidget(action_widget)" in proxy_ui
+    assert "QGridLayout(actions_widget)" in proxy_ui
+    assert "index // 3, index % 3" in proxy_ui
+    assert "export_scroll = QScrollArea()" in proxy_ui
+    assert "setWidgetResizable(True)" in proxy_ui
+    assert "setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)" in proxy_ui
+    assert "export_scroll.setWidget(actions_panel)" in proxy_ui
