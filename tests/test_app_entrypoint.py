@@ -724,6 +724,19 @@ def test_dashboard_ip_comparison_workspace_is_connected_to_saved_history():
 
 
 
+def test_dashboard_investigation_export_payload_reuses_prepared_index():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    start = source.index("    def _dashboard_investigation_export_payload(")
+    end = source.index("    def _start_report_export(", start)
+    method = source[start:end]
+
+    assert 'getattr(self, "_dashboard_investigation_index", None)' in method
+    assert "build_dashboard_investigation_index(rows)" in method
+    assert "rows, str(selected_ip), index," in method
+    assert "rows, str(first_ip), str(second_ip), index," in method
+    assert "self._dashboard_investigation_index = index" in method
+
+
 def test_dashboard_investigation_export_buttons_and_handlers_are_connected():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "self.dashboard_investigation_csv_button = QPushButton" in source
