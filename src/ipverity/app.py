@@ -396,11 +396,15 @@ class _ReportExportWorker(QThread):
     def run(self) -> None:
         try:
             if self.export_kind == "investigation_pdf":
+                case = (
+                    get_investigation_case(str(self.payload["investigation"]["ip"]))
+                    if self.payload.get("load_case") else self.payload.get("case")
+                )
                 count = export_dashboard_investigation_pdf(
                     self.payload["investigation"],
                     self.payload.get("comparison"),
                     self.path,
-                    self.payload.get("case"),
+                    case,
                 )
             elif self.export_kind == "analytics_pdf":
                 period = str(self.payload["period"])
@@ -438,9 +442,13 @@ class _ReportExportWorker(QThread):
                     output.write("\\n".join(self.payload) + "\\n")
                 count = len(self.payload)
             elif self.export_kind == "investigation_csv":
+                case = (
+                    get_investigation_case(str(self.payload["investigation"]["ip"]))
+                    if self.payload.get("load_case") else self.payload.get("case")
+                )
                 count = export_dashboard_investigation_csv(
                     self.payload["investigation"], self.payload.get("comparison"),
-                    self.path, self.payload.get("case"),
+                    self.path, case,
                 )
             elif self.export_kind == "analytics_csv":
                 period = str(self.payload["period"])
@@ -5981,12 +5989,8 @@ class MainWindow(QMainWindow):
                 )
                 if candidate.get("first") is not None and candidate.get("second") is not None:
                     comparison = candidate
-        case = None
-        try:
-            case = get_investigation_case(str(selected_ip))
-        except (OSError, sqlite3.Error, ValueError):
-            case = None
-        return investigation, comparison, case
+        # The report worker fetches the latest case notes; avoid a SQLite read on the UI thread.
+        return investigation, comparison, None
 
     def _start_report_export(self, export_kind: str, payload: Any, path: str, success_message: str) -> None:
         """Run report file generation in a tracked worker; keep widget updates on the UI thread."""
@@ -6207,7 +6211,7 @@ class MainWindow(QMainWindow):
             path += ".csv"
         self._start_report_export(
             "investigation_csv",
-            {"investigation": investigation, "comparison": comparison, "case": case},
+            {"investigation": investigation, "comparison": comparison, "case": case, "load_case": True},
             path,
             "Investigation CSV exported: {count} evidence rows · {path}",
         )
