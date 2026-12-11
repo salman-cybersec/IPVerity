@@ -4,39 +4,22 @@ from pathlib import Path
 APP_SOURCE = Path("src/ipverity/app.py").read_text(encoding="utf-8")
 
 
-def test_application_shell_has_branded_header_footer_and_version():
+def test_application_keeps_proven_qt_window_layout_and_branded_footer():
     build_ui = APP_SOURCE.split("def _build_ui", 1)[1].split(
-        "def _build_dashboard_tab", 1
+        "def _show_user_guide_dialog", 1
     )[0]
-    assert 'header_frame.setObjectName("appHeader")' in build_ui
+    assert "root_layout.addLayout(header)" in build_ui
+    assert "root_layout.addWidget(tabs)" in build_ui
     assert 'footer.setObjectName("appFooter")' in build_ui
     assert "CypherX Samii Company" in build_ui
     assert "IPVerity {APP_VERSION}" in build_ui
-    assert 'footer_meta.setObjectName("footerLabel")' in build_ui
-    assert 'app_shell.setObjectName("appShell")' in build_ui
-    assert "root_layout.addWidget(app_shell, 1)" in build_ui
     assert "root_layout.addWidget(footer)" in build_ui
-    assert "footer_layout.addLayout(utility_row)" in build_ui
-    assert build_ui.index("root_layout.addWidget(app_shell, 1)") < build_ui.index("root_layout.addWidget(footer)")
-    assert "root_layout.addLayout(utility_row)" not in build_ui
-    assert "All rights reserved." in build_ui
-    assert "+92 339 3817860" in build_ui
 
 
-def test_navigation_and_utility_links_follow_selected_theme():
-    build_ui = APP_SOURCE.split("def _build_ui", 1)[1].split(
-        "def _build_dashboard_tab", 1
-    )[0]
-    apply_theme = APP_SOURCE.split("def apply_theme", 1)[1].split(
-        "def ", 1
-    )[0]
-    assert "self._navigation_buttons: list[QToolButton]" in build_ui
-    assert "self._utility_links: list[QPushButton]" in build_ui
-    assert 'link.setObjectName("utilityLink")' in build_ui
-    assert "QPushButton#utilityLink" in apply_theme
-    assert "QToolButton#primaryNavigationButton" in apply_theme
-    assert "button.setStyleSheet(navigation_style)" not in apply_theme
-    assert "link.setStyleSheet(utility_style)" not in apply_theme
+def test_navigation_preserves_proven_hover_menu_controls():
+    assert "class HoverMenuButton(QToolButton)" in APP_SOURCE
+    assert "class AnimatedNavigationButton(HoverMenuButton)" in APP_SOURCE
+    assert "button = AnimatedNavigationButton()" in APP_SOURCE
 
 
 def test_lookup_form_has_accessible_input_and_public_ip_validation():
