@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 
 def test_navigation_uses_stable_qt_toolbuttons_with_theme_scoped_styles():
@@ -7,7 +8,9 @@ def test_navigation_uses_stable_qt_toolbuttons_with_theme_scoped_styles():
     assert "class AnimatedNavigationButton" not in source
     assert 'button.setObjectName("primaryNavigationButton")' in source
     assert "QToolButton#primaryNavigationButton" in source
-    assert "button.setStyleSheet(" not in source
+    # Match a direct local variable call only; self.back_button.setStyleSheet(...)
+    # is an unrelated information-page control and must not fail this contract.
+    assert re.search(r"(?m)^\s*button\.setStyleSheet\(", source) is None
     assert "self.setStyleSheet(stylesheet + navigation_style + utility_style)" in source
 
 
