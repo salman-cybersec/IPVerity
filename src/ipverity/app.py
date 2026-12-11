@@ -3349,8 +3349,13 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         root = QWidget()
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(28, 24, 28, 24)
-        root_layout.setSpacing(18)
+        root_layout.setContentsMargins(14, 12, 14, 10)
+        root_layout.setSpacing(8)
+        app_shell = QFrame()
+        app_shell.setObjectName("appShell")
+        shell_layout = QVBoxLayout(app_shell)
+        shell_layout.setContentsMargins(18, 16, 18, 16)
+        shell_layout.setSpacing(14)
 
         header_frame = QFrame()
         header_frame.setObjectName("appHeader")
@@ -3378,7 +3383,7 @@ class MainWindow(QMainWindow):
         tagline = QLabel("CHECK. ANALYZE. TRUST.")
         tagline.setObjectName("tagline")
         header.addWidget(tagline)
-        root_layout.addWidget(header_frame)
+        shell_layout.addWidget(header_frame)
 
         # First-install privacy notice: remains visible until explicit acceptance,
         # then the versioned consent is saved locally and never asked again.
@@ -3396,7 +3401,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
         self.consent_banner.hide()
-        root_layout.addWidget(self.consent_banner)
+        shell_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
@@ -3495,7 +3500,7 @@ class MainWindow(QMainWindow):
         add_group_nav("Reports", [("Custom Reports", 10)])
         add_page_nav("Settings", 12)
         nav_layout.addStretch(1)
-        root_layout.addWidget(nav_frame)
+        shell_layout.addWidget(nav_frame)
         utility_row = QHBoxLayout()
         utility_row.setSpacing(4)
         def utility_link(label: str, callback) -> None:
@@ -3506,25 +3511,32 @@ class MainWindow(QMainWindow):
             self._utility_links.append(link)
             link.clicked.connect(callback)
             utility_row.addWidget(link)
-        utility_link("&About", self.show_about)
-        utility_link("&Privacy", self.show_policy_notice)
-        utility_link("&Terms", self.show_policy_notice)
-        utility_link("&Contact", self.show_contact_dialog)
-        utility_link("&User Guide", self._show_user_guide_dialog)
+        utility_link("&About", lambda: self._open_footer_info_page("About"))
+        utility_link("&Privacy", lambda: self._open_footer_info_page("Privacy"))
+        utility_link("&Terms", lambda: self._open_footer_info_page("Terms"))
+        utility_link("&Contact", lambda: self._open_footer_info_page("Contact"))
+        utility_link("&User Guide", lambda: self._open_footer_info_page("User Guide"))
         utility_row.addStretch(1)
-        root_layout.addLayout(utility_row)
-        root_layout.addWidget(tabs)
+        shell_layout.addWidget(tabs)
         footer = QFrame()
         footer.setObjectName("appFooter")
-        footer_layout = QHBoxLayout(footer)
-        footer_layout.setContentsMargins(12, 6, 12, 6)
-        footer_brand = QLabel("IPVerity  ·  CypherX Samii Company")
+        footer_layout = QVBoxLayout(footer)
+        footer_layout.setContentsMargins(14, 8, 14, 8)
+        footer_layout.setSpacing(5)
+        footer_top = QHBoxLayout()
+        footer_brand = QLabel("© 2026 CypherX Samii Company. All rights reserved.")
         footer_brand.setObjectName("footerLabel")
-        footer_meta = QLabel(f"Version {APP_VERSION}  ·  IP Intelligence & Quality Analysis")
+        footer_meta = QLabel(
+            f"IPVerity {APP_VERSION}  ·  Support: cypherXSamii@gmail.com  ·  WhatsApp: +92 339 3817860"
+        )
         footer_meta.setObjectName("footerLabel")
-        footer_layout.addWidget(footer_brand)
-        footer_layout.addStretch(1)
-        footer_layout.addWidget(footer_meta)
+        footer_meta.setWordWrap(True)
+        footer_top.addWidget(footer_brand)
+        footer_top.addStretch(1)
+        footer_top.addWidget(footer_meta)
+        footer_layout.addLayout(footer_top)
+        footer_layout.addLayout(utility_row)
+        root_layout.addWidget(app_shell, 1)
         root_layout.addWidget(footer)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -3952,6 +3964,125 @@ class MainWindow(QMainWindow):
         layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
         dialog.exec()
 
+    def _open_footer_info_page(self, page_name: str) -> None:
+        """Open the dedicated About, policy, contact or guide page from the footer."""
+        page_names = ("About", "Privacy", "Terms", "Contact", "User Guide")
+        if page_name not in page_names:
+            return
+        dialog = getattr(self, "_footer_info_dialog", None)
+        if dialog is None:
+            dialog = QDialog(self)
+            dialog.setWindowTitle("IPVerity | Company & Information")
+            dialog.setWindowIcon(self.windowIcon())
+            dialog.resize(920, 720)
+            dialog.setMinimumSize(680, 520)
+            dialog_layout = QVBoxLayout(dialog)
+            tabs = QTabWidget(dialog)
+            self._footer_info_page_indices: dict[str, int] = {}
+
+            about_html = (
+                "<h1>IPVerity</h1><h3>IP Intelligence &amp; Quality Analysis</h3>"
+                "<p>Check. Analyze. Trust.</p>"
+                "<p>Published by <b>CypherX Samii Company</b>, an IT solutions and cybersecurity company.</p>"
+                f"<p><b>Application version:</b> {html.escape(APP_VERSION)}</p>"
+                "<p>IPVerity combines network ownership, location, reputation and privacy indicators "
+                "into an explainable assessment. Risk estimates and geolocation are indicators, not proof.</p>"
+                "<p>© 2026 CypherX Samii Company. All rights reserved.</p>"
+            )
+            privacy_markdown = """# IPVerity Privacy Notice
+
+_Last updated: 10 December 2026_
+
+## Data stored on your computer
+IPVerity stores scan history, reports, preferences and support conversation history locally on this computer. Local scan history is not automatically synchronized between installations.
+
+## Online lookups and checks
+When you perform an online lookup or check, the relevant IP address, proxy endpoint or email address may be sent to the external services needed to provide the requested result. Each external service has its own data-handling practices.
+
+## Online support
+Support messages and relevant recent conversation context may be processed by IPVerity's online support service to generate a reply. Conversations are also saved locally. Do not enter passwords, activation keys, private credentials or payment information in support messages.
+
+## Support ticket follow-up
+When a ticket is closed or escalated, the transcript and contact details you supplied may be sent to the IPVerity support team for follow-up.
+
+## Device and license authorization
+Some online features require an activated installation. The licensing service may process an installation identifier, activation status, plan and expiry information to provide licensed services and enforce device limits.
+
+## Retention and deletion
+Local records remain until you clear them, remove application data, or the storage device is reset or fails. Information sent to external services may be retained under their own policies.
+
+## Contact
+Email: cypherXSamii@gmail.com  
+WhatsApp: +92 339 3817860
+"""
+            terms_markdown = """# IPVerity Terms of Use
+
+_Last updated: 10 December 2026_
+
+## Acceptable use
+IPVerity is an IP and proxy intelligence utility. You are responsible for ensuring that you own or are authorized to assess every proxy, IP address, system and network you submit. Do not use the application to violate law, access systems without permission, or infringe another person's rights.
+
+## Results and availability
+Information may be incomplete, delayed, unavailable or inaccurate. Risk estimates and classifications are indicators, not proof. Do not rely on IPVerity as the sole basis for a consequential decision.
+
+## Local data
+Scan history, reports, preferences and support conversation history are designed to be stored locally on this computer and are not automatically synchronized to other installations. You are responsible for device security and backups.
+
+## Support conversation handling
+Support messages and replies may be saved locally. When a ticket is closed or escalated, the transcript and contact details you supplied may be sent to the IPVerity support team. Do not submit passwords, activation keys, private credentials or payment information in support messages.
+
+## Activation
+Certain licensed features require the installation to be activated by IPVerity. Activation is service authorization and may be restricted to one device under the license issued to you.
+
+## Contact
+Email: cypherXSamii@gmail.com  
+WhatsApp: +92 339 3817860
+"""
+            contact_html = (
+                "<h1>Contact IPVerity Support</h1>"
+                "<p><b>Publisher:</b> CypherX Samii Company</p>"
+                "<p><b>Email:</b> <a href='mailto:cypherXSamii@gmail.com'>cypherXSamii@gmail.com</a></p>"
+                "<p><b>WhatsApp:</b> <a href='https://wa.me/923393817860'>+92 339 3817860</a></p>"
+                "<p>When requesting help, include the application version, Windows version, page name and exact error. "
+                "Never send passwords, private credentials or proxy account details.</p>"
+            )
+            guide_source = self.help_page_widget.widget() if hasattr(self, "help_page_widget") else None
+            guide_editor = guide_source.findChild(QTextEdit) if guide_source is not None else None
+
+            for label in page_names:
+                page = QWidget()
+                page_layout = QVBoxLayout(page)
+                viewer = QTextEdit()
+                viewer.setReadOnly(True)
+                viewer.setAcceptRichText(True)
+                viewer.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
+                if label == "About":
+                    viewer.setHtml(about_html)
+                elif label == "Privacy":
+                    viewer.setMarkdown(privacy_markdown)
+                elif label == "Terms":
+                    viewer.setMarkdown(terms_markdown)
+                elif label == "Contact":
+                    viewer.setHtml(contact_html)
+                elif guide_editor is not None and guide_editor.toHtml().strip():
+                    viewer.setHtml(guide_editor.toHtml())
+                else:
+                    viewer.setPlainText("The User Guide is currently unavailable. Please contact IPVerity Support.")
+                page_layout.addWidget(viewer)
+                self._footer_info_page_indices[label] = tabs.addTab(page, label)
+
+            dialog_layout.addWidget(tabs, 1)
+            close_button = QPushButton("Close")
+            close_button.clicked.connect(dialog.accept)
+            dialog_layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
+            self._footer_info_dialog = dialog
+            self._footer_info_tabs = tabs
+
+        self._footer_info_tabs.setCurrentIndex(self._footer_info_page_indices[page_name])
+        self._footer_info_dialog.show()
+        self._footer_info_dialog.raise_()
+        self._footer_info_dialog.activateWindow()
+
     def show_about(self) -> None:
         QMessageBox.about(
             self,
@@ -3992,6 +4123,7 @@ class MainWindow(QMainWindow):
                 QPushButton:hover { background: #078bdc; }
                 QPushButton:disabled { background: #35465c; color: #aab5c5; border-color: #35465c; }
                 QFrame#panel, QGroupBox { background: #111f34; border: 1px solid #294665; border-radius: 10px; }
+                QFrame#appShell { background: #0f1a2b; border: 1px solid #263c5b; border-radius: 14px; }
                 QFrame#appHeader { background: #111f34; border: 1px solid #294665; border-radius: 12px; }
                 QFrame#appFooter { background: #0f1a2b; border: 1px solid #263c5b; border-radius: 8px; }
                 QLabel#footerLabel { color: #a9bfd8; font-size: 9pt; }
@@ -4028,6 +4160,7 @@ class MainWindow(QMainWindow):
                 QPushButton:hover { background: #b91c1c; }
                 QPushButton:disabled { background: #e5e7eb; color: #6b7280; border-color: #d1d5db; }
                 QFrame#panel, QGroupBox { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 10px; }
+                QFrame#appShell { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 14px; }
                 QFrame#appHeader { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 12px; }
                 QFrame#appFooter { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
                 QLabel#footerLabel { color: #64748b; font-size: 9pt; }
