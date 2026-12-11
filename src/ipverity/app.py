@@ -23,7 +23,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlparse
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl, QPropertyAnimation, QEasingCurve, qInstallMessageHandler
+from PySide6.QtCore import QDate, QObject, QThread, Signal, QPoint, QRectF, Qt, QTimer, QUrl, QPropertyAnimation, QEasingCurve, qInstallMessageHandler, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QBrush, QLinearGradient, QPainterPath, QRadialGradient, QDesktopServices, QImage
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -94,6 +94,40 @@ from ipverity.storage import (
 )
 from ipverity.services.plan_limits import count_proxy_batch_entries, has_supported_api_key, proxy_batch_limit
 from ipverity.world_countries import COUNTRY_DATA
+
+
+class _WorkerExecutionGuard(QObject):
+    """Contain unexpected worker exceptions and always release the owning thread."""
+
+    def __init__(self, worker: QObject, thread: QThread) -> None:
+        super().__init__()
+        self.worker = worker
+        self.thread = thread
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            run_method = getattr(self.worker, "run", None)
+            if not callable(run_method):
+                raise RuntimeError("Background worker does not provide a callable run()")
+            run_method()
+        except BaseException as exc:
+            logging.getLogger("ipverity.worker").exception(
+                "Unhandled background worker exception in %s",
+                type(self.worker).__name__,
+            )
+            failed = getattr(self.worker, "failed", None)
+            if failed is not None:
+                try:
+                    failed.emit(str(exc)[:240])
+                except RuntimeError:
+                    logging.getLogger("ipverity.worker").exception(
+                        "Could not deliver background worker failure signal"
+                    )
+        finally:
+            # quit() is thread-safe and prevents a broken worker from leaving
+            # an idle event loop alive indefinitely during application shutdown.
+            self.thread.quit()
 
 
 class _DashboardRefreshWorker(QThread):
@@ -7948,7 +7982,12 @@ class MainWindow(QMainWindow):
         self._worker = worker
         self._background_tasks[id(thread)] = (thread, worker)
         worker.moveToThread(thread)
-        thread.started.connect(worker.run)
+        execution_guard = _WorkerExecutionGuard(worker, thread)
+        execution_guard.moveToThread(thread)
+        # Keep the guard alive for the complete worker lifetime.
+        worker._ipverity_execution_guard = execution_guard
+        thread.started.connect(execution_guard.run)
+        thread.finished.connect(execution_guard.deleteLater)
         worker.finished.connect(on_finished)
         worker.failed.connect(on_failed)
         worker.finished.connect(thread.quit)
