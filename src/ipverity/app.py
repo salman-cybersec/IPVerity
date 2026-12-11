@@ -142,11 +142,11 @@ class _DashboardRefreshWorker(QThread):
 
     def run(self) -> None:
         try:
-            self.succeeded.emit((
-                self.period,
-                dashboard_snapshot(period=self.period),
-                recent_lookups(limit=500),
-            ))
+            snapshot = dashboard_snapshot(period=self.period)
+            lookup_rows = recent_lookups(limit=500)
+            self.succeeded.emit(
+                prepare_dashboard_refresh_payload(self.period, snapshot, lookup_rows)
+            )
         except Exception as exc:
             self.failed.emit(str(exc)[:240])
 
@@ -1386,6 +1386,41 @@ def summarize_dashboard_risk_changes(rows: list[dict[str, Any]]) -> dict[str, An
     }
 
 
+
+
+def prepare_dashboard_refresh_payload(
+    period: str, snapshot: object, lookup_rows: object,
+) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+    """Filter and summarize saved dashboard data before it reaches the Qt UI thread."""
+    if not isinstance(snapshot, dict):
+        raise ValueError("Dashboard storage returned an invalid summary.")
+    if not isinstance(lookup_rows, list):
+        lookup_rows = []
+    rows = [item for item in lookup_rows if isinstance(item, dict)]
+    if period in {"7d", "30d"}:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7 if period == "7d" else 30)
+        filtered_rows: list[dict[str, Any]] = []
+        for lookup in rows:
+            try:
+                checked = datetime.fromisoformat(
+                    str(lookup.get("checked_at", "")).replace("Z", "+00:00")
+                )
+                if checked.tzinfo is None:
+                    checked = checked.replace(tzinfo=timezone.utc)
+                if checked.astimezone(timezone.utc) >= cutoff:
+                    filtered_rows.append(lookup)
+            except (TypeError, ValueError, OverflowError):
+                continue
+        rows = filtered_rows
+
+    prepared_snapshot = dict(snapshot)
+    prepared_snapshot["_dashboard_analytics"] = {
+        "ip_risk": summarize_dashboard_ip_risk(rows),
+        "network": summarize_dashboard_network_intelligence(rows),
+        "security": summarize_dashboard_security_events(rows),
+        "risk_changes": summarize_dashboard_risk_changes(rows),
+    }
+    return str(period), prepared_snapshot, rows
 
 
 def summarize_dashboard_ip_comparison(
@@ -5656,22 +5691,14 @@ class MainWindow(QMainWindow):
             if not isinstance(lookup_rows, list):
                 lookup_rows = []
             lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]
-            if period in {"7d", "30d"}:
-                cutoff = datetime.now(timezone.utc) - timedelta(days=7 if period == "7d" else 30)
-                filtered_lookups = []
-                for lookup in lookup_rows:
-                    try:
-                        checked = datetime.fromisoformat(str(lookup.get("checked_at", "")).replace("Z", "+00:00"))
-                        if checked.tzinfo is None:
-                            checked = checked.replace(tzinfo=timezone.utc)
-                        if checked.astimezone(timezone.utc) >= cutoff:
-                            filtered_lookups.append(lookup)
-                    except ValueError:
-                        continue
-                lookup_rows = filtered_lookups
+            dashboard_analytics = snapshot.get("_dashboard_analytics")
+            if not isinstance(dashboard_analytics, dict):
+                raise ValueError("Dashboard analytics were not prepared by the background worker.")
             self._dashboard_investigation_rows = lookup_rows
             self._refresh_dashboard_investigation_choices()
-            analytics = summarize_dashboard_ip_risk(lookup_rows)
+            analytics = dashboard_analytics.get("ip_risk")
+            if not isinstance(analytics, dict):
+                raise ValueError("Dashboard risk analytics are unavailable.")
             self.dashboard_ip_trend.set_data(analytics["daily"])
             total_scored = analytics["scored_lookups"]
             for level, (count_label, bar) in self.dashboard_ip_distribution.items():
@@ -5679,7 +5706,9 @@ class MainWindow(QMainWindow):
                 count_label.setText(f"{count:,}")
                 bar.setValue(round((count / total_scored) * 100) if total_scored else 0)
             self.dashboard_ip_distribution_total.setText(f"{total_scored:,} scored lookups")
-            network_summary = summarize_dashboard_network_intelligence(lookup_rows)
+            network_summary = dashboard_analytics.get("network")
+            if not isinstance(network_summary, dict):
+                raise ValueError("Dashboard network analytics are unavailable.")
             for key, label in self.dashboard_network_metrics.items():
                 label.setText(f"{network_summary.get(key, 0):,}")
             dashboard_render_tasks: list[tuple[QTableWidget, list[list[Any]]]] = []
@@ -5692,7 +5721,9 @@ class MainWindow(QMainWindow):
                 dashboard_render_tasks.append((
                     table, [[entry["name"], f'{entry["count"]:,}'] for entry in ranked],
                 ))
-            security_summary = summarize_dashboard_security_events(lookup_rows)
+            security_summary = dashboard_analytics.get("security")
+            if not isinstance(security_summary, dict):
+                raise ValueError("Dashboard security analytics are unavailable.")
             for key, label in self.dashboard_security_metrics.items():
                 label.setText(f"{security_summary.get(key, 0):,}")
             event_rows = security_summary["events"]
@@ -5705,7 +5736,9 @@ class MainWindow(QMainWindow):
             self.dashboard_security_events.setToolTip(
                 f"Showing {len(event_rows)} prioritized records from saved lookup history."
             )
-            change_summary = summarize_dashboard_risk_changes(lookup_rows)
+            change_summary = dashboard_analytics.get("risk_changes")
+            if not isinstance(change_summary, dict):
+                raise ValueError("Dashboard risk-change analytics are unavailable.")
             for key, label in self.dashboard_change_metrics.items():
                 label.setText(f"{change_summary.get(key, 0):,}")
             change_rows = change_summary["events"]

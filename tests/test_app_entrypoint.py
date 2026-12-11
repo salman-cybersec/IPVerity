@@ -507,8 +507,9 @@ def test_dashboard_risk_trend_widget_and_distribution_are_present():
     assert issubclass(RiskTrendChart, __import__("PySide6.QtWidgets", fromlist=["QWidget"]).QWidget)
     assert 'self.dashboard_ip_trend = RiskTrendChart()' in source
     assert 'self.dashboard_ip_distribution: dict[str, tuple[QLabel, QProgressBar]]' in source
-    assert 'summarize_dashboard_ip_risk(lookup_rows)' in source
-    assert 'if period in {"7d", "30d"}' in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"ip_risk": summarize_dashboard_ip_risk(rows)' in helper
+    assert 'if period in {"7d", "30d"}' in helper
 
 
 def test_dashboard_network_intelligence_summary_ranks_observed_fields_only():
@@ -551,7 +552,8 @@ def test_dashboard_network_intelligence_widgets_are_connected_to_saved_lookup_da
     assert 'self.dashboard_country_table = QTableWidget(0, 2)' in source
     assert 'self.dashboard_asn_table = QTableWidget(0, 2)' in source
     assert 'self.dashboard_owner_table = QTableWidget(0, 2)' in source
-    assert "summarize_dashboard_network_intelligence(lookup_rows)" in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"network": summarize_dashboard_network_intelligence(rows)' in helper
     assert '"Network intelligence overview"' in source
 
 
@@ -590,7 +592,8 @@ def test_dashboard_security_events_workspace_is_connected_to_selected_period_his
     assert "def summarize_dashboard_security_events" in source
     assert 'self.dashboard_security_events = QTableWidget(0, 6)' in source
     assert "self.dashboard_security_metrics" in source
-    assert "summarize_dashboard_security_events(lookup_rows)" in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"security": summarize_dashboard_security_events(rows)' in helper
     assert '"OBSERVED NETWORK SIGNALS"' in source
     assert "community reports are observations, not proof of malicious activity" in source
 
@@ -627,7 +630,8 @@ def test_dashboard_risk_change_timeline_is_connected_to_selected_history():
     assert "def summarize_dashboard_risk_changes" in source
     assert 'self.dashboard_risk_changes = QTableWidget(0, 8)' in source
     assert "self.dashboard_change_metrics" in source
-    assert "summarize_dashboard_risk_changes(lookup_rows)" in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"risk_changes": summarize_dashboard_risk_changes(rows)' in helper
     assert "At least two observations are required." in source
 
 
@@ -1297,12 +1301,47 @@ def test_dashboard_globe_animation_pauses_while_dashboard_is_hidden():
 
 def test_dashboard_refresh_normalizes_missing_or_invalid_storage_shapes():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    refresh = source.split("def refresh_dashboard(self)", 1)[1].split("def _refresh_dashboard_investigation_choices", 1)[0]
+    refresh = source.split("def _apply_dashboard_refresh", 1)[1].split("def _refresh_dashboard_investigation_choices", 1)[0]
     assert 'if not isinstance(snapshot, dict):' in refresh
     assert 'risk_summary = snapshot.get("risk")' in refresh
     assert 'if not isinstance(lookup_rows, list):' in refresh
     assert 'lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]' in refresh
+    assert 'dashboard_analytics.get("ip_risk")' in refresh
     assert 'if column == 11:' not in refresh
+
+
+def test_dashboard_refresh_analytics_are_prepared_before_ui_delivery():
+    from datetime import datetime, timedelta, timezone
+    from ipverity.app import prepare_dashboard_refresh_payload
+
+    now = datetime.now(timezone.utc)
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": (now - timedelta(days=2)).isoformat(),
+         "risk_score": 25, "risk_level": "Guarded"},
+        {"ip": "1.1.1.1", "checked_at": (now - timedelta(days=60)).isoformat(),
+         "risk_score": 90, "risk_level": "Critical"},
+        {"ip": "invalid", "checked_at": now.isoformat(), "risk_score": 99},
+        {"ip": "9.9.9.9", "checked_at": "not-a-date", "risk_score": 99},
+    ]
+
+    period, snapshot, filtered = prepare_dashboard_refresh_payload(
+        "7d", {"ip_lookups": 4, "recent_activity": []}, rows,
+    )
+
+    assert period == "7d"
+    assert [row["ip"] for row in filtered] == ["8.8.8.8", "invalid"]
+    assert snapshot["_dashboard_analytics"]["ip_risk"]["scored_lookups"] == 2
+    assert snapshot["_dashboard_analytics"]["network"]["lookups"] == 2
+    assert "security" in snapshot["_dashboard_analytics"]
+    assert "risk_changes" in snapshot["_dashboard_analytics"]
+
+
+def test_dashboard_refresh_analytics_reject_invalid_snapshot_shape():
+    import pytest
+    from ipverity.app import prepare_dashboard_refresh_payload
+
+    with pytest.raises(ValueError, match="invalid summary"):
+        prepare_dashboard_refresh_payload("all", None, [])
 
 
 def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
