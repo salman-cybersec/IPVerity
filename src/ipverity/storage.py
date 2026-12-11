@@ -153,21 +153,57 @@ def all_lookup_history(
     query: str = "", start_date: str | None = None, end_date: str | None = None,
     path: Path | None = None, batch_size: int = 1000,
 ) -> list[dict[str, Any]]:
-    """Load every matching lookup record in bounded database pages for export."""
+    """Load all matching lookup records with bounded keyset pages.
+
+    Unlike offset pagination, each page resumes from the last SQLite row ID.
+    This avoids repeating COUNT(*) and rescanning increasingly large offsets
+    while keeping memory use bounded at the database-fetch layer.
+    """
     bounded_batch = max(1, min(int(batch_size), 1000))
+    normalized_query = str(query or "").strip().casefold()
+    if start_date is not None and end_date is not None and start_date > end_date:
+        return []
+
+    clauses = ["json_valid(result_json) = 1", "substr(result_json, 1, 1) = '{'"]
+    parameters: list[Any] = []
+    if normalized_query:
+        clauses.append("instr(lower(result_json), ?) > 0")
+        parameters.append(normalized_query)
+    if start_date is not None:
+        clauses.append("substr(checked_at, 1, 10) >= ?")
+        parameters.append(start_date)
+    if end_date is not None:
+        clauses.append("substr(checked_at, 1, 10) <= ?")
+        parameters.append(end_date)
+
+    target = initialize_database(path)
     results: list[dict[str, Any]] = []
-    offset = 0
-    while True:
-        page, total = search_lookup_history(
-            query=query, start_date=start_date, end_date=end_date,
-            limit=bounded_batch, offset=offset, path=path,
-        )
-        if not page:
-            break
-        results.extend(page)
-        offset += len(page)
-        if offset >= total:
-            break
+    last_id: int | None = None
+    with sqlite3.connect(target) as connection:
+        while True:
+            page_clauses = list(clauses)
+            page_parameters = list(parameters)
+            if last_id is not None:
+                page_clauses.append("id < ?")
+                page_parameters.append(last_id)
+            page_parameters.append(bounded_batch)
+            rows = connection.execute(
+                f"SELECT id, result_json FROM ip_lookups WHERE {' AND '.join(page_clauses)} "
+                "ORDER BY id DESC LIMIT ?",
+                page_parameters,
+            ).fetchall()
+            if not rows:
+                break
+            last_id = int(rows[-1][0])
+            for _row_id, raw_json in rows:
+                try:
+                    item = json.loads(raw_json)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                if isinstance(item, dict):
+                    results.append(item)
+            if len(rows) < bounded_batch:
+                break
     return results
 
 
