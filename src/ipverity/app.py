@@ -6324,8 +6324,15 @@ class MainWindow(QMainWindow):
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
             raise ValueError("Select a saved IP address before exporting an investigation.")
+        rows = getattr(self, "_dashboard_investigation_rows", [])
+        index = getattr(self, "_dashboard_investigation_index", None)
+        if not isinstance(index, dict):
+            # Keep compatibility with callers that have not yet received a prepared
+            # dashboard refresh payload, while building the index only once.
+            index = build_dashboard_investigation_index(rows)
+            self._dashboard_investigation_index = index
         investigation = summarize_dashboard_ip_investigation(
-            getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
+            rows, str(selected_ip), index,
         )
         if not investigation.get("latest"):
             raise ValueError("No valid saved observations are available for the selected IP.")
@@ -6335,7 +6342,7 @@ class MainWindow(QMainWindow):
             second_ip = self.dashboard_compare_second.currentData()
             if first_ip and second_ip and first_ip != second_ip:
                 candidate = summarize_dashboard_ip_comparison(
-                    getattr(self, "_dashboard_investigation_rows", []), str(first_ip), str(second_ip),
+                    rows, str(first_ip), str(second_ip), index,
                 )
                 if candidate.get("first") is not None and candidate.get("second") is not None:
                     comparison = candidate
