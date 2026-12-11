@@ -52,3 +52,17 @@ def test_dashboard_refresh_reads_security_and_risk_change_tooltip_summaries():
     assert 'if not isinstance(change_summary, dict):' in refresh
     assert 'event_rows = security_summary.get("events", [])' in refresh
     assert 'change_rows = change_summary.get("events", [])' in refresh
+
+
+
+def test_dashboard_refresh_loads_complete_lookup_history_for_selected_period():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class _DashboardRefreshWorker", 1)[1].split(
+        "class _HistoryRefreshWorker", 1
+    )[0]
+
+    assert "lookup_rows = all_lookup_history(start_date=start_date)" in worker
+    assert 'if self.period in {"7d", "30d"}:' in worker
+    assert 'days = 7 if self.period == "7d" else 30' in worker
+    assert "recent_lookups(limit=500)" not in worker
+    assert "prepare_dashboard_refresh_payload(self.period, snapshot, lookup_rows)" in worker
