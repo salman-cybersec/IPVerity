@@ -25,7 +25,7 @@ def test_location_map_workers_are_owned_and_discovered_during_shutdown():
 
 def test_location_map_callbacks_ignore_result_widgets_already_destroyed():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    startup = source.split("worker = LocationMapWorker", 1)[1].split(
+    startup = source.split("def show_result", 1)[1].split(
         'self._add_result_section("ISP, COMPANY & ASN"', 1
     )[0]
 
