@@ -1558,6 +1558,7 @@ def summarize_dashboard_ip_comparison(
 def summarize_dashboard_ip_investigation(
     rows: list[dict[str, Any]], selected_ip: str,
     index: dict[str, list[tuple[datetime, dict[str, Any]]]] | None = None,
+    *, copy_records: bool = True,
 ) -> dict[str, Any]:
     """Return validated saved observations and latest evidence for one IP."""
     import ipaddress
@@ -1568,7 +1569,11 @@ def summarize_dashboard_ip_investigation(
         return {"ip": None, "latest": None, "history": [], "risk_change": None}
 
     if index is not None:
-        history = [dict(record) for _checked, record in index.get(target, [])]
+        indexed_records = [record for _checked, record in index.get(target, [])]
+        # Cached dashboard summaries can safely share the worker-built index records:
+        # the dashboard only reads these observations. Keep defensive copies as the
+        # public/default behavior for callers that may mutate returned records.
+        history = [dict(record) for record in indexed_records] if copy_records else indexed_records
     else:
         history: list[dict[str, Any]] = []
         for item in rows:
@@ -1625,7 +1630,7 @@ def build_dashboard_investigation_summaries(
 ) -> dict[str, dict[str, Any]]:
     """Prepare per-IP investigation summaries once in the dashboard refresh worker."""
     return {
-        ip: summarize_dashboard_ip_investigation([], ip, index)
+        ip: summarize_dashboard_ip_investigation([], ip, index, copy_records=False)
         for ip in index
     }
 
