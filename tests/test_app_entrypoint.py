@@ -1320,8 +1320,11 @@ def test_bulk_email_checker_supports_import_domain_filter_and_copy():
 
 def test_unlicensed_settings_only_leave_activation_controls_enabled():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert "Settings remains navigable, but only activation controls are interactive without a license." in source
+    assert "Settings remains navigable; activation controls need consent" in source
+    assert "control.setEnabled(False)" in source
+    assert "self.activation_key_input.setEnabled(policy_accepted)" in source
     assert "self.activation_connect_button.setEnabled(policy_accepted)" in source
+    assert "self.activation_remove_button.setEnabled(" in source
 
 
 def test_worker_auth_failures_are_not_mislabeled_as_revoked_activation_tokens():
