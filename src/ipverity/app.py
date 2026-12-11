@@ -1419,6 +1419,8 @@ def prepare_dashboard_refresh_payload(
     choices, choice_positions = build_dashboard_investigation_choices(investigation_index)
     prepared_snapshot["_dashboard_investigation_choices"] = choices
     prepared_snapshot["_dashboard_investigation_choice_positions"] = choice_positions
+    # A compact revision lets the UI skip rebuilding unchanged Qt combo-box models.
+    prepared_snapshot["_dashboard_investigation_choices_revision"] = hash(tuple(choices))
     prepared_snapshot["_dashboard_analytics"] = {
         "ip_risk": summarize_dashboard_ip_risk(rows),
         "network": summarize_dashboard_network_intelligence(rows),
@@ -5764,10 +5766,15 @@ class MainWindow(QMainWindow):
             if isinstance(prepared_choices, list) and isinstance(prepared_positions, dict):
                 self._dashboard_investigation_choices = prepared_choices
                 self._dashboard_investigation_choice_positions = prepared_positions
+                revision = snapshot.get("_dashboard_investigation_choices_revision")
+                self._dashboard_investigation_choices_revision = (
+                    revision if isinstance(revision, int) else hash(tuple(prepared_choices))
+                )
             else:
                 choices, positions = build_dashboard_investigation_choices(self._dashboard_investigation_index)
                 self._dashboard_investigation_choices = choices
                 self._dashboard_investigation_choice_positions = positions
+                self._dashboard_investigation_choices_revision = hash(tuple(choices))
             self._refresh_dashboard_investigation_choices()
             analytics = dashboard_analytics.get("ip_risk")
             if not isinstance(analytics, dict):
@@ -5856,23 +5863,28 @@ class MainWindow(QMainWindow):
             ordered, positions = build_dashboard_investigation_choices(index)
             self._dashboard_investigation_choices = ordered
             self._dashboard_investigation_choice_positions = positions
-        selected = self.dashboard_investigation_ip.currentData()
-        self.dashboard_investigation_ip.blockSignals(True)
-        self.dashboard_investigation_ip.clear()
-        self.dashboard_investigation_ip.addItems(ordered)
-        if selected in positions:
-            self.dashboard_investigation_ip.setCurrentIndex(positions[selected])
-        self.dashboard_investigation_ip.blockSignals(False)
+        revision = getattr(self, "_dashboard_investigation_choices_revision", hash(tuple(ordered)))
+
+        def populate_selector(selector: QComboBox) -> None:
+            # Dashboard period refreshes often produce the same IP choices. Avoid
+            # clearing/recreating every Qt item unless the background-prepared
+            # choice revision actually changed.
+            if selector.property("_ipverity_choices_revision") == revision:
+                return
+            selected = selector.currentData()
+            selector.blockSignals(True)
+            selector.clear()
+            selector.addItems(ordered)
+            if selected in positions:
+                selector.setCurrentIndex(positions[selected])
+            selector.blockSignals(False)
+            selector.setProperty("_ipverity_choices_revision", revision)
+
+        populate_selector(self.dashboard_investigation_ip)
         self.refresh_dashboard_ip_investigation()
         if hasattr(self, "dashboard_compare_first"):
             for selector in (self.dashboard_compare_first, self.dashboard_compare_second):
-                current = selector.currentData()
-                selector.blockSignals(True)
-                selector.clear()
-                selector.addItems(ordered)
-                if current in positions:
-                    selector.setCurrentIndex(positions[current])
-                selector.blockSignals(False)
+                populate_selector(selector)
             if self.dashboard_compare_first.count() >= 2:
                 if self.dashboard_compare_second.currentData() == self.dashboard_compare_first.currentData():
                     self.dashboard_compare_second.setCurrentIndex(1 if self.dashboard_compare_first.currentIndex() == 0 else 0)
