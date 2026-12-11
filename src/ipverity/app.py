@@ -281,7 +281,106 @@ class _HistoryExportWorker(QThread):
             self.failed.emit(self.export_kind, str(exc)[:240])
 
 
-class _PdfExportWorker(QThread):
+def _write_custom_report_file(
+    output_format: str,
+    path: str,
+    include_lookup: bool,
+    include_proxy: bool,
+    include_analytics: bool,
+    period: str,
+    email_rows: list[dict[str, Any]],
+) -> int:
+    """Collect selected local report data and write the custom export off the UI thread."""
+    sections: list[tuple[str, list[dict[str, Any]]]] = []
+    if include_lookup:
+        sections.append(("IP lookup history", all_lookup_history()))
+    if include_proxy:
+        sections.append(("Proxy checker history", all_proxy_history()))
+    if include_analytics:
+        analytics = proxy_quality_analytics(period=period)
+        sections.append(("Proxy quality analytics", [
+            {"section": "Totals", **analytics.get("totals", {})},
+            *[{"section": "Daily", **row} for row in analytics.get("daily", [])],
+            *[{"section": "Country", **row} for row in analytics.get("countries", [])],
+            *[{"section": "ASN", **row} for row in analytics.get("asns", [])],
+            *[{"section": "Network", **row} for row in analytics.get("networks", [])],
+        ]))
+    if email_rows:
+        sections.append(("Email validation results", email_rows))
+
+    def cell(value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (dict, list, tuple)):
+            return str(value)
+        return str(value)
+
+    if output_format == "csv":
+        written = 0
+        with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["IPVerity Custom Report"])
+            writer.writerow(["Generated UTC", datetime.now(timezone.utc).isoformat()])
+            for name, rows in sections:
+                writer.writerow([])
+                writer.writerow([name])
+                if not rows:
+                    writer.writerow(["No saved records"])
+                    continue
+                keys = sorted({key for row in rows for key in row})
+                writer.writerow(keys)
+                for row in rows:
+                    writer.writerow([cell(row.get(key)) for key in keys])
+                    written += 1
+        return written
+
+    if output_format != "pdf":
+        raise ValueError("Unsupported custom report format.")
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph("IPVerity — Custom Investigation Report", styles["Title"]),
+        Paragraph("CypherX Samii · Generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), styles["Normal"]),
+        Spacer(1, 7 * mm),
+    ]
+    total = 0
+    for name, rows in sections:
+        story.append(Paragraph(name, styles["Heading2"]))
+        if not rows:
+            story.append(Paragraph("No saved records in this section.", styles["BodyText"]))
+            continue
+        keys = sorted({key for row in rows for key in row})[:8]
+        data = [[str(key).replace("_", " ").title() for key in keys]]
+        for row in rows[:250]:
+            data.append([cell(row.get(key))[:180] for key in keys])
+        total += len(rows)
+        table = Table(data, repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf4")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b4d")),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
+            ("FONTSIZE", (0, 0), (-1, -1), 6.5),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+        ]))
+        story.extend([table, Spacer(1, 5 * mm)])
+        if len(rows) > 250:
+            story.append(Paragraph(
+                f"Showing first 250 of {len(rows)} records in this PDF section. Use CSV for the complete dataset.",
+                styles["Italic"],
+            ))
+    SimpleDocTemplate(
+        path, pagesize=landscape(A4), rightMargin=12 * mm, leftMargin=12 * mm,
+        topMargin=14 * mm, bottomMargin=14 * mm,
+    ).build(story)
+    return total
+
+
+class _ReportExportWorker(QThread):
     """Build PDF reports away from the Qt UI thread using immutable input snapshots."""
 
     succeeded = Signal(str, int)
@@ -302,16 +401,35 @@ class _PdfExportWorker(QThread):
                     self.path,
                     self.payload.get("case"),
                 )
-            elif self.export_kind == "analytics":
+            elif self.export_kind == "analytics_pdf":
                 period = str(self.payload["period"])
                 report = proxy_quality_analytics(period=period)
                 count = export_proxy_quality_analytics_pdf(report, self.path, period=period)
-            elif self.export_kind == "lookup":
+            elif self.export_kind == "lookup_pdf":
                 count = export_ip_lookup_pdf(self.payload, self.path)
-            elif self.export_kind == "proxy":
+            elif self.export_kind == "proxy_pdf":
                 count = write_proxy_pdf(self.payload, self.path)
+            elif self.export_kind == "investigation_csv":
+                count = export_dashboard_investigation_csv(
+                    self.payload["investigation"], self.payload.get("comparison"),
+                    self.path, self.payload.get("case"),
+                )
+            elif self.export_kind == "analytics_csv":
+                period = str(self.payload["period"])
+                report = proxy_quality_analytics(period=period)
+                count = export_proxy_quality_analytics_csv(report, self.path)
+            elif self.export_kind in {"custom_pdf", "custom_csv"}:
+                count = _write_custom_report_file(
+                    "pdf" if self.export_kind == "custom_pdf" else "csv",
+                    self.path,
+                    bool(self.payload.get("include_lookup")),
+                    bool(self.payload.get("include_proxy")),
+                    bool(self.payload.get("include_analytics")),
+                    str(self.payload.get("period") or "30d"),
+                    list(self.payload.get("email_rows") or []),
+                )
             else:
-                raise ValueError("Unsupported PDF export type.")
+                raise ValueError("Unsupported report export type.")
             self.succeeded.emit(self.export_kind, int(count or 1))
         except Exception as exc:
             self.failed.emit(self.export_kind, str(exc)[:240])
@@ -5655,48 +5773,54 @@ class MainWindow(QMainWindow):
             case = None
         return investigation, comparison, case
 
-    def _start_pdf_export(self, export_kind: str, payload: Any, path: str, success_message: str) -> None:
+    def _start_report_export(self, export_kind: str, payload: Any, path: str, success_message: str) -> None:
         """Run a report writer in a tracked worker and keep all widget updates on the UI thread."""
         if getattr(self, "_is_shutting_down", False):
             return
-        current = getattr(self, "_pdf_export_worker", None)
+        current = getattr(self, "_report_export_worker", None)
         if current is not None and current.isRunning():
             self.statusBar().showMessage("A PDF export is already running. Please wait.", 5000)
             return
-        worker = _PdfExportWorker(export_kind, payload, path, self)
-        self._pdf_export_worker = worker
+        worker = _ReportExportWorker(export_kind, payload, path, self)
+        self._report_export_worker = worker
         self._pdf_export_success_message = success_message
         worker.succeeded.connect(
             lambda kind, count, target=path, message=success_message:
-                self._pdf_export_succeeded(kind, count, target, message)
+                self._report_export_succeeded(kind, count, target, message)
         )
-        worker.failed.connect(self._pdf_export_failed)
-        worker.finished.connect(lambda current=worker: self._finish_pdf_export(current))
+        worker.failed.connect(self._report_export_failed)
+        worker.finished.connect(lambda current=worker: self._finish_report_export(current))
         worker.finished.connect(worker.deleteLater)
         self.statusBar().showMessage("Generating PDF report in the background…")
         worker.start()
 
-    def _finish_pdf_export(self, worker: _PdfExportWorker) -> None:
-        if getattr(self, "_pdf_export_worker", None) is worker:
-            self._pdf_export_worker = None
+    def _finish_report_export(self, worker: _ReportExportWorker) -> None:
+        if getattr(self, "_report_export_worker", None) is worker:
+            self._report_export_worker = None
 
-    def _pdf_export_succeeded(self, export_kind: str, count: int, path: str, message: str) -> None:
-        if export_kind == "investigation" and hasattr(self, "dashboard_investigation_summary"):
+    def _report_export_succeeded(self, export_kind: str, count: int, path: str, message: str) -> None:
+        if export_kind in {"investigation_pdf", "investigation_csv"} and hasattr(self, "dashboard_investigation_summary"):
             self.dashboard_investigation_summary.setText(message.format(count=count, path=path))
-        elif export_kind == "analytics" and hasattr(self, "quality_summary"):
+        elif export_kind in {"analytics_pdf", "analytics_csv"} and hasattr(self, "quality_summary"):
             self.quality_summary.setToolTip(message.format(count=count, path=path))
-        elif export_kind == "lookup" and hasattr(self, "status"):
+        elif export_kind == "lookup_pdf" and hasattr(self, "status"):
             self.status.setText(message.format(count=count, path=path))
-        elif export_kind == "proxy" and hasattr(self, "proxy_status"):
+        elif export_kind == "proxy_pdf" and hasattr(self, "proxy_status"):
             self.proxy_status.setText(message.format(count=count, path=path))
+        if export_kind in {"custom_pdf", "custom_csv"} and hasattr(self, "report_status"):
+            self.report_status.setText(message.format(count=count, path=path))
         self.statusBar().showMessage(message.format(count=count, path=path), 8000)
 
-    def _pdf_export_failed(self, export_kind: str, message: str) -> None:
+    def _report_export_failed(self, export_kind: str, message: str) -> None:
         titles = {
-            "investigation": "Investigation PDF export failed",
-            "analytics": "Analytics PDF export failed",
-            "lookup": "IP lookup PDF export failed",
-            "proxy": "Proxy PDF export failed",
+            "investigation_pdf": "Investigation PDF export failed",
+            "investigation_csv": "Investigation CSV export failed",
+            "analytics_pdf": "Analytics PDF export failed",
+            "analytics_csv": "Analytics CSV export failed",
+            "lookup_pdf": "IP lookup PDF export failed",
+            "proxy_pdf": "Proxy PDF export failed",
+            "custom_pdf": "Custom PDF export failed",
+            "custom_csv": "Custom CSV export failed",
         }
         title = titles.get(export_kind, "PDF export failed")
         if not getattr(self, "_is_shutting_down", False):
@@ -5704,7 +5828,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(title + ": " + str(message)[:180], 8000)
 
     def export_dashboard_investigation_csv(self) -> None:
-        """Export selected IP evidence, saved timeline and available comparison as CSV."""
+        """Export selected IP evidence, saved timeline and available comparison in a worker."""
         try:
             investigation, comparison, case = self._dashboard_investigation_export_payload()
         except ValueError as exc:
@@ -5718,13 +5842,12 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = export_dashboard_investigation_csv(investigation, comparison, path, case)
-            self.dashboard_investigation_summary.setText(
-                f'Investigation CSV exported: {count} evidence rows · {path}'
-            )
-        except (OSError, ImportError, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        self._start_report_export(
+            "investigation_csv",
+            {"investigation": investigation, "comparison": comparison, "case": case},
+            path,
+            "Investigation CSV exported: {count} evidence rows · {path}",
+        )
 
     def export_dashboard_investigation_pdf(self) -> None:
         """Export selected IP evidence, saved timeline and available comparison as a background PDF."""
@@ -5741,8 +5864,8 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        self._start_pdf_export(
-            "investigation",
+        self._start_report_export(
+            "investigation_pdf",
             {"investigation": investigation, "comparison": comparison, "case": case},
             path,
             "Investigation PDF exported · {path}",
@@ -6204,10 +6327,14 @@ class MainWindow(QMainWindow):
         return str(value)
 
     def export_custom_report(self, output_format: str) -> None:
+        """Collect report options on the UI thread and build the selected export in a worker."""
         if output_format not in {"pdf", "csv"}:
             return
-        if not any((self.report_lookup_check.isChecked(), self.report_proxy_check.isChecked(),
-                    self.report_analytics_check.isChecked(), self.report_email_check.isChecked())):
+        include_lookup = self.report_lookup_check.isChecked()
+        include_proxy = self.report_proxy_check.isChecked()
+        include_analytics = self.report_analytics_check.isChecked()
+        include_email = self.report_email_check.isChecked()
+        if not any((include_lookup, include_proxy, include_analytics, include_email)):
             self.report_status.setText("Select at least one report section.")
             return
         extension = output_format
@@ -6220,61 +6347,22 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith("." + extension):
             path += "." + extension
-        try:
-            sections = self._collect_custom_report_sections()
-            if output_format == "csv":
-                with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                    writer = csv.writer(handle)
-                    writer.writerow(["IPVerity Custom Report"])
-                    writer.writerow(["Generated UTC", datetime.now(timezone.utc).isoformat()])
-                    for name, rows in sections:
-                        writer.writerow([])
-                        writer.writerow([name])
-                        if not rows:
-                            writer.writerow(["No saved records"])
-                            continue
-                        keys = sorted({key for row in rows for key in row})
-                        writer.writerow(keys)
-                        for row in rows:
-                            writer.writerow([self._report_cell(row.get(key)) for key in keys])
-            else:
-                from reportlab.lib import colors
-                from reportlab.lib.pagesizes import A4, landscape
-                from reportlab.lib.styles import getSampleStyleSheet
-                from reportlab.lib.units import mm
-                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-                styles = getSampleStyleSheet()
-                story = [
-                    Paragraph("IPVerity — Custom Investigation Report", styles["Title"]),
-                    Paragraph("CypherX Samii · Generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), styles["Normal"]),
-                    Spacer(1, 7 * mm),
-                ]
-                for name, rows in sections:
-                    story.append(Paragraph(name, styles["Heading2"]))
-                    if not rows:
-                        story.append(Paragraph("No saved records in this section.", styles["BodyText"]))
-                        continue
-                    keys = sorted({key for row in rows for key in row})[:8]
-                    data = [[str(key).replace("_", " ").title() for key in keys]]
-                    for row in rows[:250]:
-                        data.append([self._report_cell(row.get(key))[:180] for key in keys])
-                    table = Table(data, repeatRows=1, hAlign="LEFT")
-                    table.setStyle(TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf4")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b4d")),
-                        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
-                        ("FONTSIZE", (0, 0), (-1, -1), 6.5),
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                    ]))
-                    story.extend([table, Spacer(1, 5 * mm)])
-                    if len(rows) > 250:
-                        story.append(Paragraph(f"Showing first 250 of {len(rows)} records in this PDF section. Use CSV for the complete dataset.", styles["Italic"]))
-                SimpleDocTemplate(path, pagesize=landscape(A4), rightMargin=12*mm, leftMargin=12*mm,
-                                  topMargin=14*mm, bottomMargin=14*mm).build(story)
-            self.report_status.setText("Custom " + output_format.upper() + " report saved: " + path)
-        except (OSError, ImportError, TypeError, ValueError, sqlite3.Error) as exc:
-            QMessageBox.warning(self, "Report export failed", str(exc))
+        email_rows = list(getattr(self, "_bulk_email_results", [])) if include_email else []
+        latest_email = getattr(self, "_last_email_result", None) if include_email else None
+        if isinstance(latest_email, dict) and latest_email:
+            email_rows.append({"section": "Single validator", **latest_email})
+        self._start_report_export(
+            "custom_pdf" if output_format == "pdf" else "custom_csv",
+            {
+                "include_lookup": include_lookup,
+                "include_proxy": include_proxy,
+                "include_analytics": include_analytics,
+                "period": str(self.report_period.currentData() or "30d"),
+                "email_rows": email_rows,
+            },
+            path,
+            f"Custom {output_format.upper()} report saved: {{count}} records · {{path}}",
+        )
 
     def refresh_proxy_analytics(self) -> None:
         """Request proxy analytics asynchronously without blocking tab changes."""
@@ -6382,10 +6470,9 @@ class MainWindow(QMainWindow):
             if hasattr(self, "quality_summary"):
                 self.quality_summary.setText(f"Proxy analytics unavailable: {exc}")
     def export_proxy_quality_analytics(self) -> None:
-        """Export the selected daily and country/ASN/network analytics without secrets."""
+        """Export selected proxy analytics without reading or writing files on the UI thread."""
         try:
             period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
-            report = proxy_quality_analytics(period=period)
             path, _ = QFileDialog.getSaveFileName(
                 self, "Export proxy quality analytics", "ipverity-proxy-quality-analytics.csv",
                 "CSV files (*.csv)",
@@ -6394,9 +6481,10 @@ class MainWindow(QMainWindow):
                 return
             if not path.casefold().endswith(".csv"):
                 path += ".csv"
-            count = export_proxy_quality_analytics_csv(report, path)
-            self.quality_summary.setToolTip(f"Exported {count} analytics rows to {path}")
-            self.statusBar().showMessage(f"Proxy quality analytics exported: {count} rows")
+            self._start_report_export(
+                "analytics_csv", {"period": str(period)}, path,
+                "Proxy quality analytics exported: {count} rows · {path}",
+            )
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Analytics export failed", str(exc))
 
@@ -6412,8 +6500,8 @@ class MainWindow(QMainWindow):
                 return
             if not path.casefold().endswith(".pdf"):
                 path += ".pdf"
-            self._start_pdf_export(
-                "analytics", {"period": str(period)}, path,
+            self._start_report_export(
+                "analytics_pdf", {"period": str(period)}, path,
                 "Proxy quality PDF exported: {count} analytics records · {path}",
             )
         except (OSError, TypeError, ValueError) as exc:
@@ -8292,8 +8380,8 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        self._start_pdf_export(
-            "proxy", list(self._auth_proxy_results), path,
+        self._start_report_export(
+            "proxy_pdf", list(self._auth_proxy_results), path,
             "Authenticated proxy PDF exported: {count} records · {path}",
         )
 
@@ -9072,8 +9160,8 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        self._start_pdf_export(
-            "lookup", dict(self._last_lookup_result), path,
+        self._start_report_export(
+            "lookup_pdf", dict(self._last_lookup_result), path,
             "IP lookup PDF report exported · {path}",
         )
 
@@ -10101,8 +10189,8 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        self._start_pdf_export(
-            "proxy", list(quality_rows), path,
+        self._start_report_export(
+            "proxy_pdf", list(quality_rows), path,
             "Good+ PDF report exported: {count} records · {path}",
         )
 
@@ -10120,8 +10208,8 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        self._start_pdf_export(
-            "proxy", list(failed_rows), path,
+        self._start_report_export(
+            "proxy_pdf", list(failed_rows), path,
             "Failed proxy PDF report exported: {count} records · {path}",
         )
 
@@ -10180,8 +10268,8 @@ class MainWindow(QMainWindow):
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
         export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
-        self._start_pdf_export(
-            "proxy", list(export_rows), path,
+        self._start_report_export(
+            "proxy_pdf", list(export_rows), path,
             "PDF report exported: {count} records · {path}",
         )
 
