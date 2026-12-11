@@ -2526,6 +2526,44 @@ class BulkEmailCheckWorker(QObject):
 
 
 
+class HoverMenuButton(QToolButton):
+    """Navigation menu that opens when the pointer reaches its tab."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+    def enterEvent(self, event) -> None:
+        if self.menu() is not None:
+            self.showMenu()
+        super().enterEvent(event)
+
+
+class AnimatedNavigationButton(HoverMenuButton):
+    """Raised navigation control that expands on hover and contracts smoothly."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(108)
+        self.setMaximumWidth(164)
+        self._width_animation = QPropertyAnimation(self, b"maximumWidth", self)
+        self._width_animation.setDuration(135)
+        self._width_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def _animate_width(self, target: int) -> None:
+        self._width_animation.stop()
+        self._width_animation.setStartValue(self.maximumWidth())
+        self._width_animation.setEndValue(target)
+        self._width_animation.start()
+
+    def enterEvent(self, event) -> None:
+        self._animate_width(188)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._animate_width(164)
+        super().leaveEvent(event)
+
 
 class ProxyBatchWorker(QObject):
     finished = Signal(list, list)
@@ -3312,18 +3350,10 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         root = QWidget()
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(14, 12, 14, 10)
-        root_layout.setSpacing(8)
-        app_shell = QFrame()
-        app_shell.setObjectName("appShell")
-        shell_layout = QVBoxLayout(app_shell)
-        shell_layout.setContentsMargins(18, 16, 18, 16)
-        shell_layout.setSpacing(14)
+        root_layout.setContentsMargins(28, 24, 28, 24)
+        root_layout.setSpacing(18)
 
-        header_frame = QFrame()
-        header_frame.setObjectName("appHeader")
-        header = QHBoxLayout(header_frame)
-        header.setContentsMargins(18, 12, 18, 12)
+        header = QHBoxLayout()
         brand = QVBoxLayout()
         title = QLabel("IPVerity")
         title.setObjectName("brandTitle")
@@ -3346,7 +3376,7 @@ class MainWindow(QMainWindow):
         tagline = QLabel("CHECK. ANALYZE. TRUST.")
         tagline.setObjectName("tagline")
         header.addWidget(tagline)
-        shell_layout.addWidget(header_frame)
+        root_layout.addLayout(header)
 
         # First-install privacy notice: remains visible until explicit acceptance,
         # then the versioned consent is saved locally and never asked again.
@@ -3364,7 +3394,7 @@ class MainWindow(QMainWindow):
         self.consent_agree_button.clicked.connect(self.accept_first_run_policy)
         consent_layout.addWidget(self.consent_agree_button)
         self.consent_banner.hide()
-        shell_layout.addWidget(self.consent_banner)
+        root_layout.addWidget(self.consent_banner)
 
         tabs = QTabWidget()
         tabs.addTab(self._scroll_page(self._build_dashboard_tab()), "Dashboard")
@@ -3419,29 +3449,34 @@ class MainWindow(QMainWindow):
         nav_layout = QHBoxLayout(nav_frame)
         nav_layout.setContentsMargins(8, 5, 8, 5)
         nav_layout.setSpacing(6)
-        self._navigation_buttons: list[QToolButton] = []
-        self._utility_links: list[QPushButton] = []
+        nav_style = (
+            "QToolButton { color:#26364b; "
+            "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #e8eef6); "
+            "border:1px solid #c5d0df; border-bottom:3px solid #9aa9bc; border-radius:8px; "
+            "padding:9px 12px; font-size:12px; font-weight:650; }"
+            "QToolButton:hover { color:#991b1b; border-color:#dc7777; "
+            "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fffafa, stop:1 #fee2e2); }"
+            "QToolButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
+            "QToolButton::menu-indicator { image:none; width:0px; }"
+        )
         def add_page_nav(label: str, page_index: int) -> None:
-            button = QToolButton()
-            button.setObjectName("primaryNavigationButton")
-            self._navigation_buttons.append(button)
+            button = AnimatedNavigationButton()
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(nav_style)
             button.setToolTip("Open " + label)
             button.clicked.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
             nav_layout.addWidget(button)
         def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
-            button = QToolButton()
-            button.setObjectName("primaryNavigationButton")
-            self._navigation_buttons.append(button)
+            button = AnimatedNavigationButton()
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setToolTip("Click to open " + label + " pages")
+            button.setStyleSheet(nav_style)
+            button.setToolTip("Hover to open " + label + " pages")
             menu = QMenu(button)
             for entry_label, page_index in entries:
                 action = menu.addAction(entry_label)
                 action.triggered.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
-            button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             button.setMenu(menu)
             nav_layout.addWidget(button)
         add_page_nav("Dashboard", 0)
@@ -3452,43 +3487,30 @@ class MainWindow(QMainWindow):
         add_group_nav("Reports", [("Custom Reports", 10)])
         add_page_nav("Settings", 12)
         nav_layout.addStretch(1)
-        shell_layout.addWidget(nav_frame)
+        root_layout.addWidget(nav_frame)
         utility_row = QHBoxLayout()
         utility_row.setSpacing(4)
         def utility_link(label: str, callback) -> None:
             link = QPushButton(label)
-            link.setObjectName("utilityLink")
             link.setFlat(True)
             link.setCursor(Qt.CursorShape.PointingHandCursor)
-            self._utility_links.append(link)
+            link.setStyleSheet("QPushButton { color:#52647a; border:0; padding:2px 7px; font-size:10px; } QPushButton:hover { color:#b91c1c; text-decoration:underline; }")
             link.clicked.connect(callback)
             utility_row.addWidget(link)
-        utility_link("&About", lambda: self._open_footer_info_page("About"))
-        utility_link("&Privacy", lambda: self._open_footer_info_page("Privacy"))
-        utility_link("&Terms", lambda: self._open_footer_info_page("Terms"))
-        utility_link("&Contact", lambda: self._open_footer_info_page("Contact"))
-        utility_link("&User Guide", lambda: self._open_footer_info_page("User Guide"))
+        utility_link("&About", self.show_about)
+        utility_link("&Privacy", self.show_policy_notice)
+        utility_link("&Terms", self.show_policy_notice)
+        utility_link("&Contact", self.show_contact_dialog)
+        utility_link("&User Guide", self._show_user_guide_dialog)
         utility_row.addStretch(1)
-        shell_layout.addWidget(tabs)
-        footer = QFrame()
-        footer.setObjectName("appFooter")
-        footer_layout = QVBoxLayout(footer)
-        footer_layout.setContentsMargins(14, 8, 14, 8)
-        footer_layout.setSpacing(5)
-        footer_top = QHBoxLayout()
-        footer_brand = QLabel("© 2026 CypherX Samii Company. All rights reserved.")
-        footer_brand.setObjectName("footerLabel")
-        footer_meta = QLabel(
-            f"IPVerity {APP_VERSION}  ·  Support: cypherXSamii@gmail.com  ·  WhatsApp: +92 339 3817860"
+        root_layout.addLayout(utility_row)
+        root_layout.addWidget(tabs)
+        footer = QLabel(
+            f"© 2026 CypherX Samii Company. All rights reserved.  |  "
+            f"IPVerity {APP_VERSION}  |  Support: cypherXSamii@gmail.com  |  WhatsApp: +92 339 3817860"
         )
-        footer_meta.setObjectName("footerLabel")
-        footer_meta.setWordWrap(True)
-        footer_top.addWidget(footer_brand)
-        footer_top.addStretch(1)
-        footer_top.addWidget(footer_meta)
-        footer_layout.addLayout(footer_top)
-        footer_layout.addLayout(utility_row)
-        root_layout.addWidget(app_shell, 1)
+        footer.setObjectName("appFooter")
+        footer.setWordWrap(True)
         root_layout.addWidget(footer)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
@@ -4075,10 +4097,6 @@ WhatsApp: +92 339 3817860
                 QPushButton:hover { background: #078bdc; }
                 QPushButton:disabled { background: #35465c; color: #aab5c5; border-color: #35465c; }
                 QFrame#panel, QGroupBox { background: #111f34; border: 1px solid #294665; border-radius: 10px; }
-                QFrame#appShell { background: #0f1a2b; border: 1px solid #263c5b; border-radius: 14px; }
-                QFrame#appHeader { background: #111f34; border: 1px solid #294665; border-radius: 12px; }
-                QFrame#appFooter { background: #0f1a2b; border: 1px solid #263c5b; border-radius: 8px; }
-                QLabel#footerLabel { color: #a9bfd8; font-size: 9pt; }
                 QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #ffffff; }
                 QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #21c9f3; }
                 QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #21c9f3; }
@@ -4112,10 +4130,6 @@ WhatsApp: +92 339 3817860
                 QPushButton:hover { background: #b91c1c; }
                 QPushButton:disabled { background: #e5e7eb; color: #6b7280; border-color: #d1d5db; }
                 QFrame#panel, QGroupBox { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 10px; }
-                QFrame#appShell { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 14px; }
-                QFrame#appHeader { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 12px; }
-                QFrame#appFooter { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
-                QLabel#footerLabel { color: #64748b; font-size: 9pt; }
                 QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #111827; }
                 QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #dc2626; }
                 QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #dc2626; }
@@ -4136,30 +4150,7 @@ WhatsApp: +92 339 3817860
                 QTableWidget::item:selected { background: #fee2e2; color: #7f1d1d; }
                 QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
-        # Navigation and utility controls use stable, scoped application selectors.
-        if mode == "Dark":
-            navigation_style = (
-                "\\nQToolButton#primaryNavigationButton { color:#e8f2ff; background:#172b45; border:1px solid #345477; border-bottom:3px solid #45617f; border-radius:8px; padding:9px 12px; font-size:12px; font-weight:650; }"
-                "QToolButton#primaryNavigationButton:hover { color:#ffffff; background:#1c3556; border-color:#21c9f3; }"
-                "QToolButton#primaryNavigationButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
-                "QToolButton#primaryNavigationButton::menu-indicator { image:none; width:0px; }"
-            )
-            utility_style = (
-                "\\nQPushButton#utilityLink { color:#a9bfd8; border:0; padding:2px 7px; font-size:10px; }"
-                "QPushButton#utilityLink:hover { color:#21c9f3; text-decoration:underline; }"
-            )
-        else:
-            navigation_style = (
-                "\\nQToolButton#primaryNavigationButton { color:#26364b; background:#ffffff; border:1px solid #c5d0df; border-bottom:3px solid #9aa9bc; border-radius:8px; padding:9px 12px; font-size:12px; font-weight:650; }"
-                "QToolButton#primaryNavigationButton:hover { color:#991b1b; background:#fffafa; border-color:#dc7777; }"
-                "QToolButton#primaryNavigationButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
-                "QToolButton#primaryNavigationButton::menu-indicator { image:none; width:0px; }"
-            )
-            utility_style = (
-                "\\nQPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }"
-                "QPushButton#utilityLink:hover { color:#b91c1c; text-decoration:underline; }"
-            )
-        self.setStyleSheet(stylesheet + navigation_style + utility_style)
+        self.setStyleSheet(stylesheet)
         self._active_theme = mode
         self.preferences["theme"] = mode
         try:
