@@ -507,8 +507,9 @@ def test_dashboard_risk_trend_widget_and_distribution_are_present():
     assert issubclass(RiskTrendChart, __import__("PySide6.QtWidgets", fromlist=["QWidget"]).QWidget)
     assert 'self.dashboard_ip_trend = RiskTrendChart()' in source
     assert 'self.dashboard_ip_distribution: dict[str, tuple[QLabel, QProgressBar]]' in source
-    assert 'summarize_dashboard_ip_risk(lookup_rows)' in source
-    assert 'if period in {"7d", "30d"}' in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"ip_risk": summarize_dashboard_ip_risk(rows)' in helper
+    assert 'if period in {"7d", "30d"}' in helper
 
 
 def test_dashboard_network_intelligence_summary_ranks_observed_fields_only():
@@ -551,7 +552,8 @@ def test_dashboard_network_intelligence_widgets_are_connected_to_saved_lookup_da
     assert 'self.dashboard_country_table = QTableWidget(0, 2)' in source
     assert 'self.dashboard_asn_table = QTableWidget(0, 2)' in source
     assert 'self.dashboard_owner_table = QTableWidget(0, 2)' in source
-    assert "summarize_dashboard_network_intelligence(lookup_rows)" in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"network": summarize_dashboard_network_intelligence(rows)' in helper
     assert '"Network intelligence overview"' in source
 
 
@@ -590,7 +592,8 @@ def test_dashboard_security_events_workspace_is_connected_to_selected_period_his
     assert "def summarize_dashboard_security_events" in source
     assert 'self.dashboard_security_events = QTableWidget(0, 6)' in source
     assert "self.dashboard_security_metrics" in source
-    assert "summarize_dashboard_security_events(lookup_rows)" in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"security": summarize_dashboard_security_events(rows)' in helper
     assert '"OBSERVED NETWORK SIGNALS"' in source
     assert "community reports are observations, not proof of malicious activity" in source
 
@@ -627,7 +630,8 @@ def test_dashboard_risk_change_timeline_is_connected_to_selected_history():
     assert "def summarize_dashboard_risk_changes" in source
     assert 'self.dashboard_risk_changes = QTableWidget(0, 8)' in source
     assert "self.dashboard_change_metrics" in source
-    assert "summarize_dashboard_risk_changes(lookup_rows)" in source
+    helper = source.split("def prepare_dashboard_refresh_payload", 1)[1].split("def summarize_dashboard_ip_comparison", 1)[0]
+    assert '"risk_changes": summarize_dashboard_risk_changes(rows)' in helper
     assert "At least two observations are required." in source
 
 
