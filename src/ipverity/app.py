@@ -3474,7 +3474,6 @@ class MainWindow(QMainWindow):
             self._navigation_buttons.append(button)
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setStyleSheet(nav_style)
             button.setToolTip("Open " + label)
             button.clicked.connect(lambda checked=False, index=page_index: self.main_tabs.setCurrentIndex(index))
             nav_layout.addWidget(button)
@@ -3484,7 +3483,6 @@ class MainWindow(QMainWindow):
             self._navigation_buttons.append(button)
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setStyleSheet(nav_style)
             button.setToolTip("Hover to open " + label + " pages")
             menu = QMenu(button)
             for entry_label, page_index in entries:
@@ -4184,7 +4182,6 @@ WhatsApp: +92 339 3817860
                 QTableWidget::item:selected { background: #fee2e2; color: #7f1d1d; }
                 QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
-        self.setStyleSheet(stylesheet)
         if mode == "Dark":
             navigation_style = (
                 "QToolButton { color:#e8f2ff; background:#17283f; border:1px solid #345477; "
@@ -4212,10 +4209,23 @@ WhatsApp: +92 339 3817860
                 "QPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }"
                 "QPushButton#utilityLink:hover { color:#b91c1c; text-decoration:underline; }"
             )
-        for button in getattr(self, "_navigation_buttons", []):
-            button.setStyleSheet(navigation_style)
-        for link in getattr(self, "_utility_links", []):
-            link.setStyleSheet(utility_style)
+        # Keep widget styling in the window-level stylesheet. Repeatedly assigning
+        # QSS to individual QToolButtons during startup/theme changes can trigger
+        # native Qt Widgets crashes in packaged Windows builds.
+        stylesheet += (
+            "\\nQToolButton#primaryNavigationButton {"
+            + navigation_style.split("QToolButton {", 1)[1].split("}", 1)[0]
+            + "}\\nQToolButton#primaryNavigationButton:hover {"
+            + navigation_style.split("QToolButton:hover {", 1)[1].split("}", 1)[0]
+            + "}\\nQToolButton#primaryNavigationButton:pressed {"
+            + navigation_style.split("QToolButton:pressed {", 1)[1].split("}", 1)[0]
+            + "}\\nQPushButton#utilityLink {"
+            + utility_style.split("QPushButton#utilityLink {", 1)[1].split("}", 1)[0]
+            + "}\\nQPushButton#utilityLink:hover {"
+            + utility_style.split("QPushButton#utilityLink:hover {", 1)[1].split("}", 1)[0]
+            + "}"
+        )
+        self.setStyleSheet(stylesheet)
         self._active_theme = mode
         self.preferences["theme"] = mode
         try:
