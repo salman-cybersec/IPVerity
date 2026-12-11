@@ -236,6 +236,51 @@ class _HistoryRefreshWorker(QThread):
             self.failed.emit(str(exc)[:240])
 
 
+class _HistoryExportWorker(QThread):
+    """Read and export complete history datasets without blocking the UI."""
+
+    succeeded = Signal(str, int)
+    empty = Signal(str)
+    failed = Signal(str, str)
+
+    def __init__(
+        self, export_kind: str, query: str, start_date: str | None,
+        end_date: str | None, path: str, parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.export_kind = export_kind
+        self.query = query
+        self.start_date = start_date
+        self.end_date = end_date
+        self.path = path
+
+    def run(self) -> None:
+        try:
+            if self.export_kind == "lookup":
+                rows = all_lookup_history(
+                    query=self.query, start_date=self.start_date,
+                    end_date=self.end_date,
+                )
+                if not rows:
+                    self.empty.emit(self.export_kind)
+                    return
+                count = export_ip_lookup_history_csv(rows, self.path)
+            elif self.export_kind == "proxy":
+                rows = all_proxy_history(
+                    query=self.query, start_date=self.start_date,
+                    end_date=self.end_date,
+                )
+                if not rows:
+                    self.empty.emit(self.export_kind)
+                    return
+                count = write_proxy_csv(rows, self.path)
+            else:
+                raise ValueError("Unsupported history export type.")
+            self.succeeded.emit(self.export_kind, int(count))
+        except Exception as exc:
+            self.failed.emit(self.export_kind, str(exc)[:240])
+
+
 class _ProxyAnalyticsWorker(QThread):
     """Read proxy analytics away from the Qt UI thread."""
 
@@ -9205,63 +9250,89 @@ class MainWindow(QMainWindow):
         self.refresh_history()
 
     def export_lookup_history_csv(self) -> None:
-        try:
-            query = self.lookup_history_search.text().strip()
-            start_date = end_date = None
-            if self.lookup_history_date_filter.isChecked():
-                start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
-                end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
-                if start_date > end_date:
-                    QMessageBox.warning(self, "Invalid date range", "Choose a start date on or before the end date.")
-                    return
-            rows = all_lookup_history(query=query, start_date=start_date, end_date=end_date)
-            if not rows:
-                QMessageBox.information(self, "No lookup history", "There are no matching IP lookups to export.")
+        query = self.lookup_history_search.text().strip()
+        start_date = end_date = None
+        if self.lookup_history_date_filter.isChecked():
+            start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
+            end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
+            if start_date > end_date:
+                QMessageBox.warning(self, "Invalid date range", "Choose a start date on or before the end date.")
                 return
-            path, _ = QFileDialog.getSaveFileName(
-                self, "Export lookup history", "ipverity-lookup-history.csv", "CSV files (*.csv)"
-            )
-            if not path:
-                return
-            if not path.casefold().endswith(".csv"):
-                path += ".csv"
-            count = export_ip_lookup_history_csv(rows, path)
-            self.history_label.setText(f"Exported all {count} matching credential-safe lookup records.")
-        except (OSError, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "History export failed", str(exc))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export lookup history", "ipverity-lookup-history.csv", "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        self._start_history_export("lookup", query, start_date, end_date, path)
 
     def export_proxy_history_csv(self) -> None:
-        try:
-            query = self.proxy_history_search.text().strip()
-            start_date = end_date = None
-            if self.proxy_history_date_filter.isChecked():
-                start_date = self.proxy_history_start_date.date().toString("yyyy-MM-dd")
-                end_date = self.proxy_history_end_date.date().toString("yyyy-MM-dd")
-                if start_date > end_date:
-                    QMessageBox.warning(
-                        self, "Invalid date range",
-                        "Choose a start date on or before the end date.",
-                    )
-                    return
-            rows = all_proxy_history(query=query, start_date=start_date, end_date=end_date)
-            if not rows:
-                QMessageBox.information(
-                    self, "No proxy history", "There are no matching proxy checks to export.",
+        query = self.proxy_history_search.text().strip()
+        start_date = end_date = None
+        if self.proxy_history_date_filter.isChecked():
+            start_date = self.proxy_history_start_date.date().toString("yyyy-MM-dd")
+            end_date = self.proxy_history_end_date.date().toString("yyyy-MM-dd")
+            if start_date > end_date:
+                QMessageBox.warning(
+                    self, "Invalid date range",
+                    "Choose a start date on or before the end date.",
                 )
                 return
-            path, _ = QFileDialog.getSaveFileName(
-                self, "Export proxy history", "ipverity-proxy-history.csv", "CSV files (*.csv)"
-            )
-            if not path:
-                return
-            if not path.casefold().endswith(".csv"):
-                path += ".csv"
-            count = write_proxy_csv(rows, path)
-            self.history_label.setText(
-                f"Exported all {count:,} matching credential-safe proxy history records."
-            )
-        except (OSError, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "Proxy history export failed", str(exc))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export proxy history", "ipverity-proxy-history.csv", "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        self._start_history_export("proxy", query, start_date, end_date, path)
+
+    def _start_history_export(
+        self, export_kind: str, query: str, start_date: str | None,
+        end_date: str | None, path: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        current = getattr(self, "_history_export_worker", None)
+        if current is not None and current.isRunning():
+            self.history_label.setText("A history export is already running. Please wait.")
+            return
+        worker = _HistoryExportWorker(
+            export_kind, query, start_date, end_date, path, self,
+        )
+        self._history_export_worker = worker
+        worker.succeeded.connect(self._history_export_succeeded)
+        worker.empty.connect(self._history_export_empty)
+        worker.failed.connect(self._history_export_failed)
+        worker.finished.connect(lambda current=worker: self._finish_history_export(current))
+        worker.finished.connect(worker.deleteLater)
+        self.history_label.setText("Preparing history export in the background…")
+        worker.start()
+
+    def _finish_history_export(self, worker: _HistoryExportWorker) -> None:
+        if getattr(self, "_history_export_worker", None) is worker:
+            self._history_export_worker = None
+
+    def _history_export_succeeded(self, export_kind: str, count: int) -> None:
+        label = "lookup" if export_kind == "lookup" else "proxy"
+        self.history_label.setText(
+            f"Exported all {count:,} matching credential-safe {label} history records."
+        )
+
+    def _history_export_empty(self, export_kind: str) -> None:
+        message = (
+            "There are no matching IP lookups to export."
+            if export_kind == "lookup"
+            else "There are no matching proxy checks to export."
+        )
+        QMessageBox.information(self, "No history", message)
+        self.history_label.setText(message)
+
+    def _history_export_failed(self, export_kind: str, message: str) -> None:
+        title = "History export failed" if export_kind == "lookup" else "Proxy history export failed"
+        QMessageBox.critical(self, title, str(message))
+        self.history_label.setText(title + ": " + str(message)[:180])
 
     def add_authenticated_proxy(self) -> None:
         host = self.auth_proxy_host.text().strip()
