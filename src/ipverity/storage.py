@@ -450,6 +450,20 @@ def dashboard_snapshot(
             reference_time = reference_time.replace(tzinfo=timezone.utc)
         cutoff = (reference_time - timedelta(days=7 if period == "7d" else 30)).astimezone(timezone.utc).isoformat()
     target = initialize_database(path)
+    risk = {"low": 0, "medium": 0, "high": 0, "unknown": 0}
+    activity_heap: list[tuple[str, int, dict[str, Any]]] = []
+    activity_sequence = 0
+
+    def retain_activity(item: dict[str, Any]) -> None:
+        nonlocal activity_sequence
+        timestamp = str(item.get("time", ""))
+        entry = (timestamp, -activity_sequence, item)
+        activity_sequence += 1
+        if len(activity_heap) < 10:
+            heapq.heappush(activity_heap, entry)
+        elif entry[:2] > activity_heap[0][:2]:
+            heapq.heapreplace(activity_heap, entry)
+
     with sqlite3.connect(target) as connection:
         if cutoff is None:
             where_sql = ""
@@ -472,52 +486,39 @@ def dashboard_snapshot(
             (*params, *params),
         ).fetchone()
         ip_total, proxy_total, working, failed = (int(value or 0) for value in metrics)
-        # Iterate the complete period in database order instead of materializing
-        # a capped 1,000-row snapshot. Risk totals must cover the same records as
-        # proxy_total, while the activity heap keeps memory bounded to ten items.
+
+        # Consume the cursor while its SQLite connection is open. This streams
+        # every matching record without materializing the full history in RAM.
         proxy_rows = connection.execute(
             f"SELECT result_json, checked_at FROM proxy_checks{where_sql} ORDER BY id DESC",
             params,
         )
+        for raw_json, checked_at in proxy_rows:
+            try:
+                item = json.loads(raw_json)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if not isinstance(item, dict):
+                continue
+            level = str(item.get("risk_level") or "").casefold()
+            if level not in {"low", "medium", "high"}:
+                try:
+                    score = int(item.get("risk_score"))
+                except (TypeError, ValueError):
+                    level = "unknown"
+                else:
+                    level = "low" if score <= 30 else "medium" if score <= 69 else "high"
+            risk[level] += 1
+            retain_activity({
+                "time": checked_at, "type": "Proxy check",
+                "target": item.get("proxy", "Proxy"), "status": item.get("status", "unknown"),
+                "detail": item.get("exit_ip") or item.get("error_code") or "—",
+            })
+
         lookup_rows = connection.execute(
             f"SELECT result_json FROM ip_lookups{where_sql} ORDER BY id DESC LIMIT 10",
             params,
         ).fetchall()
-
-    risk = {"low": 0, "medium": 0, "high": 0, "unknown": 0}
-    activity_heap: list[tuple[str, int, dict[str, Any]]] = []
-    activity_sequence = 0
-
-    def retain_activity(item: dict[str, Any]) -> None:
-        nonlocal activity_sequence
-        timestamp = str(item.get("time", ""))
-        entry = (timestamp, -activity_sequence, item)
-        activity_sequence += 1
-        if len(activity_heap) < 10:
-            heapq.heappush(activity_heap, entry)
-        elif entry[:2] > activity_heap[0][:2]:
-            heapq.heapreplace(activity_heap, entry)
-    for raw_json, checked_at in proxy_rows:
-        try:
-            item = json.loads(raw_json)
-        except (TypeError, json.JSONDecodeError):
-            continue
-        if not isinstance(item, dict):
-            continue
-        level = str(item.get("risk_level") or "").casefold()
-        if level not in {"low", "medium", "high"}:
-            try:
-                score = int(item.get("risk_score"))
-            except (TypeError, ValueError):
-                level = "unknown"
-            else:
-                level = "low" if score <= 30 else "medium" if score <= 69 else "high"
-        risk[level] += 1
-        retain_activity({
-            "time": checked_at, "type": "Proxy check",
-            "target": item.get("proxy", "Proxy"), "status": item.get("status", "unknown"),
-            "detail": item.get("exit_ip") or item.get("error_code") or "—",
-        })
 
     for (raw_json,) in lookup_rows:
         try:
