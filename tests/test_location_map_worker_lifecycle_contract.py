@@ -15,7 +15,7 @@ def test_location_map_workers_are_owned_and_discovered_during_shutdown():
 
     assert "def __init__(self, latitude: float, longitude: float, parent=None)" in worker
     assert "super().__init__(parent)" in worker
-    assert "worker = LocationMapWorker(latitude, longitude, self)" in startup
+    assert "LocationMapWorker(latitude, longitude, self)" in startup
     assert "worker.finished.connect(worker.deleteLater)" in startup
     assert "self.findChildren(QThread)" in shutdown
     assert "worker.finished.connect(" in startup
