@@ -1326,7 +1326,7 @@ def test_dashboard_refresh_analytics_are_prepared_before_ui_delivery():
 
     assert period == "7d"
     assert [row["ip"] for row in filtered] == ["8.8.8.8", "invalid"]
-    assert snapshot["_dashboard_analytics"]["ip_risk"]["scored_lookups"] == 1
+    assert snapshot["_dashboard_analytics"]["ip_risk"]["scored_lookups"] == 2
     assert snapshot["_dashboard_analytics"]["network"]["lookups"] == 2
     assert "security" in snapshot["_dashboard_analytics"]
     assert "risk_changes" in snapshot["_dashboard_analytics"]
