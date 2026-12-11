@@ -82,7 +82,7 @@ def test_all_background_worker_entrypoints_refuse_new_work_during_shutdown():
         "_deliver_pending_support_emails": "if self._support_email_thread",
         "_start_online_support_request": 'ticket_id = getattr(self, "current_support_ticket_id", None)',
         "start_news_refresh": "if self._news_thread is not None",
-        "_start_thread": "self._thread = QThread(self)",
+        "_start_thread": "thread = QThread(self)",
     }
     for method, first_work in guarded_methods.items():
         body = source.split(f"def {method}(", 1)[1].split("\n    def ", 1)[0]
