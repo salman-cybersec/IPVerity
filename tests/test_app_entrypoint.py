@@ -1470,3 +1470,19 @@ def test_dashboard_table_render_batches_yield_to_the_qt_event_loop():
     assert "remaining = 50" in chunk
     assert "table.setUpdatesEnabled(False)" in renderer
     assert "table.setUpdatesEnabled(True)" in chunk
+
+
+def test_dashboard_investigation_table_render_batches_yield_to_the_qt_event_loop():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _start_dashboard_investigation_table_render", 1)[1].split(
+        "def _render_dashboard_investigation_table_chunk", 1
+    )[0]
+    chunk = source.split("def _render_dashboard_investigation_table_chunk", 1)[1].split(
+        "def refresh_dashboard_ip_investigation", 1
+    )[0]
+
+    assert "timer.setInterval(16)" in renderer
+    assert "timer.timeout.connect(self._render_dashboard_investigation_table_chunk)" in renderer
+    assert "remaining = 50" in chunk
+    assert "table.setUpdatesEnabled(False)" in renderer
+    assert "table.setUpdatesEnabled(True)" in chunk
