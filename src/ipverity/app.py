@@ -430,11 +430,28 @@ class _ReportExportWorker(QThread):
                     str(self.payload.get("period") or "30d"),
                     list(self.payload.get("email_rows") or []),
                 )
+            elif self.export_kind == "guide_pdf":
+                from reportlab.lib.pagesizes import A4
+                from reportlab.lib.units import mm
+                from reportlab.platypus import SimpleDocTemplate
+                doc = SimpleDocTemplate(
+                    self.path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
+                    topMargin=18 * mm, bottomMargin=18 * mm,
+                )
+                doc.build(self.payload["story"])
+                count = 1
             else:
                 raise ValueError("Unsupported report export type.")
             self.succeeded.emit(self.export_kind, int(count or 1))
         except Exception as exc:
             self.failed.emit(self.export_kind, str(exc)[:240])
+        finally:
+            if self.export_kind == "guide_pdf":
+                for image_path in self.payload.get("temporary_images", []):
+                    try:
+                        Path(image_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
 
 class _ProxyAnalyticsWorker(QThread):
@@ -5823,6 +5840,7 @@ class MainWindow(QMainWindow):
             "proxy_pdf": "Proxy PDF export failed",
             "custom_pdf": "Custom PDF export failed",
             "custom_csv": "Custom CSV export failed",
+            "guide_pdf": "User guide PDF export failed",
         }
         title = titles.get(export_kind, "Report export failed")
         if not getattr(self, "_is_shutting_down", False):
@@ -6726,14 +6744,12 @@ class MainWindow(QMainWindow):
                 QApplication.processEvents()
             story.append(Spacer(1, 4 * mm))
             story.append(Paragraph("Check. Analyze. Trust. — CypherX Samii", styles["IPVBody"]))
-            doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
-            doc.build(story)
-            for image_path in temporary_images:
-                try:
-                    image_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
+            self._start_report_export(
+                "guide_pdf",
+                {"story": story, "temporary_images": [str(item) for item in temporary_images]},
+                path,
+                "Practical user guide PDF saved · {path}",
+            )
         except Exception as exc:
             QMessageBox.warning(self, "PDF export failed", str(exc))
 
