@@ -63,8 +63,8 @@ def test_bulk_proxy_input_count_is_visible_and_updates_without_starting_checks()
     assert "self.proxy_input_summary = QLabel" in proxy_ui
     assert "self.proxy_input.textChanged.connect(self._update_proxy_input_summary)" in proxy_ui
     assert "count_proxy_batch_entries(raw)" in summary
-    assert "supported maximum is 5,000" in summary
-    assert "batch and service limits are checked before starting" in summary
+    assert "hard maximum 5,000" in summary
+    assert "plan and service limits are checked before starting" in summary
 
 
 def test_lookup_validation_happens_before_any_background_worker_is_started():
