@@ -777,7 +777,10 @@ def test_dashboard_investigation_case_notes_workspace_is_connected():
     case_worker = source.split('class _InvestigationCaseWorker', 1)[1].split('class _LookupHistorySaveWorker', 1)[0]
     assert 'get_investigation_case(self.ip)' in case_worker
     assert 'save_investigation_case(self.ip, self.status, self.notes)' in case_worker
-    assert 'self._refresh_dashboard_case_notes(str(selected_ip))' in source
+    investigation_refresh = source.split(
+        "def refresh_dashboard_ip_investigation", 1
+    )[1].split("def _start_dashboard_investigation_worker", 1)[0]
+    assert "self._refresh_dashboard_case_notes(selected_ip)" in investigation_refresh
     assert 'Stored locally on this computer.' in source
 
 
@@ -1642,7 +1645,7 @@ def test_dashboard_case_note_load_reuses_inflight_worker_for_same_ip():
     assert method.count("worker.finished.connect(") == 2  # cleanup and deleteLater, each wired once
 
 
-def test_dashboard_investigation_history_rows_are_prepared_off_ui_thread():
+def test_dashboard_investigation_history_rows_are_prepared_for_selected_ip_only():
     from ipverity.app import (
         build_dashboard_investigation_history_rows,
         prepare_dashboard_refresh_payload,
@@ -1665,16 +1668,18 @@ def test_dashboard_investigation_history_rows_are_prepared_off_ui_thread():
         "all", {"recent_activity": [], "risk": {}}, rows,
     )
 
-    prepared = snapshot["_dashboard_investigation_history_rows"]
-    assert prepared["8.8.8.8"] == build_dashboard_investigation_history_rows(
-        snapshot["_dashboard_investigation_index"]
-    )["8.8.8.8"]
-    assert prepared["8.8.8.8"][0][0] == "2026-12-03T10:00:00Z"
-    assert prepared["8.8.8.8"][0][1] == "35/100"
-    assert prepared["8.8.8.8"][1][1] == "20/100"
-    assert prepared["8.8.8.8"][1][5] == "Checked · 12%"
-    assert prepared["8.8.8.8"][0][5] == "Not Checked"
-def test_dashboard_investigation_summaries_are_prepared_off_ui_thread():
+    assert "_dashboard_investigation_history_rows" not in snapshot
+    selected_rows = build_dashboard_investigation_history_rows({
+        "8.8.8.8": snapshot["_dashboard_investigation_index"]["8.8.8.8"],
+    })["8.8.8.8"]
+    assert selected_rows[0][0] == "2026-12-03T10:00:00Z"
+    assert selected_rows[0][1] == "35/100"
+    assert selected_rows[1][1] == "20/100"
+    assert selected_rows[1][5] == "Checked · 12%"
+    assert selected_rows[0][5] == "Not Checked"
+
+
+def test_dashboard_investigation_summaries_are_prepared_for_selected_ip_only():
     from ipverity.app import (
         build_dashboard_investigation_summaries,
         prepare_dashboard_refresh_payload,
@@ -1698,15 +1703,15 @@ def test_dashboard_investigation_summaries_are_prepared_off_ui_thread():
         "all", {"recent_activity": [], "risk": {}}, rows,
     )
 
-    summaries = snapshot["_dashboard_investigation_summaries"]
-    assert summaries == build_dashboard_investigation_summaries(
-        snapshot["_dashboard_investigation_index"]
-    )
+    assert "_dashboard_investigation_summaries" not in snapshot
+    selected_index = {
+        "1.1.1.1": snapshot["_dashboard_investigation_index"]["1.1.1.1"],
+        "2001:4860:4860::8888": snapshot["_dashboard_investigation_index"]["2001:4860:4860::8888"],
+    }
+    summaries = build_dashboard_investigation_summaries(selected_index)
     assert summaries["1.1.1.1"]["latest"]["risk_score"] == 48
     assert summaries["1.1.1.1"]["risk_change"]["change"] == 26
     assert summaries["2001:4860:4860::8888"]["latest"]["risk_score"] == 10
-
-
 
 
 def test_dashboard_cached_investigation_summaries_share_index_records_without_mutating_default_results():
