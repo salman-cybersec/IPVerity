@@ -19,8 +19,9 @@ def test_dashboard_large_tables_render_in_bounded_event_loop_batches():
     assert "table.setUpdatesEnabled(False)" in starter
     assert "table.setRowCount(len(rows))" in starter
     assert "timer.start()" in starter
-    assert "remaining = 50" in renderer
-    assert "stop = min(start + remaining, len(rows))" in renderer
+    assert "remaining_cells = 240" in renderer
+    assert "while column_index < len(row_values) and remaining_cells > 0" in renderer
+    assert 'task["column"] = column_index' in renderer
     assert "table.setItem(" in renderer
     assert "table.setSortingEnabled(task[\"sorting_enabled\"])" in renderer
     assert "dashboard_render_tasks.append" in apply_result
