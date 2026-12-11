@@ -1436,7 +1436,8 @@ def test_location_map_worker_skips_failed_tiles_and_honors_shutdown_interrupts()
     )[0]
 
     assert "self.isInterruptionRequested()" in worker
-    assert "urlopen(request, timeout=3)" in worker
+    assert "tile_deadline = time.monotonic() + 8.0" in worker
+    assert "timeout=min(2.0, remaining_seconds)" in worker
     assert "response.read(2_000_001)" in worker
     assert "if len(tile_data) > 2_000_000" in worker
     assert "A single unavailable tile must not discard the other map tiles." in worker
