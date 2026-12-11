@@ -1362,7 +1362,8 @@ def test_dashboard_refresh_analytics_reject_invalid_snapshot_shape():
 
 def test_grouped_navigation_retires_daily_proxy_and_help_tabs():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    assert "class HoverMenuButton(QToolButton)" in source
+    assert "button = QToolButton()" in source
+    assert "button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)" in source
     assert 'add_group_nav("IP Lookup"' in source
     assert 'add_group_nav("Bulk Proxy"' in source
     assert 'add_group_nav("Email Validator"' in source
