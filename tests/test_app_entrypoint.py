@@ -1577,6 +1577,7 @@ def test_dashboard_investigation_choices_are_prepared_with_constant_time_positio
     assert choices == ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
     assert positions == {address: offset for offset, address in enumerate(choices)}
     assert all(choices[positions[address]] == address for address in choices)
+    assert prepared["_dashboard_investigation_choices_revision"] == hash(tuple(choices))
 
     # The fallback helper must preserve the same ordering and index contract.
     fallback_choices, fallback_positions = build_dashboard_investigation_choices(
@@ -1584,6 +1585,19 @@ def test_dashboard_investigation_choices_are_prepared_with_constant_time_positio
     )
     assert fallback_choices == choices
     assert fallback_positions == positions
+
+
+def test_dashboard_investigation_selectors_skip_unchanged_qt_item_rebuilds():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    start = source.index("    def _refresh_dashboard_investigation_choices(")
+    end = source.index("    def _start_dashboard_investigation_table_render(", start)
+    method = source[start:end]
+
+    assert 'selector.property("_ipverity_choices_revision") == revision' in method
+    assert 'selector.setProperty("_ipverity_choices_revision", revision)' in method
+    assert "populate_selector(self.dashboard_investigation_ip)" in method
+    assert "populate_selector(selector)" in method
+    assert 'prepared_snapshot["_dashboard_investigation_choices_revision"] = hash(tuple(choices))' in source
 
 
 def test_dashboard_refresh_prepares_investigation_index_off_ui_thread():
