@@ -412,6 +412,21 @@ class _ReportExportWorker(QThread):
                 count = write_proxy_pdf(self.payload, self.path)
             elif self.export_kind in {"proxy_csv", "auth_proxy_csv"}:
                 count = write_proxy_csv(self.payload, self.path)
+            elif self.export_kind == "lookup_csv":
+                export_ip_lookup_csv(self.payload, self.path)
+                count = 1
+            elif self.export_kind == "failure_summary_csv":
+                with open(self.path, "w", newline="", encoding="utf-8-sig") as handle:
+                    writer = csv.DictWriter(
+                        handle, fieldnames=("failure_reason", "count", "percentage")
+                    )
+                    writer.writeheader()
+                    writer.writerows(self.payload)
+                count = sum(int(row.get("count", 0)) for row in self.payload)
+            elif self.export_kind == "proxy_txt":
+                with open(self.path, "w", encoding="utf-8", newline="\\n") as output:
+                    output.write("\\n".join(self.payload) + "\\n")
+                count = len(self.payload)
             elif self.export_kind == "investigation_csv":
                 count = export_dashboard_investigation_csv(
                     self.payload["investigation"], self.payload.get("comparison"),
@@ -5928,11 +5943,11 @@ class MainWindow(QMainWindow):
             self.dashboard_investigation_summary.setText(message.format(count=count, path=path))
         elif export_kind in {"analytics_pdf", "analytics_csv"} and hasattr(self, "quality_summary"):
             self.quality_summary.setToolTip(message.format(count=count, path=path))
-        elif export_kind == "lookup_pdf" and hasattr(self, "status"):
+        elif export_kind in {"lookup_pdf", "lookup_csv"} and hasattr(self, "status"):
             self.status.setText(message.format(count=count, path=path))
-        elif export_kind == "auth_proxy_csv" and hasattr(self, "auth_proxy_status"):
+        elif export_kind in {"auth_proxy_csv"} and hasattr(self, "auth_proxy_status"):
             self.auth_proxy_status.setText(message.format(count=count, path=path))
-        elif export_kind in {"proxy_pdf", "proxy_csv"} and hasattr(self, "proxy_status"):
+        elif export_kind in {"proxy_pdf", "proxy_csv", "failure_summary_csv", "proxy_txt"} and hasattr(self, "proxy_status"):
             self.proxy_status.setText(message.format(count=count, path=path))
         if export_kind in {"custom_pdf", "custom_csv"} and hasattr(self, "report_status"):
             self.report_status.setText(message.format(count=count, path=path))
@@ -5945,9 +5960,12 @@ class MainWindow(QMainWindow):
             "analytics_pdf": "Analytics PDF export failed",
             "analytics_csv": "Analytics CSV export failed",
             "lookup_pdf": "IP lookup PDF export failed",
+            "lookup_csv": "IP lookup CSV export failed",
             "proxy_pdf": "Proxy PDF export failed",
             "proxy_csv": "Proxy CSV export failed",
             "auth_proxy_csv": "Authenticated proxy CSV export failed",
+            "failure_summary_csv": "Proxy failure summary export failed",
+            "proxy_txt": "Proxy text export failed",
             "custom_pdf": "Custom PDF export failed",
             "custom_csv": "Custom CSV export failed",
             "guide_pdf": "User guide PDF export failed",
@@ -9266,11 +9284,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            export_ip_lookup_csv(self._last_lookup_result, path)
-            self.status.setText("IP lookup CSV report exported.")
-        except OSError as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        self._start_report_export(
+            "lookup_csv", dict(self._last_lookup_result), path,
+            "IP lookup CSV report exported · {path}",
+        )
 
     def export_ip_lookup_pdf_report(self) -> None:
         if not self._last_lookup_result:
@@ -10274,7 +10291,7 @@ class MainWindow(QMainWindow):
         )
 
     def export_working_proxies_adspower(self) -> None:
-        """Export filtered working proxies as a plain-text list."""
+        """Export filtered working proxies as a plain-text list in a background worker."""
         copied = self._working_proxy_source_lines()
         if not copied:
             QMessageBox.information(
@@ -10290,14 +10307,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".txt"):
             path += ".txt"
-        try:
-            with open(path, "w", encoding="utf-8", newline="\n") as output:
-                output.write("\n".join(copied) + "\n")
-            self.proxy_status.setText(
-                f"Working proxy TXT exported: {len(copied):,} entries in {self.proxy_output_format.currentText()}."
-            )
-        except OSError as exc:
-            QMessageBox.critical(self, "Proxy TXT export failed", str(exc))
+        self._start_report_export(
+            "proxy_txt", list(copied), path,
+            f"Working proxy TXT exported: {{count:,}} entries in {self.proxy_output_format.currentText()} · {{path}}",
+        )
 
     def export_quality_proxy_csv(self) -> None:
         """Export working proxies rated Good or Excellent using the report worker."""
@@ -10376,7 +10389,7 @@ class MainWindow(QMainWindow):
         )
 
     def export_proxy_failure_summary_csv(self) -> None:
-        """Export an aggregate failure breakdown, excluding proxy addresses and credentials."""
+        """Export aggregate failure breakdown without blocking the UI during file writing."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         summary = summarize_proxy_failures(visible_rows)
         if not summary:
@@ -10389,14 +10402,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.DictWriter(handle, fieldnames=("failure_reason", "count", "percentage"))
-                writer.writeheader()
-                writer.writerows(summary)
-            self.proxy_status.setText(f"Failure summary exported: {sum(row['count'] for row in summary)} failed checks")
-        except OSError as exc:
-            QMessageBox.critical(self, "Failure summary export failed", str(exc))
+        self._start_report_export(
+            "failure_summary_csv", list(summary), path,
+            "Failure summary exported: {count:,} failed checks · {path}",
+        )
 
     def export_proxy_pdf(self) -> None:
         if not self._proxy_results:
