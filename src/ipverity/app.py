@@ -1209,18 +1209,27 @@ class LocationMapWorker(QThread):
                     continue
                 for dx in (-1, 0, 1):
                     tile_x = (center_x + dx) % world_tiles
+                    if self.isInterruptionRequested():
+                        painter.end()
+                        return
                     request = Request(
                         f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png",
                         headers={"User-Agent": "IPVerity/0.1.0 (IP geolocation map preview)"},
                     )
-                    with urlopen(request, timeout=5) as response:
-                        tile_data = response.read(2_000_000)
-                    tile = QImage()
-                    if tile.loadFromData(tile_data):
-                        left = round(384 + (dx - fraction_x) * 256)
-                        top = round(256 + (dy - fraction_y) * 256)
-                        painter.drawImage(left, top, tile)
-                        loaded_tiles += 1
+                    try:
+                        with urlopen(request, timeout=3) as response:
+                            tile_data = response.read(2_000_001)
+                        if len(tile_data) > 2_000_000:
+                            continue
+                        tile = QImage()
+                        if tile.loadFromData(tile_data):
+                            left = round(384 + (dx - fraction_x) * 256)
+                            top = round(256 + (dy - fraction_y) * 256)
+                            painter.drawImage(left, top, tile)
+                            loaded_tiles += 1
+                    except Exception:
+                        # A single unavailable tile must not discard the other map tiles.
+                        continue
             if loaded_tiles == 0:
                 painter.end()
                 self.failed.emit("No map tiles were available.")
@@ -3012,6 +3021,8 @@ class MainWindow(QMainWindow):
                 )
                 for worker in running:
                     try:
+                        if isinstance(worker, LocationMapWorker):
+                            worker.requestInterruption()
                         worker.finished.connect(self._close_when_background_workers_done)
                     except RuntimeError:
                         continue
