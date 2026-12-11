@@ -4156,7 +4156,7 @@ WhatsApp: +92 339 3817860
                 "QToolButton#primaryNavigationButton::menu-indicator { image:none; width:0px; }"
             )
             utility_style = (
-                "\\nQPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }
+                "\\nQPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }"
                 "QPushButton#utilityLink:hover { color:#b91c1c; text-decoration:underline; }"
             )
         self.setStyleSheet(stylesheet + navigation_style + utility_style)
