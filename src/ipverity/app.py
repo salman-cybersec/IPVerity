@@ -4254,8 +4254,11 @@ class MainWindow(QMainWindow):
                 continue
             # A valid server-confirmed license unlocks features; policy version
             # changes must not silently re-lock an already licensed customer.
-            allowed = policy_accepted and (
-                self._license_active or index in {1, 11} or index == settings_index
+            # The offline Help page remains readable without consent. Any
+            # network-backed page and all protected controls wait for acceptance.
+            allowed = index == 11 or (
+                policy_accepted
+                and (self._license_active or index == 1 or index == settings_index)
             )
             for control in page.findChildren(QWidget):
                 if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
