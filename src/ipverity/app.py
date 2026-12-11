@@ -159,6 +159,40 @@ class _DashboardRefreshWorker(QThread):
             self.failed.emit(str(exc)[:240])
 
 
+class _DashboardInvestigationWorker(QThread):
+    """Prepare one selected IP timeline away from the Qt UI thread."""
+
+    succeeded = Signal(int, str, object, object)
+    failed = Signal(int, str, str)
+
+    def __init__(
+        self,
+        generation: int,
+        ip: str,
+        index: dict[str, list[tuple[datetime, dict[str, Any]]]],
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.generation = generation
+        self.ip = ip
+        self.index = index
+
+    def run(self) -> None:
+        try:
+            investigation = summarize_dashboard_ip_investigation(
+                [], self.ip, self.index, copy_records=False,
+            )
+            observations = self.index.get(self.ip, [])
+            history_rows = build_dashboard_investigation_history_rows({
+                self.ip: observations,
+            }).get(self.ip, [])
+            self.succeeded.emit(
+                self.generation, self.ip, investigation, history_rows,
+            )
+        except Exception as exc:
+            self.failed.emit(self.generation, self.ip, str(exc)[:240])
+
+
 class _HistoryRefreshWorker(QThread):
     """Fetch lookup and proxy history away from the Qt UI thread."""
 
@@ -1457,8 +1491,6 @@ def prepare_dashboard_refresh_payload(
     prepared_snapshot = dict(snapshot)
     investigation_index = build_dashboard_investigation_index(rows)
     prepared_snapshot["_dashboard_investigation_index"] = investigation_index
-    prepared_snapshot["_dashboard_investigation_history_rows"] = build_dashboard_investigation_history_rows(investigation_index)
-    prepared_snapshot["_dashboard_investigation_summaries"] = build_dashboard_investigation_summaries(investigation_index)
     choices, choice_positions = build_dashboard_investigation_choices(investigation_index)
     prepared_snapshot["_dashboard_investigation_choices"] = choices
     prepared_snapshot["_dashboard_investigation_choice_positions"] = choice_positions
@@ -5890,16 +5922,6 @@ class MainWindow(QMainWindow):
             self._dashboard_investigation_rows = lookup_rows
             investigation_index = snapshot.get("_dashboard_investigation_index")
             self._dashboard_investigation_index = investigation_index if isinstance(investigation_index, dict) else build_dashboard_investigation_index(lookup_rows)
-            prepared_history_rows = snapshot.get("_dashboard_investigation_history_rows")
-            self._dashboard_investigation_history_rows = (
-                prepared_history_rows if isinstance(prepared_history_rows, dict) else
-                build_dashboard_investigation_history_rows(self._dashboard_investigation_index)
-            )
-            prepared_summaries = snapshot.get("_dashboard_investigation_summaries")
-            self._dashboard_investigation_summaries = (
-                prepared_summaries if isinstance(prepared_summaries, dict) else
-                build_dashboard_investigation_summaries(self._dashboard_investigation_index)
-            )
             prepared_choices = snapshot.get("_dashboard_investigation_choices")
             prepared_positions = snapshot.get("_dashboard_investigation_choice_positions")
             if isinstance(prepared_choices, list) and isinstance(prepared_positions, dict):
@@ -6079,29 +6101,110 @@ class MainWindow(QMainWindow):
             self._dashboard_investigation_render_task_index = 0
 
     def refresh_dashboard_ip_investigation(self, *_args: Any) -> None:
-        """Render the selected IP's saved network evidence and lookup history."""
+        """Load the selected IP's saved evidence asynchronously."""
         if not hasattr(self, "dashboard_investigation_details"):
             return
-        # Cancel any older queued rows before applying a new selection or empty state.
         self._start_dashboard_investigation_table_render([])
+        generation = int(getattr(self, "_dashboard_investigation_generation", 0)) + 1
+        self._dashboard_investigation_generation = generation
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
             self._refresh_dashboard_case_notes(None)
-            self.dashboard_investigation_summary.setText("No valid saved IP lookup records are available in this activity range.")
+            self.dashboard_investigation_summary.setText(
+                "No valid saved IP lookup records are available in this activity range."
+            )
             self.dashboard_investigation_details.setRowCount(0)
             self.dashboard_investigation_history.setRowCount(0)
             return
-        self._refresh_dashboard_case_notes(str(selected_ip))
-        prepared_summaries = getattr(self, "_dashboard_investigation_summaries", None)
-        investigation = (
-            prepared_summaries.get(str(selected_ip))
-            if isinstance(prepared_summaries, dict) else None
+
+        selected_ip = str(selected_ip)
+        self._refresh_dashboard_case_notes(selected_ip)
+        self.dashboard_investigation_summary.setText(
+            f"Preparing saved investigation timeline for {selected_ip}…"
         )
-        if not isinstance(investigation, dict):
-            investigation = summarize_dashboard_ip_investigation(
-                getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
-                getattr(self, "_dashboard_investigation_index", None),
+        self.dashboard_investigation_details.setRowCount(0)
+        self.dashboard_investigation_history.setRowCount(0)
+        index = getattr(self, "_dashboard_investigation_index", None)
+        if not isinstance(index, dict):
+            index = build_dashboard_investigation_index(
+                getattr(self, "_dashboard_investigation_rows", [])
             )
+            self._dashboard_investigation_index = index
+        self._start_dashboard_investigation_worker(generation, selected_ip, index)
+
+    def _start_dashboard_investigation_worker(
+        self,
+        generation: int,
+        ip: str,
+        index: dict[str, list[tuple[datetime, dict[str, Any]]]],
+    ) -> None:
+        """Run one selected-IP preparation job and coalesce rapid selector changes."""
+        current = getattr(self, "_dashboard_investigation_worker", None)
+        if current is not None and current.isRunning():
+            self._dashboard_investigation_pending = (generation, ip, index)
+            return
+        self._dashboard_investigation_pending = None
+        worker = _DashboardInvestigationWorker(generation, ip, index, self)
+        self._dashboard_investigation_worker = worker
+        worker.succeeded.connect(self._apply_dashboard_investigation)
+        worker.failed.connect(self._dashboard_investigation_failed)
+        worker.finished.connect(
+            lambda current=worker: self._finish_dashboard_investigation_worker(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _finish_dashboard_investigation_worker(
+        self, worker: _DashboardInvestigationWorker,
+    ) -> None:
+        if getattr(self, "_dashboard_investigation_worker", None) is worker:
+            self._dashboard_investigation_worker = None
+        pending = getattr(self, "_dashboard_investigation_pending", None)
+        self._dashboard_investigation_pending = None
+        if not pending or getattr(self, "_is_shutting_down", False):
+            return
+        generation, ip, index = pending
+        if generation != getattr(self, "_dashboard_investigation_generation", -1):
+            return
+        if str(self.dashboard_investigation_ip.currentData() or "") != ip:
+            return
+        self._start_dashboard_investigation_worker(generation, ip, index)
+
+    def _dashboard_investigation_failed(
+        self, generation: int, ip: str, message: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        if generation != getattr(self, "_dashboard_investigation_generation", -1):
+            return
+        if str(self.dashboard_investigation_ip.currentData() or "") != ip:
+            return
+        self.dashboard_investigation_summary.setText(
+            f"Could not prepare saved investigation for {ip}: {str(message)[:180]}"
+        )
+
+    def _apply_dashboard_investigation(
+        self,
+        generation: int,
+        selected_ip: str,
+        investigation: object,
+        history_render_rows: object,
+    ) -> None:
+        """Apply a selected-IP result only while it still matches the current selection."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        if generation != getattr(self, "_dashboard_investigation_generation", -1):
+            return
+        if str(self.dashboard_investigation_ip.currentData() or "") != selected_ip:
+            return
+        if not isinstance(investigation, dict):
+            self.dashboard_investigation_summary.setText(
+                f"Saved investigation for {selected_ip} is unavailable."
+            )
+            return
+        history_render_rows = (
+            history_render_rows if isinstance(history_render_rows, list) else []
+        )
         latest = investigation["latest"]
         history = investigation["history"]
         if not latest:
@@ -6177,22 +6280,11 @@ class MainWindow(QMainWindow):
                 value = str(value)
             detail_render_rows.append([label, value])
 
-        prepared_history = getattr(self, "_dashboard_investigation_history_rows", None)
-        history_render_rows = (
-            prepared_history.get(str(selected_ip))
-            if isinstance(prepared_history, dict) else None
-        )
-        if not isinstance(history_render_rows, list):
-            # Compatibility fallback for windows created before a prepared refresh payload.
-            history_render_rows = build_dashboard_investigation_history_rows({
-                str(selected_ip): [
-                    (datetime.min.replace(tzinfo=timezone.utc), item) for item in history
-                ],
-            }).get(str(selected_ip), [])
         self._start_dashboard_investigation_table_render([
             (self.dashboard_investigation_details, detail_render_rows),
             (self.dashboard_investigation_history, history_render_rows),
         ])
+
 
 
     def _refresh_dashboard_case_notes(self, ip: str | None) -> None:
