@@ -1707,3 +1707,30 @@ def test_dashboard_investigation_summaries_are_prepared_off_ui_thread():
     assert summaries["2001:4860:4860::8888"]["latest"]["risk_score"] == 10
 
 
+
+
+def test_dashboard_cached_investigation_summaries_share_index_records_without_mutating_default_results():
+    from ipverity.app import (
+        build_dashboard_investigation_summaries,
+        build_dashboard_investigation_index,
+        summarize_dashboard_ip_investigation,
+    )
+
+    rows = [{
+        "ip": "203.0.113.8",
+        "checked_at": "2026-12-04T12:00:00Z",
+        "risk_score": 35,
+        "risk_level": "Elevated",
+    }]
+    index = build_dashboard_investigation_index(rows)
+    cached = build_dashboard_investigation_summaries(index)["203.0.113.8"]
+    default = summarize_dashboard_ip_investigation(rows, "203.0.113.8", index)
+
+    indexed_record = index["203.0.113.8"][0][1]
+    assert cached["latest"] is indexed_record
+    assert cached["history"][0] is indexed_record
+    assert default["latest"] == indexed_record
+    assert default["latest"] is not indexed_record
+    default["latest"]["risk_score"] = 99
+    assert indexed_record["risk_score"] == 35
+    assert cached["latest"]["risk_score"] == 35
