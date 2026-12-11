@@ -6,7 +6,7 @@ def test_location_map_workers_are_owned_and_discovered_during_shutdown():
     worker = source.split("class LocationMapWorker", 1)[1].split(
         "def filter_lookup_history", 1
     )[0]
-    startup = source.split("worker = LocationMapWorker", 1)[1].split(
+    startup = source.split("def show_result", 1)[1].split(
         'self._add_result_section("ISP, COMPANY & ASN"', 1
     )[0]
     shutdown = source.split("def _shutdown_background_workers", 1)[1].split(
