@@ -1414,7 +1414,11 @@ def prepare_dashboard_refresh_payload(
         rows = filtered_rows
 
     prepared_snapshot = dict(snapshot)
-    prepared_snapshot["_dashboard_investigation_index"] = build_dashboard_investigation_index(rows)
+    investigation_index = build_dashboard_investigation_index(rows)
+    prepared_snapshot["_dashboard_investigation_index"] = investigation_index
+    choices, choice_positions = build_dashboard_investigation_choices(investigation_index)
+    prepared_snapshot["_dashboard_investigation_choices"] = choices
+    prepared_snapshot["_dashboard_investigation_choice_positions"] = choice_positions
     prepared_snapshot["_dashboard_analytics"] = {
         "ip_risk": summarize_dashboard_ip_risk(rows),
         "network": summarize_dashboard_network_intelligence(rows),
@@ -1452,6 +1456,22 @@ def build_dashboard_investigation_index(
     for observations in indexed.values():
         observations.sort(key=lambda entry: entry[0])
     return indexed
+
+
+def build_dashboard_investigation_choices(
+    index: dict[str, list[tuple[datetime, dict[str, Any]]]],
+) -> tuple[list[str], dict[str, int]]:
+    """Prepare the recent-first IP selector and constant-time selection positions."""
+    ordered = sorted(
+        index,
+        key=lambda address: (
+            index[address][-1][0]
+            if index[address]
+            else datetime.min.replace(tzinfo=timezone.utc)
+        ),
+        reverse=True,
+    )
+    return ordered, {address: position for position, address in enumerate(ordered)}
 
 
 def summarize_dashboard_ip_comparison(
@@ -5739,6 +5759,15 @@ class MainWindow(QMainWindow):
             self._dashboard_investigation_rows = lookup_rows
             investigation_index = snapshot.get("_dashboard_investigation_index")
             self._dashboard_investigation_index = investigation_index if isinstance(investigation_index, dict) else build_dashboard_investigation_index(lookup_rows)
+            prepared_choices = snapshot.get("_dashboard_investigation_choices")
+            prepared_positions = snapshot.get("_dashboard_investigation_choice_positions")
+            if isinstance(prepared_choices, list) and isinstance(prepared_positions, dict):
+                self._dashboard_investigation_choices = prepared_choices
+                self._dashboard_investigation_choice_positions = prepared_positions
+            else:
+                choices, positions = build_dashboard_investigation_choices(self._dashboard_investigation_index)
+                self._dashboard_investigation_choices = choices
+                self._dashboard_investigation_choice_positions = positions
             self._refresh_dashboard_investigation_choices()
             analytics = dashboard_analytics.get("ip_risk")
             if not isinstance(analytics, dict):
@@ -5821,17 +5850,18 @@ class MainWindow(QMainWindow):
         if not isinstance(index, dict):
             index = build_dashboard_investigation_index(getattr(self, "_dashboard_investigation_rows", []))
             self._dashboard_investigation_index = index
+        ordered = getattr(self, "_dashboard_investigation_choices", None)
+        positions = getattr(self, "_dashboard_investigation_choice_positions", None)
+        if not isinstance(ordered, list) or not isinstance(positions, dict):
+            ordered, positions = build_dashboard_investigation_choices(index)
+            self._dashboard_investigation_choices = ordered
+            self._dashboard_investigation_choice_positions = positions
         selected = self.dashboard_investigation_ip.currentData()
-        ordered = sorted(
-            index,
-            key=lambda address: index[address][-1][0] if index[address] else datetime.min.replace(tzinfo=timezone.utc),
-            reverse=True,
-        )
         self.dashboard_investigation_ip.blockSignals(True)
         self.dashboard_investigation_ip.clear()
         self.dashboard_investigation_ip.addItems(ordered)
-        if selected in ordered:
-            self.dashboard_investigation_ip.setCurrentIndex(ordered.index(selected))
+        if selected in positions:
+            self.dashboard_investigation_ip.setCurrentIndex(positions[selected])
         self.dashboard_investigation_ip.blockSignals(False)
         self.refresh_dashboard_ip_investigation()
         if hasattr(self, "dashboard_compare_first"):
@@ -5840,8 +5870,8 @@ class MainWindow(QMainWindow):
                 selector.blockSignals(True)
                 selector.clear()
                 selector.addItems(ordered)
-                if current in ordered:
-                    selector.setCurrentIndex(ordered.index(current))
+                if current in positions:
+                    selector.setCurrentIndex(positions[current])
                 selector.blockSignals(False)
             if self.dashboard_compare_first.count() >= 2:
                 if self.dashboard_compare_second.currentData() == self.dashboard_compare_first.currentData():
