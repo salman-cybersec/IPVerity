@@ -1455,7 +1455,62 @@ def prepare_dashboard_refresh_payload(
         "security": summarize_dashboard_security_events(rows),
         "risk_changes": summarize_dashboard_risk_changes(rows),
     }
+    prepared_snapshot["_dashboard_table_render_rows"] = build_dashboard_table_render_rows(
+        prepared_snapshot, prepared_snapshot["_dashboard_analytics"],
+    )
     return str(period), prepared_snapshot, rows
+
+
+def build_dashboard_table_render_rows(
+    snapshot: dict[str, Any], analytics: dict[str, Any],
+) -> dict[str, list[list[Any]]]:
+    """Format dashboard table cells in the refresh worker, not the Qt UI thread."""
+    network = analytics.get("network") if isinstance(analytics.get("network"), dict) else {}
+    security = analytics.get("security") if isinstance(analytics.get("security"), dict) else {}
+    changes = analytics.get("risk_changes") if isinstance(analytics.get("risk_changes"), dict) else {}
+    recent = snapshot.get("recent_activity")
+    recent = [item for item in recent if isinstance(item, dict)] if isinstance(recent, list) else []
+
+    def ranked_rows(key: str) -> list[list[Any]]:
+        entries = network.get(key)
+        if not isinstance(entries, list):
+            return []
+        return [[entry.get("name"), f'{entry.get("count", 0):,}'] for entry in entries if isinstance(entry, dict)]
+
+    events = security.get("events")
+    event_rows = []
+    for event in events if isinstance(events, list) else []:
+        if not isinstance(event, dict):
+            continue
+        score = event.get("risk_score")
+        event_rows.append([
+            event.get("checked_at"), event.get("ip"),
+            f"{score}/100" if score is not None else "Not scored",
+            event.get("risk_level"), event.get("network_signals"), event.get("reputation"),
+        ])
+
+    change_events = changes.get("events")
+    change_rows = []
+    for change in change_events if isinstance(change_events, list) else []:
+        if not isinstance(change, dict):
+            continue
+        delta = change.get("change", 0)
+        change_rows.append([
+            change.get("ip"), f'{change.get("first_score")}/100',
+            f'{change.get("latest_score")}/100',
+            f'{delta:+d}' if isinstance(delta, int) and delta else "0",
+            change.get("direction"), change.get("latest_level"),
+            str(change.get("samples", 0)), change.get("latest_checked"),
+        ])
+
+    return {
+        "countries": ranked_rows("countries"),
+        "asns": ranked_rows("asns"),
+        "network_owners": ranked_rows("network_owners"),
+        "security_events": event_rows,
+        "risk_changes": change_rows,
+        "recent_activity": [[item.get("time"), item.get("type"), item.get("target"), item.get("status"), item.get("detail")] for item in recent],
+    }
 
 
 def build_dashboard_investigation_index(
@@ -5850,57 +5905,25 @@ class MainWindow(QMainWindow):
                 raise ValueError("Dashboard network analytics are unavailable.")
             for key, label in self.dashboard_network_metrics.items():
                 label.setText(f"{network_summary.get(key, 0):,}")
-            dashboard_render_tasks: list[tuple[QTableWidget, list[list[Any]]]] = []
-            for table, key in (
-                (self.dashboard_country_table, "countries"),
-                (self.dashboard_asn_table, "asns"),
-                (self.dashboard_owner_table, "network_owners"),
-            ):
-                ranked = network_summary[key]
-                dashboard_render_tasks.append((
-                    table, [[entry["name"], f'{entry["count"]:,}'] for entry in ranked],
-                ))
-            security_summary = dashboard_analytics.get("security")
-            if not isinstance(security_summary, dict):
-                raise ValueError("Dashboard security analytics are unavailable.")
-            for key, label in self.dashboard_security_metrics.items():
-                label.setText(f"{security_summary.get(key, 0):,}")
-            event_rows = security_summary["events"]
-            event_render_rows = [[
-                event["checked_at"], event["ip"],
-                f'{event["risk_score"]}/100' if event["risk_score"] is not None else "Not scored",
-                event["risk_level"], event["network_signals"], event["reputation"],
-            ] for event in event_rows]
-            dashboard_render_tasks.append((self.dashboard_security_events, event_render_rows))
+            prepared_table_rows = snapshot.get("_dashboard_table_render_rows")
+            if not isinstance(prepared_table_rows, dict):
+                prepared_table_rows = build_dashboard_table_render_rows(snapshot, dashboard_analytics)
+            dashboard_render_tasks: list[tuple[QTableWidget, list[list[Any]]]] = [
+                (self.dashboard_country_table, prepared_table_rows.get("countries", [])),
+                (self.dashboard_asn_table, prepared_table_rows.get("asns", [])),
+                (self.dashboard_owner_table, prepared_table_rows.get("network_owners", [])),
+                (self.dashboard_security_events, prepared_table_rows.get("security_events", [])),
+                (self.dashboard_risk_changes, prepared_table_rows.get("risk_changes", [])),
+                (self.dashboard_activity, prepared_table_rows.get("recent_activity", [])),
+            ]
+            event_rows = security_summary.get("events", [])
+            change_rows = change_summary.get("events", [])
             self.dashboard_security_events.setToolTip(
                 f"Showing {len(event_rows)} prioritized records from saved lookup history."
             )
-            change_summary = dashboard_analytics.get("risk_changes")
-            if not isinstance(change_summary, dict):
-                raise ValueError("Dashboard risk-change analytics are unavailable.")
-            for key, label in self.dashboard_change_metrics.items():
-                label.setText(f"{change_summary.get(key, 0):,}")
-            change_rows = change_summary["events"]
-            change_render_rows = []
-            for change in change_rows:
-                delta = change["change"]
-                change_render_rows.append([
-                    change["ip"], f'{change["first_score"]}/100',
-                    f'{change["latest_score"]}/100',
-                    f'{delta:+d}' if delta else "0",
-                    change["direction"], change["latest_level"],
-                    str(change["samples"]), change["latest_checked"],
-                ])
-            dashboard_render_tasks.append((self.dashboard_risk_changes, change_render_rows))
             self.dashboard_risk_changes.setToolTip(
-                f'{len(change_rows)} IPs with at least two valid saved risk observations.'
+                f"{len(change_rows)} IPs with at least two valid saved risk observations."
             )
-            rows = snapshot["recent_activity"]
-            activity_render_rows = [[
-                item.get("time"), item.get("type"), item.get("target"),
-                item.get("status"), item.get("detail"),
-            ] for item in rows]
-            dashboard_render_tasks.append((self.dashboard_activity, activity_render_rows))
             if not rows:
                 self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
             self._start_dashboard_table_render(dashboard_render_tasks)
