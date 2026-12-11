@@ -105,7 +105,7 @@ def test_location_map_worker_is_not_started_during_shutdown():
         "def ", 1
     )[0]
     assert 'getattr(self, "_is_shutting_down", False)' in location
-    assert location.index('getattr(self, "_is_shutting_down", False)') < location.index("self._location_map_worker.start()")
+    assert location.index('getattr(self, "_is_shutting_down", False)') < location.index("worker.start()")
 
 
 def test_generic_worker_registry_tracks_concurrent_tasks_independently():
