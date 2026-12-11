@@ -412,6 +412,16 @@ class _ReportExportWorker(QThread):
                 count = write_proxy_pdf(self.payload, self.path)
             elif self.export_kind in {"proxy_csv", "auth_proxy_csv"}:
                 count = write_proxy_csv(self.payload, self.path)
+            elif self.export_kind == "email_csv":
+                with open(self.path, "w", newline="", encoding="utf-8-sig") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["Email", "Domain", "Result", "Detail"])
+                    for row in self.payload:
+                        writer.writerow([
+                            row.get("email", ""), row.get("domain", ""),
+                            row.get("status", ""), row.get("detail", ""),
+                        ])
+                count = len(self.payload)
             elif self.export_kind == "lookup_csv":
                 export_ip_lookup_csv(self.payload, self.path)
                 count = 1
@@ -469,6 +479,24 @@ class _ReportExportWorker(QThread):
                         Path(image_path).unlink(missing_ok=True)
                     except OSError:
                         pass
+
+
+class _LookupHistorySaveWorker(QThread):
+    """Persist one completed IP intelligence result without blocking the Qt UI."""
+
+    succeeded = Signal(str)
+    failed = Signal(str, str)
+
+    def __init__(self, result: dict[str, Any], parent=None) -> None:
+        super().__init__(parent)
+        self.result = dict(result)
+
+    def run(self) -> None:
+        try:
+            save_lookup(self.result)
+            self.succeeded.emit(str(self.result.get("ip") or ""))
+        except Exception as exc:
+            self.failed.emit(str(self.result.get("ip") or ""), str(exc)[:240])
 
 
 class _ProxyHistorySaveWorker(QThread):
@@ -5961,6 +5989,7 @@ class MainWindow(QMainWindow):
             "analytics_csv": "Analytics CSV export failed",
             "lookup_pdf": "IP lookup PDF export failed",
             "lookup_csv": "IP lookup CSV export failed",
+            "email_csv": "Bulk email CSV export failed",
             "proxy_pdf": "Proxy PDF export failed",
             "proxy_csv": "Proxy CSV export failed",
             "auth_proxy_csv": "Authenticated proxy CSV export failed",
@@ -6257,20 +6286,18 @@ class MainWindow(QMainWindow):
         self.bulk_email_status.setText(f"Copied {len(values)} {status.lower()} addresses.")
 
     def export_bulk_email_csv(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export bulk email results", "IPVerity-Bulk-Email-Results.csv", "CSV files (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export bulk email results", "IPVerity-Bulk-Email-Results.csv",
+            "CSV files (*.csv)",
+        )
         if not path:
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.writer(handle)
-                writer.writerow(["Email", "Domain", "Result", "Detail"])
-                for row in self._bulk_email_results:
-                    writer.writerow([row.get("email", ""), row.get("domain", ""), row.get("status", ""), row.get("detail", "")])
-            self.bulk_email_status.setText("CSV exported: " + path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Export failed", str(exc))
+        self._start_report_export(
+            "email_csv", [dict(row) for row in self._bulk_email_results], path,
+            "Bulk email CSV exported: {count:,} records · {path}",
+        )
 
     def _build_email_validator_tab(self) -> QWidget:
         page = QWidget()
