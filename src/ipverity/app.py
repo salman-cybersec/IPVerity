@@ -6,6 +6,7 @@ import asyncio
 import base64
 import csv
 import html
+import ipaddress
 import logging
 import logging.handlers
 import math
@@ -3351,7 +3352,10 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(28, 24, 28, 24)
         root_layout.setSpacing(18)
 
-        header = QHBoxLayout()
+        header_frame = QFrame()
+        header_frame.setObjectName("appHeader")
+        header = QHBoxLayout(header_frame)
+        header.setContentsMargins(18, 12, 18, 12)
         brand = QVBoxLayout()
         title = QLabel("IPVerity")
         title.setObjectName("brandTitle")
@@ -3374,7 +3378,7 @@ class MainWindow(QMainWindow):
         tagline = QLabel("CHECK. ANALYZE. TRUST.")
         tagline.setObjectName("tagline")
         header.addWidget(tagline)
-        root_layout.addLayout(header)
+        root_layout.addWidget(header_frame)
 
         # First-install privacy notice: remains visible until explicit acceptance,
         # then the versioned consent is saved locally and never asked again.
@@ -3447,6 +3451,8 @@ class MainWindow(QMainWindow):
         nav_layout = QHBoxLayout(nav_frame)
         nav_layout.setContentsMargins(8, 5, 8, 5)
         nav_layout.setSpacing(6)
+        self._navigation_buttons: list[QToolButton] = []
+        self._utility_links: list[QPushButton] = []
         nav_style = (
             "QToolButton { color:#26364b; "
             "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #e8eef6); "
@@ -3459,6 +3465,8 @@ class MainWindow(QMainWindow):
         )
         def add_page_nav(label: str, page_index: int) -> None:
             button = AnimatedNavigationButton()
+            button.setObjectName("primaryNavigationButton")
+            self._navigation_buttons.append(button)
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(nav_style)
@@ -3467,6 +3475,8 @@ class MainWindow(QMainWindow):
             nav_layout.addWidget(button)
         def add_group_nav(label: str, entries: list[tuple[str, int]]) -> None:
             button = AnimatedNavigationButton()
+            button.setObjectName("primaryNavigationButton")
+            self._navigation_buttons.append(button)
             button.setText(label)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(nav_style)
@@ -3490,9 +3500,10 @@ class MainWindow(QMainWindow):
         utility_row.setSpacing(4)
         def utility_link(label: str, callback) -> None:
             link = QPushButton(label)
+            link.setObjectName("utilityLink")
             link.setFlat(True)
             link.setCursor(Qt.CursorShape.PointingHandCursor)
-            link.setStyleSheet("QPushButton { color:#52647a; border:0; padding:2px 7px; font-size:10px; } QPushButton:hover { color:#b91c1c; text-decoration:underline; }")
+            self._utility_links.append(link)
             link.clicked.connect(callback)
             utility_row.addWidget(link)
         utility_link("&About", self.show_about)
@@ -3503,6 +3514,18 @@ class MainWindow(QMainWindow):
         utility_row.addStretch(1)
         root_layout.addLayout(utility_row)
         root_layout.addWidget(tabs)
+        footer = QFrame()
+        footer.setObjectName("appFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(12, 6, 12, 6)
+        footer_brand = QLabel("IPVerity  ·  CypherX Samii Company")
+        footer_brand.setObjectName("footerLabel")
+        footer_meta = QLabel(f"Version {APP_VERSION}  ·  IP Intelligence & Quality Analysis")
+        footer_meta.setObjectName("footerLabel")
+        footer_layout.addWidget(footer_brand)
+        footer_layout.addStretch(1)
+        footer_layout.addWidget(footer_meta)
+        root_layout.addWidget(footer)
         self.setCentralWidget(root)
         QTimer.singleShot(0, self._position_support_button)
         support_quick_button.raise_()
@@ -3969,6 +3992,9 @@ class MainWindow(QMainWindow):
                 QPushButton:hover { background: #078bdc; }
                 QPushButton:disabled { background: #35465c; color: #aab5c5; border-color: #35465c; }
                 QFrame#panel, QGroupBox { background: #111f34; border: 1px solid #294665; border-radius: 10px; }
+                QFrame#appHeader { background: #111f34; border: 1px solid #294665; border-radius: 12px; }
+                QFrame#appFooter { background: #0f1a2b; border: 1px solid #263c5b; border-radius: 8px; }
+                QLabel#footerLabel { color: #a9bfd8; font-size: 9pt; }
                 QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #ffffff; }
                 QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #21c9f3; }
                 QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #21c9f3; }
@@ -4002,6 +4028,9 @@ class MainWindow(QMainWindow):
                 QPushButton:hover { background: #b91c1c; }
                 QPushButton:disabled { background: #e5e7eb; color: #6b7280; border-color: #d1d5db; }
                 QFrame#panel, QGroupBox { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 10px; }
+                QFrame#appHeader { background: #ffffff; border: 1px solid #d9e1ec; border-radius: 12px; }
+                QFrame#appFooter { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
+                QLabel#footerLabel { color: #64748b; font-size: 9pt; }
                 QLabel#brandTitle { font-size: 26pt; font-weight: 700; color: #111827; }
                 QLabel#metricValue { font-size: 25pt; font-weight: 700; color: #dc2626; }
                 QLabel#metricValueSmall { font-size: 16pt; font-weight: 700; color: #dc2626; }
@@ -4023,6 +4052,37 @@ class MainWindow(QMainWindow):
                 QToolTip { background: #ffffff; color: #172033; border: 1px solid #cbd5e1; padding: 5px; }
             """
         self.setStyleSheet(stylesheet)
+        if mode == "Dark":
+            navigation_style = (
+                "QToolButton { color:#e8f2ff; background:#17283f; border:1px solid #345477; "
+                "border-bottom:3px solid #315d87; border-radius:8px; padding:9px 12px; "
+                "font-size:12px; font-weight:650; }"
+                "QToolButton:hover { color:#ffffff; border-color:#21c9f3; background:#203a58; }"
+                "QToolButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
+                "QToolButton::menu-indicator { image:none; width:0px; }"
+            )
+            utility_style = (
+                "QPushButton#utilityLink { color:#a9bfd8; border:0; padding:2px 7px; font-size:10px; }"
+                "QPushButton#utilityLink:hover { color:#21c9f3; text-decoration:underline; }"
+            )
+        else:
+            navigation_style = (
+                "QToolButton { color:#26364b; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffffff,stop:1 #e8eef6); "
+                "border:1px solid #c5d0df; border-bottom:3px solid #9aa9bc; border-radius:8px; "
+                "padding:9px 12px; font-size:12px; font-weight:650; }"
+                "QToolButton:hover { color:#991b1b; border-color:#dc7777; "
+                "background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #fffafa,stop:1 #fee2e2); }"
+                "QToolButton:pressed { border-bottom-width:1px; padding-top:11px; padding-bottom:7px; }"
+                "QToolButton::menu-indicator { image:none; width:0px; }"
+            )
+            utility_style = (
+                "QPushButton#utilityLink { color:#52647a; border:0; padding:2px 7px; font-size:10px; }"
+                "QPushButton#utilityLink:hover { color:#b91c1c; text-decoration:underline; }"
+            )
+        for button in getattr(self, "_navigation_buttons", []):
+            button.setStyleSheet(navigation_style)
+        for link in getattr(self, "_utility_links", []):
+            link.setStyleSheet(utility_style)
         self._active_theme = mode
         self.preferences["theme"] = mode
         try:
@@ -8619,13 +8679,24 @@ class MainWindow(QMainWindow):
         layout.addWidget(description)
         search_row = QHBoxLayout()
         self.ip_input = QLineEdit()
+        self.ip_input.setClearButtonEnabled(True)
+        self.ip_input.setAccessibleName("Public IPv4 or IPv6 address")
+        self.ip_input.setMaxLength(64)
         self.ip_input.setPlaceholderText("Enter public IPv4 or IPv6 address")
+        self.ip_input.setToolTip("Enter one public IPv4 or IPv6 address. Private and reserved addresses are not queried.")
         self.ip_input.returnPressed.connect(self.start_lookup)
         self.lookup_button = QPushButton("Analyze IP")
+        self.lookup_button.setAccessibleName("Analyze IP address")
+        self.lookup_button.setToolTip("Run a consolidated IP intelligence lookup.")
         self.lookup_button.clicked.connect(self.start_lookup)
         search_row.addWidget(self.ip_input, 1)
         search_row.addWidget(self.lookup_button)
-        layout.addLayout(search_row)
+        lookup_input_panel = QFrame()
+        lookup_input_panel.setObjectName("panel")
+        lookup_input_layout = QVBoxLayout(lookup_input_panel)
+        lookup_input_layout.setContentsMargins(14, 12, 14, 12)
+        lookup_input_layout.addLayout(search_row)
+        layout.addWidget(lookup_input_panel)
         self.status = QLabel("Ready — enter an IP address to begin.")
         self.status.setObjectName("muted")
         layout.addWidget(self.status)
@@ -8942,7 +9013,12 @@ class MainWindow(QMainWindow):
             "# Supports URI, IP:PORT, USER:PASS@HOST:PORT, HOST:PORT:USER:PASS and IPv6"
         )
         self.proxy_input.setMinimumHeight(130)
+        self.proxy_input.setAccessibleName("Authorized proxy endpoints, one per line")
         layout.addWidget(self.proxy_input)
+        self.proxy_input_summary = QLabel("0 entries detected · batch and service limits are checked before starting.")
+        self.proxy_input_summary.setObjectName("muted")
+        layout.addWidget(self.proxy_input_summary)
+        self.proxy_input.textChanged.connect(self._update_proxy_input_summary)
 
         controls.addWidget(QLabel("Default protocol"))
         self.proxy_default_protocol = QComboBox()
@@ -9557,10 +9633,25 @@ class MainWindow(QMainWindow):
         self._thread = None
 
     def start_lookup(self) -> None:
+        if not self.lookup_button.isEnabled():
+            return
         address = self.ip_input.text().strip()
         if not address:
             self.status.setText("Enter an IP address first.")
+            self.ip_input.setFocus()
             return
+        try:
+            parsed_address = ipaddress.ip_address(address)
+        except ValueError:
+            self.status.setText("Enter a valid IPv4 or IPv6 address.")
+            self.ip_input.setFocus()
+            return
+        if not parsed_address.is_global:
+            self.status.setText("Only public, globally routable IP addresses can be analyzed.")
+            self.ip_input.setFocus()
+            return
+        address = parsed_address.compressed
+        self.ip_input.setText(address)
         self.lookup_button.setEnabled(False)
         self.status.setText("Checking IP intelligence, network ownership and RDAP registration…")
         try:
@@ -10635,6 +10726,19 @@ class MainWindow(QMainWindow):
         self.auth_proxy_status.setText(
             "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
         )
+
+    def _update_proxy_input_summary(self) -> None:
+        """Show a lightweight input count without parsing or starting network work."""
+        raw = self.proxy_input.toPlainText()
+        count = count_proxy_batch_entries(raw)
+        if count > 5000:
+            self.proxy_input_summary.setText(
+                f"{count:,} non-empty entries detected · the supported maximum is 5,000 per run."
+            )
+        else:
+            self.proxy_input_summary.setText(
+                f"{count:,} non-empty entries detected · batch and service limits are checked before starting."
+            )
 
     def start_proxy_check(self, resume: bool = False) -> None:
         if not resume:
