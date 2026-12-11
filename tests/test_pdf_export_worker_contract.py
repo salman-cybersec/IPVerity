@@ -68,3 +68,22 @@ def test_pdf_export_worker_is_tracked_and_ui_callbacks_stay_on_main_window():
     assert "worker.succeeded.connect" in starter
     assert "worker.failed.connect" in starter
     assert "self.statusBar().showMessage" in callbacks
+
+
+def test_user_guide_pdf_composition_runs_in_worker_after_ui_screenshot_capture():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class _ReportExportWorker", 1)[1].split(
+        "class _InvestigationCaseWorker", 1
+    )[0]
+    handler = source.split("def _export_help_pdf", 1)[1].split(
+        "def _position_support_button", 1
+    )[0]
+
+    assert 'self.export_kind == "guide_pdf"' in worker
+    assert 'doc.build(self.payload["story"])' in worker
+    assert "with atomic_pdf_path(self.path)" in worker
+    assert 'self._start_report_export(' in handler
+    assert "page_widget.grab()" in handler
+    assert "document.build(story)" not in handler
+    assert '"temporary_dir": str(temporary_dir)' in handler
+    assert "self.main_tabs.setCurrentIndex(original_tab)" in handler
