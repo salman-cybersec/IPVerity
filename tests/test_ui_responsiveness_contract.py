@@ -24,7 +24,8 @@ def test_dashboard_worker_reads_storage_off_the_ui_thread():
     )[0]
     assert "class _DashboardRefreshWorker(QThread)" in source
     assert "dashboard_snapshot(period=self.period)" in worker
-    assert "recent_lookups(limit=500)" in worker
+    assert "lookup_rows = all_lookup_history(start_date=start_date)" in worker
+    assert 'if self.period in {"7d", "30d"}:' in worker
     assert "prepare_dashboard_refresh_payload(self.period, snapshot, lookup_rows)" in worker
     assert "self.succeeded.emit(" in worker
 
