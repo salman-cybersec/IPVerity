@@ -2872,15 +2872,26 @@ class AnimatedGlobeWidget(QWidget):
         gradient.setColorAt(1.0, QColor("#b9b9b9"))
         painter.fillPath(sphere, gradient)
 
+        # Rotation trigonometry is constant for this paint. Reuse projected
+        # coordinates when adjacent country polygons share boundary vertices.
+        sin_x, cos_x = math.sin(self._rotation_x), math.cos(self._rotation_x)
+        projection_cache: dict[tuple[float, float], tuple[QPointF, float]] = {}
+
         def project(longitude: float, latitude: float):
+            key = (longitude, latitude)
+            cached = projection_cache.get(key)
+            if cached is not None:
+                return cached
             lon = math.radians(longitude) + self._rotation_y
             lat = math.radians(latitude)
-            sin_x, cos_x = math.sin(self._rotation_x), math.cos(self._rotation_x)
-            cos_lat = math.cos(lat)
-            px = cos_lat * math.sin(lon)
-            py = math.sin(lat) * cos_x - cos_lat * math.cos(lon) * sin_x
-            depth = math.sin(lat) * sin_x + cos_lat * math.cos(lon) * cos_x
-            return QPointF(center_x + radius * px, center_y - radius * py), depth
+            sin_lat, cos_lat = math.sin(lat), math.cos(lat)
+            sin_lon, cos_lon = math.sin(lon), math.cos(lon)
+            px = cos_lat * sin_lon
+            py = sin_lat * cos_x - cos_lat * cos_lon * sin_x
+            depth = sin_lat * sin_x + cos_lat * cos_lon * cos_x
+            result = (QPointF(center_x + radius * px, center_y - radius * py), depth)
+            projection_cache[key] = result
+            return result
 
         # Subtle latitude / longitude guides sit behind country borders.
         painter.setPen(QPen(QColor(95, 95, 95, 45), 0.7))
