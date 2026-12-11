@@ -1552,7 +1552,11 @@ def build_dashboard_investigation_index(
             checked = checked.astimezone(timezone.utc)
         except (TypeError, ValueError, OverflowError):
             continue
-        indexed.setdefault(address, []).append((checked, dict(item)))
+        # Lookup rows are already isolated dictionaries produced by the background
+        # refresh worker. The dashboard treats indexed observations as read-only,
+        # so retain their references instead of allocating a second dictionary per
+        # saved lookup.
+        indexed.setdefault(address, []).append((checked, item))
     for observations in indexed.values():
         observations.sort(key=lambda entry: entry[0])
     return indexed
