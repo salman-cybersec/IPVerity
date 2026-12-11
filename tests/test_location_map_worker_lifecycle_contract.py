@@ -65,3 +65,16 @@ def test_history_clear_success_refreshes_existing_history_and_analytics_views():
     assert "self.refresh_history()" in handler
     assert "self.refresh_proxy_analytics()" in handler
     assert "Local lookup and proxy history cleared." in handler
+
+
+def test_location_map_tile_requests_have_a_bounded_total_deadline():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class LocationMapWorker", 1)[1].split(
+        "def filter_lookup_history", 1
+    )[0]
+
+    assert "tile_deadline = time.monotonic() + 8.0" in worker
+    assert "remaining_seconds = tile_deadline - time.monotonic()" in worker
+    assert "if remaining_seconds <= 0:" in worker
+    assert "timeout=min(2.0, remaining_seconds)" in worker
+    assert "self.isInterruptionRequested()" in worker
