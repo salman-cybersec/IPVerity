@@ -503,6 +503,20 @@ class _ReportExportWorker(QThread):
                         pass
 
 
+class _ClearHistoryWorker(QObject):
+    """Delete saved lookup and proxy history without blocking the settings UI."""
+
+    finished = Signal()
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            clear_history()
+            self.finished.emit()
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _InvestigationCaseWorker(QThread):
     """Load or save investigation case notes away from the Qt UI thread."""
 
@@ -1167,8 +1181,8 @@ class LocationMapWorker(QThread):
     loaded = Signal(QImage)
     failed = Signal(str)
 
-    def __init__(self, latitude: float, longitude: float) -> None:
-        super().__init__()
+    def __init__(self, latitude: float, longitude: float, parent=None) -> None:
+        super().__init__(parent)
         self.latitude = latitude
         self.longitude = longitude
 
@@ -1189,24 +1203,39 @@ class LocationMapWorker(QThread):
             canvas.fill(QColor("#e8eef3"))
             painter = QPainter(canvas)
             loaded_tiles = 0
+            # Bound the total map-preview wait instead of allowing nine sequential
+            # tile requests to each consume the full per-request timeout.
+            tile_deadline = time.monotonic() + 8.0
             for dy in (-1, 0, 1):
                 tile_y = center_y + dy
                 if not 0 <= tile_y < world_tiles:
                     continue
                 for dx in (-1, 0, 1):
                     tile_x = (center_x + dx) % world_tiles
+                    if self.isInterruptionRequested():
+                        painter.end()
+                        return
+                    remaining_seconds = tile_deadline - time.monotonic()
+                    if remaining_seconds <= 0:
+                        break
                     request = Request(
                         f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png",
                         headers={"User-Agent": "IPVerity/0.1.0 (IP geolocation map preview)"},
                     )
-                    with urlopen(request, timeout=5) as response:
-                        tile_data = response.read(2_000_000)
-                    tile = QImage()
-                    if tile.loadFromData(tile_data):
-                        left = round(384 + (dx - fraction_x) * 256)
-                        top = round(256 + (dy - fraction_y) * 256)
-                        painter.drawImage(left, top, tile)
-                        loaded_tiles += 1
+                    try:
+                        with urlopen(request, timeout=min(2.0, remaining_seconds)) as response:
+                            tile_data = response.read(2_000_001)
+                        if len(tile_data) > 2_000_000:
+                            continue
+                        tile = QImage()
+                        if tile.loadFromData(tile_data):
+                            left = round(384 + (dx - fraction_x) * 256)
+                            top = round(256 + (dy - fraction_y) * 256)
+                            painter.drawImage(left, top, tile)
+                            loaded_tiles += 1
+                    except Exception:
+                        # A single unavailable tile must not discard the other map tiles.
+                        continue
             if loaded_tiles == 0:
                 painter.end()
                 self.failed.emit("No map tiles were available.")
@@ -2998,6 +3027,8 @@ class MainWindow(QMainWindow):
                 )
                 for worker in running:
                     try:
+                        if isinstance(worker, LocationMapWorker):
+                            worker.requestInterruption()
                         worker.finished.connect(self._close_when_background_workers_done)
                     except RuntimeError:
                         continue
@@ -8129,6 +8160,8 @@ class MainWindow(QMainWindow):
         self.settings_status.setText("Saved FFraud API key removed from the OS credential manager.")
 
     def confirm_clear_history(self) -> None:
+        if getattr(self, "_history_clear_in_progress", False):
+            return
         answer = QMessageBox.question(
             self,
             "Clear local history",
@@ -8138,14 +8171,24 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            clear_history()
-        except OSError as exc:
-            QMessageBox.critical(self, "History could not be cleared", str(exc))
-            return
+        self._history_clear_in_progress = True
+        self.settings_status.setText("Clearing local history in the background…")
+        self._start_thread(
+            _ClearHistoryWorker(),
+            self._history_clear_succeeded,
+            self._history_clear_failed,
+        )
+
+    def _history_clear_succeeded(self) -> None:
+        self._history_clear_in_progress = False
         self.refresh_history()
         self.refresh_proxy_analytics()
         self.settings_status.setText("Local lookup and proxy history cleared.")
+
+    def _history_clear_failed(self, message: str) -> None:
+        self._history_clear_in_progress = False
+        QMessageBox.critical(self, "History could not be cleared", str(message))
+        self.settings_status.setText("History could not be cleared: " + str(message)[:180])
 
     def _build_lookup_tab(self) -> QWidget:
         overview = QWidget()
@@ -9639,15 +9682,33 @@ class MainWindow(QMainWindow):
             self.result_layout.addWidget(map_group)
             if getattr(self, "_is_shutting_down", False):
                 return
-            self._location_map_worker = LocationMapWorker(latitude, longitude)
-            self._location_map_worker.loaded.connect(
-                lambda image, target=map_preview: target.set_map_image(image)
-            )
-            self._location_map_worker.failed.connect(
-                lambda message, target=map_preview: target.setText(
-                    "Map preview unavailable. Click here to open the location map."
+            worker = LocationMapWorker(latitude, longitude, self)
+            self._location_map_worker = worker
+
+            def apply_map_image(image: QImage, target=map_preview) -> None:
+                try:
+                    target.set_map_image(image)
+                except RuntimeError:
+                    # A newer lookup may already have replaced this result widget.
+                    return
+
+            def apply_map_error(_message: str, target=map_preview) -> None:
+                try:
+                    target.setText(
+                        "Map preview unavailable. Click here to open the location map."
+                    )
+                except RuntimeError:
+                    return
+
+            worker.loaded.connect(apply_map_image)
+            worker.failed.connect(apply_map_error)
+            worker.finished.connect(
+                lambda current=worker: (
+                    setattr(self, "_location_map_worker", None)
+                    if getattr(self, "_location_map_worker", None) is current else None
                 )
             )
+            worker.finished.connect(worker.deleteLater)
             self._location_map_worker.start()
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),

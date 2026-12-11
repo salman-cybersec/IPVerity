@@ -1404,3 +1404,41 @@ def test_support_chat_transcript_uses_distinct_readable_user_and_assistant_bubbl
     assert "html.escape(str(content))" in renderer
     assert "html.escape(stamp)" in renderer
     assert 'replace("\\n", "<br>")' in renderer
+
+
+def test_location_map_worker_is_owned_and_cleaned_up_by_main_window():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    usage = source.split("def show_result", 1)[1].split(
+        'self._add_result_section("ISP, COMPANY & ASN"', 1
+    )[0]
+    shutdown = source.split("def closeEvent", 1)[1].split(
+        "def _close_when_background_workers_done", 1
+    )[0]
+    registry = source.split("def _shutdown_background_workers", 1)[1].split(
+        "def _stop_background_timers_for_shutdown", 1
+    )[0]
+
+    assert "LocationMapWorker(latitude, longitude, self)" in usage
+    assert "worker.loaded.connect(apply_map_image)" in usage
+    assert "worker.failed.connect(apply_map_error)" in usage
+    assert "worker.finished.connect(" in usage
+    assert 'setattr(self, "_location_map_worker", None)' in usage
+    assert "worker.finished.connect(worker.deleteLater)" in usage
+    assert '"_location_map_worker"' in registry
+    assert "worker.requestInterruption()" in shutdown
+    assert "worker.finished.connect(self._close_when_background_workers_done)" in shutdown
+
+
+def test_location_map_worker_skips_failed_tiles_and_honors_shutdown_interrupts():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class LocationMapWorker", 1)[1].split(
+        "def filter_lookup_history", 1
+    )[0]
+
+    assert "self.isInterruptionRequested()" in worker
+    assert "tile_deadline = time.monotonic() + 8.0" in worker
+    assert "timeout=min(2.0, remaining_seconds)" in worker
+    assert "response.read(2_000_001)" in worker
+    assert "if len(tile_data) > 2_000_000" in worker
+    assert "A single unavailable tile must not discard the other map tiles." in worker
+    assert "if loaded_tiles == 0" in worker

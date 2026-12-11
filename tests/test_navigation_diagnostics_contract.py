@@ -102,10 +102,10 @@ def test_support_outbox_does_not_restart_after_shutdown():
 def test_location_map_worker_is_not_started_during_shutdown():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     location = source.split("def show_result", 1)[1].split(
-        "def ", 1
+        'self._add_result_section("ISP, COMPANY & ASN"', 1
     )[0]
     assert 'getattr(self, "_is_shutting_down", False)' in location
-    assert location.index('getattr(self, "_is_shutting_down", False)') < location.index("self._location_map_worker.start()")
+    assert location.index('getattr(self, "_is_shutting_down", False)') < location.index("worker.start()")
 
 
 def test_generic_worker_registry_tracks_concurrent_tasks_independently():
