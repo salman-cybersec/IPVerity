@@ -33,3 +33,34 @@ def test_location_map_callbacks_ignore_result_widgets_already_destroyed():
     assert "except RuntimeError:" in startup
     assert "target.set_map_image(image)" in startup
     assert "target.setText(" in startup
+
+
+def test_clear_history_database_deletion_runs_in_tracked_background_worker():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class _ClearHistoryWorker", 1)[1].split(
+        "class _InvestigationCaseWorker", 1
+    )[0]
+    handler = source.split("def confirm_clear_history", 1)[1].split(
+        "def _build_lookup_tab", 1
+    )[0]
+
+    assert "clear_history()" in worker
+    assert "self.finished.emit()" in worker
+    assert "self.failed.emit(" in worker
+    assert "_ClearHistoryWorker()" in handler
+    assert "self._start_thread(" in handler
+    assert "self._history_clear_succeeded" in handler
+    assert "self._history_clear_failed" in handler
+    assert "self._history_clear_in_progress" in handler
+    assert "clear_history()" not in handler
+
+
+def test_history_clear_success_refreshes_existing_history_and_analytics_views():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    handler = source.split("def _history_clear_succeeded", 1)[1].split(
+        "def _history_clear_failed", 1
+    )[0]
+
+    assert "self.refresh_history()" in handler
+    assert "self.refresh_proxy_analytics()" in handler
+    assert "Local lookup and proxy history cleared." in handler
