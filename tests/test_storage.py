@@ -465,3 +465,51 @@ def test_provider_daily_quota_rejects_invalid_reservations(tmp_path):
         reserve_provider_daily_queries("ProxyCheck", 10, -1, db)
     with pytest.raises(ValueError):
         reserve_provider_daily_queries("", 10, 1000, db)
+
+def test_dashboard_recent_activity_keeps_only_newest_ten_in_stable_order(tmp_path):
+    import json
+    import sqlite3
+
+    from ipverity.storage import dashboard_snapshot, initialize_database
+
+    database = tmp_path / "dashboard-activity-window.sqlite3"
+    initialize_database(database)
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            [
+                (
+                    f"2026-12-{day:02d}T10:00:00+00:00",
+                    f"proxy-{day}",
+                    "working",
+                    json.dumps({
+                        "proxy": f"proxy-{day}", "status": "working",
+                        "risk_level": "low", "risk_score": 10,
+                    }),
+                )
+                for day in range(1, 13)
+            ],
+        )
+        for ip, checked_at in (
+            ("198.51.100.1", "2026-12-11T12:00:00+00:00"),
+            ("198.51.100.2", "2026-12-13T12:00:00+00:00"),
+        ):
+            connection.execute(
+                "INSERT INTO ip_lookups (ip, checked_at, source, result_json) VALUES (?, ?, ?, ?)",
+                (
+                    ip, checked_at, "test",
+                    json.dumps({"ip": ip, "checked_at": checked_at, "source": "test"}),
+                ),
+            )
+
+    snapshot = dashboard_snapshot(database)
+
+    assert len(snapshot["recent_activity"]) == 10
+    assert [row["time"] for row in snapshot["recent_activity"]] == sorted(
+        (row["time"] for row in snapshot["recent_activity"]), reverse=True,
+    )
+    assert snapshot["recent_activity"][0]["target"] == "198.51.100.2"
+    assert snapshot["recent_activity"][1]["target"] == "proxy-12"
+    assert snapshot["recent_activity"][2]["target"] == "198.51.100.1"
+    assert snapshot["risk"]["low"] == 12
+
