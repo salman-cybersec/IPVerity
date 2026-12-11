@@ -281,6 +281,291 @@ class _HistoryExportWorker(QThread):
             self.failed.emit(self.export_kind, str(exc)[:240])
 
 
+def _write_custom_report_file(
+    output_format: str,
+    path: str,
+    include_lookup: bool,
+    include_proxy: bool,
+    include_analytics: bool,
+    include_email: bool,
+    period: str,
+    email_rows: list[dict[str, Any]],
+) -> int:
+    """Collect selected local report data and write the custom export off the UI thread."""
+    sections: list[tuple[str, list[dict[str, Any]]]] = []
+    if include_lookup:
+        sections.append(("IP lookup history", all_lookup_history()))
+    if include_proxy:
+        sections.append(("Proxy checker history", all_proxy_history()))
+    if include_analytics:
+        analytics = proxy_quality_analytics(period=period)
+        sections.append(("Proxy quality analytics", [
+            {"section": "Totals", **analytics.get("totals", {})},
+            *[{"section": "Daily", **row} for row in analytics.get("daily", [])],
+            *[{"section": "Country", **row} for row in analytics.get("countries", [])],
+            *[{"section": "ASN", **row} for row in analytics.get("asns", [])],
+            *[{"section": "Network", **row} for row in analytics.get("networks", [])],
+        ]))
+    if include_email:
+        sections.append(("Email validation results", email_rows))
+
+    def cell(value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (dict, list, tuple)):
+            return str(value)
+        return str(value)
+
+    if output_format == "csv":
+        written = 0
+        with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["IPVerity Custom Report"])
+            writer.writerow(["Generated UTC", datetime.now(timezone.utc).isoformat()])
+            for name, rows in sections:
+                writer.writerow([])
+                writer.writerow([name])
+                if not rows:
+                    writer.writerow(["No saved records"])
+                    continue
+                keys = sorted({key for row in rows for key in row})
+                writer.writerow(keys)
+                for row in rows:
+                    writer.writerow([cell(row.get(key)) for key in keys])
+                    written += 1
+        return written
+
+    if output_format != "pdf":
+        raise ValueError("Unsupported custom report format.")
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph("IPVerity — Custom Investigation Report", styles["Title"]),
+        Paragraph("CypherX Samii · Generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), styles["Normal"]),
+        Spacer(1, 7 * mm),
+    ]
+    total = 0
+    for name, rows in sections:
+        story.append(Paragraph(name, styles["Heading2"]))
+        if not rows:
+            story.append(Paragraph("No saved records in this section.", styles["BodyText"]))
+            continue
+        keys = sorted({key for row in rows for key in row})[:8]
+        data = [[str(key).replace("_", " ").title() for key in keys]]
+        for row in rows[:250]:
+            data.append([cell(row.get(key))[:180] for key in keys])
+        total += len(rows)
+        table = Table(data, repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf4")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b4d")),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
+            ("FONTSIZE", (0, 0), (-1, -1), 6.5),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+        ]))
+        story.extend([table, Spacer(1, 5 * mm)])
+        if len(rows) > 250:
+            story.append(Paragraph(
+                f"Showing first 250 of {len(rows)} records in this PDF section. Use CSV for the complete dataset.",
+                styles["Italic"],
+            ))
+    SimpleDocTemplate(
+        path, pagesize=landscape(A4), rightMargin=12 * mm, leftMargin=12 * mm,
+        topMargin=14 * mm, bottomMargin=14 * mm,
+    ).build(story)
+    return total
+
+
+class _ReportExportWorker(QThread):
+    """Build report files away from the Qt UI thread using immutable input snapshots."""
+
+    succeeded = Signal(str, int)
+    failed = Signal(str, str)
+
+    def __init__(self, export_kind: str, payload: Any, path: str, parent=None) -> None:
+        super().__init__(parent)
+        self.export_kind = export_kind
+        self.payload = payload
+        self.path = path
+
+    def run(self) -> None:
+        try:
+            if self.export_kind == "investigation_pdf":
+                case = (
+                    get_investigation_case(str(self.payload["investigation"]["ip"]))
+                    if self.payload.get("load_case") else self.payload.get("case")
+                )
+                count = export_dashboard_investigation_pdf(
+                    self.payload["investigation"],
+                    self.payload.get("comparison"),
+                    self.path,
+                    case,
+                )
+            elif self.export_kind == "analytics_pdf":
+                period = str(self.payload["period"])
+                report = proxy_quality_analytics(period=period)
+                count = export_proxy_quality_analytics_pdf(report, self.path, period=period)
+            elif self.export_kind == "lookup_pdf":
+                count = export_ip_lookup_pdf(self.payload, self.path)
+            elif self.export_kind == "proxy_pdf":
+                count = write_proxy_pdf(self.payload, self.path)
+            elif self.export_kind in {"proxy_csv", "auth_proxy_csv"}:
+                count = write_proxy_csv(self.payload, self.path)
+            elif self.export_kind == "email_csv":
+                with open(self.path, "w", newline="", encoding="utf-8-sig") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["Email", "Domain", "Result", "Detail"])
+                    for row in self.payload:
+                        writer.writerow([
+                            row.get("email", ""), row.get("domain", ""),
+                            row.get("status", ""), row.get("detail", ""),
+                        ])
+                count = len(self.payload)
+            elif self.export_kind == "lookup_csv":
+                export_ip_lookup_csv(self.payload, self.path)
+                count = 1
+            elif self.export_kind == "failure_summary_csv":
+                with open(self.path, "w", newline="", encoding="utf-8-sig") as handle:
+                    writer = csv.DictWriter(
+                        handle, fieldnames=("failure_reason", "count", "percentage")
+                    )
+                    writer.writeheader()
+                    writer.writerows(self.payload)
+                count = sum(int(row.get("count", 0)) for row in self.payload)
+            elif self.export_kind == "proxy_txt":
+                with open(self.path, "w", encoding="utf-8", newline="\\n") as output:
+                    output.write("\\n".join(self.payload) + "\\n")
+                count = len(self.payload)
+            elif self.export_kind == "investigation_csv":
+                case = (
+                    get_investigation_case(str(self.payload["investigation"]["ip"]))
+                    if self.payload.get("load_case") else self.payload.get("case")
+                )
+                count = export_dashboard_investigation_csv(
+                    self.payload["investigation"], self.payload.get("comparison"),
+                    self.path, case,
+                )
+            elif self.export_kind == "analytics_csv":
+                period = str(self.payload["period"])
+                report = proxy_quality_analytics(period=period)
+                count = export_proxy_quality_analytics_csv(report, self.path)
+            elif self.export_kind in {"custom_pdf", "custom_csv"}:
+                count = _write_custom_report_file(
+                    "pdf" if self.export_kind == "custom_pdf" else "csv",
+                    self.path,
+                    bool(self.payload.get("include_lookup")),
+                    bool(self.payload.get("include_proxy")),
+                    bool(self.payload.get("include_analytics")),
+                    bool(self.payload.get("include_email")),
+                    str(self.payload.get("period") or "30d"),
+                    list(self.payload.get("email_rows") or []),
+                )
+            elif self.export_kind == "guide_pdf":
+                from reportlab.lib.pagesizes import A4
+                from reportlab.lib.units import mm
+                from reportlab.platypus import SimpleDocTemplate
+                doc = SimpleDocTemplate(
+                    self.path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
+                    topMargin=18 * mm, bottomMargin=18 * mm,
+                )
+                with atomic_pdf_path(self.path) as temporary_pdf:
+                    doc = SimpleDocTemplate(
+                        str(temporary_pdf), pagesize=A4,
+                        rightMargin=18 * mm, leftMargin=18 * mm,
+                        topMargin=18 * mm, bottomMargin=18 * mm,
+                        title="IPVerity Practical User Guide",
+                        author="CypherX Samii",
+                    )
+                    doc.build(self.payload["story"])
+                count = 1
+            else:
+                raise ValueError("Unsupported report export type.")
+            self.succeeded.emit(self.export_kind, int(count or 1))
+        except Exception as exc:
+            self.failed.emit(self.export_kind, str(exc)[:240])
+        finally:
+            if self.export_kind == "guide_pdf":
+                for image_path in self.payload.get("temporary_images", []):
+                    try:
+                        Path(image_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                temporary_dir = self.payload.get("temporary_dir")
+                if temporary_dir:
+                    try:
+                        Path(temporary_dir).rmdir()
+                    except OSError:
+                        pass
+
+
+class _InvestigationCaseWorker(QThread):
+    """Load or save investigation case notes away from the Qt UI thread."""
+
+    succeeded = Signal(str, str, object)
+    failed = Signal(str, str, str)
+
+    def __init__(
+        self, operation: str, ip: str, status: str = "", notes: str = "", parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.operation = operation
+        self.ip = ip
+        self.status = status
+        self.notes = notes
+
+    def run(self) -> None:
+        try:
+            if self.operation == "load":
+                result = get_investigation_case(self.ip)
+            elif self.operation == "save":
+                result = save_investigation_case(self.ip, self.status, self.notes)
+            else:
+                raise ValueError("Unsupported investigation case operation.")
+            self.succeeded.emit(self.operation, self.ip, result)
+        except Exception as exc:
+            self.failed.emit(self.operation, self.ip, str(exc)[:240])
+
+
+class _LookupHistorySaveWorker(QThread):
+    """Persist one completed IP intelligence result without blocking the Qt UI."""
+
+    succeeded = Signal(str)
+    failed = Signal(str, str)
+
+    def __init__(self, result: dict[str, Any], parent=None) -> None:
+        super().__init__(parent)
+        self.result = dict(result)
+
+    def run(self) -> None:
+        try:
+            save_lookup(self.result)
+            self.succeeded.emit(str(self.result.get("ip") or ""))
+        except Exception as exc:
+            self.failed.emit(str(self.result.get("ip") or ""), str(exc)[:240])
+
+
+class _ProxyHistorySaveWorker(QThread):
+    """Sanitize and persist completed proxy batches without blocking the UI."""
+
+    succeeded = Signal(int)
+    failed = Signal(str)
+
+    def __init__(self, results: list[dict[str, Any]], parent=None) -> None:
+        super().__init__(parent)
+        self.results = results
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(int(save_proxy_checks(self.results)))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _ProxyAnalyticsWorker(QThread):
     """Read proxy analytics away from the Qt UI thread."""
 
@@ -2684,7 +2969,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
+                "_history_render_timer", "_dashboard_investigation_render_timer", "_proxy_analytics_render_timer", "_dashboard_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -2978,7 +3263,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
+        current_export = getattr(self, "_report_export_worker", None)
+        if current_export is not None and current_export.isRunning():
+            self.statusBar().showMessage("A report export is already running. Please wait.", 5000)
+            return
         temporary_images: list[Path] = []
+        temporary_dir = Path(tempfile.mkdtemp(prefix="ipverity-guide-"))
+        guide_export_started = False
         original_tab = self.main_tabs.currentIndex()
         try:
             from reportlab.lib import colors
@@ -3041,43 +3332,43 @@ class MainWindow(QMainWindow):
                 (10, "Custom Reports"), (12, "Settings and Activation"),
                 (13, "Bulk Email Checker"),
             )
-            with tempfile.TemporaryDirectory(prefix="ipverity-guide-") as temporary_dir:
-                for page_index, page_name in screenshot_pages:
-                    if page_index >= self.main_tabs.count():
-                        continue
-                    self.main_tabs.setCurrentIndex(page_index)
-                    QApplication.processEvents()
-                    page_widget = self.main_tabs.currentWidget()
-                    if page_widget is None:
-                        continue
-                    pixmap = page_widget.grab()
-                    if pixmap.isNull():
-                        continue
-                    image_path = Path(temporary_dir) / f"guide-{page_index}.png"
-                    if not pixmap.save(str(image_path), "PNG"):
-                        continue
-                    temporary_images.append(image_path)
-                    story.append(Paragraph(page_name, styles["Heading2"]))
-                    max_width, max_height = 174 * mm, 150 * mm
-                    scale = min(max_width / max(1, pixmap.width()), max_height / max(1, pixmap.height()))
-                    story.append(ReportImage(
-                        str(image_path), width=pixmap.width() * scale, height=pixmap.height() * scale
-                    ))
-                    story.append(Spacer(1, 3 * mm))
-                story.extend([
-                    Spacer(1, 4 * mm),
-                    Paragraph("Check. Analyze. Trust. - CypherX Samii", styles["IPVBody"]),
-                ])
-                with atomic_pdf_path(path) as temporary_pdf:
-                    document = SimpleDocTemplate(
-                        str(temporary_pdf), pagesize=A4,
-                        rightMargin=18 * mm, leftMargin=18 * mm,
-                        topMargin=18 * mm, bottomMargin=18 * mm,
-                        title="IPVerity Practical User Guide",
-                        author="CypherX Samii",
-                    )
-                    document.build(story)
-            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
+            for page_index, page_name in screenshot_pages:
+                if page_index >= self.main_tabs.count():
+                    continue
+                self.main_tabs.setCurrentIndex(page_index)
+                QApplication.processEvents()
+                page_widget = self.main_tabs.currentWidget()
+                if page_widget is None:
+                    continue
+                pixmap = page_widget.grab()
+                if pixmap.isNull():
+                    continue
+                image_path = Path(temporary_dir) / f"guide-{page_index}.png"
+                if not pixmap.save(str(image_path), "PNG"):
+                    continue
+                temporary_images.append(image_path)
+                story.append(Paragraph(page_name, styles["Heading2"]))
+                max_width, max_height = 174 * mm, 150 * mm
+                scale = min(max_width / max(1, pixmap.width()), max_height / max(1, pixmap.height()))
+                story.append(ReportImage(
+                    str(image_path), width=pixmap.width() * scale, height=pixmap.height() * scale
+                ))
+                story.append(Spacer(1, 3 * mm))
+            story.extend([
+                Spacer(1, 4 * mm),
+                Paragraph("Check. Analyze. Trust. - CypherX Samii", styles["IPVBody"]),
+            ])
+            self._start_report_export(
+                "guide_pdf",
+                {
+                    "story": story,
+                    "temporary_images": [str(item) for item in temporary_images],
+                    "temporary_dir": str(temporary_dir),
+                },
+                path,
+                "Practical user guide PDF saved · {path}",
+            )
+            guide_export_started = True
         except Exception as exc:
             QMessageBox.warning(
                 self, "PDF export failed",
@@ -3085,6 +3376,16 @@ class MainWindow(QMainWindow):
                 + str(exc)[:500],
             )
         finally:
+            if not guide_export_started:
+                for image_path in temporary_images:
+                    try:
+                        image_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                try:
+                    temporary_dir.rmdir()
+                except OSError:
+                    pass
             self.main_tabs.setCurrentIndex(original_tab)
             QApplication.processEvents()
 
@@ -5183,6 +5484,74 @@ class MainWindow(QMainWindow):
             if not getattr(self, "_is_shutting_down", False):
                 QTimer.singleShot(0, self.refresh_dashboard)
 
+    def _start_dashboard_table_render(
+        self, tasks: list[tuple[QTableWidget, list[list[Any]]]],
+    ) -> None:
+        """Queue dashboard table rows for bounded rendering across Qt event-loop turns."""
+        timer = getattr(self, "_dashboard_render_timer", None)
+        if timer is not None:
+            timer.stop()
+        for task in getattr(self, "_dashboard_render_queue", []):
+            table = task["table"]
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+            except RuntimeError:
+                pass
+        self._dashboard_render_queue = []
+        for table, rows in tasks:
+            sorting_enabled = table.isSortingEnabled()
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+            self._dashboard_render_queue.append({
+                "table": table, "rows": rows, "index": 0,
+                "sorting_enabled": sorting_enabled,
+            })
+        self._dashboard_render_task_index = 0
+        timer = timer or QTimer(self)
+        if getattr(self, "_dashboard_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_dashboard_table_chunk)
+            self._dashboard_render_timer = timer
+        if self._dashboard_render_queue:
+            timer.start()
+        else:
+            for table, _rows in tasks:
+                table.setUpdatesEnabled(True)
+
+    def _render_dashboard_table_chunk(self) -> None:
+        """Render no more than 50 dashboard rows per event-loop turn."""
+        queue = getattr(self, "_dashboard_render_queue", [])
+        task_index = int(getattr(self, "_dashboard_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    cell = QTableWidgetItem(str(value) if value is not None else "—")
+                    if table is getattr(self, "dashboard_activity", None) and column == 4 and value:
+                        cell.setToolTip(str(value))
+                    table.setItem(row_index, column, cell)
+            rendered = stop - start
+            task["index"] = stop
+            remaining -= rendered
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+                task_index += 1
+        self._dashboard_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_dashboard_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._dashboard_render_queue = []
+            self._dashboard_render_task_index = 0
+
     def _apply_dashboard_refresh(self, payload: object) -> None:
         try:
             if not isinstance(payload, tuple) or len(payload) != 3:
@@ -5232,31 +5601,26 @@ class MainWindow(QMainWindow):
             network_summary = summarize_dashboard_network_intelligence(lookup_rows)
             for key, label in self.dashboard_network_metrics.items():
                 label.setText(f"{network_summary.get(key, 0):,}")
+            dashboard_render_tasks: list[tuple[QTableWidget, list[list[Any]]]] = []
             for table, key in (
                 (self.dashboard_country_table, "countries"),
                 (self.dashboard_asn_table, "asns"),
                 (self.dashboard_owner_table, "network_owners"),
             ):
                 ranked = network_summary[key]
-                table.setRowCount(len(ranked))
-                for row_index, entry in enumerate(ranked):
-                    table.setItem(row_index, 0, QTableWidgetItem(str(entry["name"])))
-                    table.setItem(row_index, 1, QTableWidgetItem(f'{entry["count"]:,}'))
+                dashboard_render_tasks.append((
+                    table, [[entry["name"], f'{entry["count"]:,}'] for entry in ranked],
+                ))
             security_summary = summarize_dashboard_security_events(lookup_rows)
             for key, label in self.dashboard_security_metrics.items():
                 label.setText(f"{security_summary.get(key, 0):,}")
             event_rows = security_summary["events"]
-            self.dashboard_security_events.setRowCount(len(event_rows))
-            for row_index, event in enumerate(event_rows):
-                values = [
-                    event["checked_at"], event["ip"],
-                    f'{event["risk_score"]}/100' if event["risk_score"] is not None else "Not scored",
-                    event["risk_level"], event["network_signals"], event["reputation"],
-                ]
-                for column, value in enumerate(values):
-                    self.dashboard_security_events.setItem(
-                        row_index, column, QTableWidgetItem(str(value)),
-                    )
+            event_render_rows = [[
+                event["checked_at"], event["ip"],
+                f'{event["risk_score"]}/100' if event["risk_score"] is not None else "Not scored",
+                event["risk_level"], event["network_signals"], event["reputation"],
+            ] for event in event_rows]
+            dashboard_render_tasks.append((self.dashboard_security_events, event_render_rows))
             self.dashboard_security_events.setToolTip(
                 f"Showing {len(event_rows)} prioritized records from saved lookup history."
             )
@@ -5264,34 +5628,29 @@ class MainWindow(QMainWindow):
             for key, label in self.dashboard_change_metrics.items():
                 label.setText(f"{change_summary.get(key, 0):,}")
             change_rows = change_summary["events"]
-            self.dashboard_risk_changes.setRowCount(len(change_rows))
-            for row_index, change in enumerate(change_rows):
+            change_render_rows = []
+            for change in change_rows:
                 delta = change["change"]
-                values = [
+                change_render_rows.append([
                     change["ip"], f'{change["first_score"]}/100',
                     f'{change["latest_score"]}/100',
                     f'{delta:+d}' if delta else "0",
                     change["direction"], change["latest_level"],
                     str(change["samples"]), change["latest_checked"],
-                ]
-                for column, value in enumerate(values):
-                    self.dashboard_risk_changes.setItem(
-                        row_index, column, QTableWidgetItem(str(value)),
-                    )
+                ])
+            dashboard_render_tasks.append((self.dashboard_risk_changes, change_render_rows))
             self.dashboard_risk_changes.setToolTip(
                 f'{len(change_rows)} IPs with at least two valid saved risk observations.'
             )
             rows = snapshot["recent_activity"]
-            self.dashboard_activity.setRowCount(len(rows))
-            for row_index, item in enumerate(rows):
-                values = [item.get("time"), item.get("type"), item.get("target"), item.get("status"), item.get("detail")]
-                for column, value in enumerate(values):
-                    cell = QTableWidgetItem(str(value) if value is not None else "—")
-                    self.dashboard_activity.setItem(row_index, column, cell)
-                    if column == 4 and value:
-                        cell.setToolTip(str(value))
+            activity_render_rows = [[
+                item.get("time"), item.get("type"), item.get("target"),
+                item.get("status"), item.get("detail"),
+            ] for item in rows]
+            dashboard_render_tasks.append((self.dashboard_activity, activity_render_rows))
             if not rows:
                 self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
+            self._start_dashboard_table_render(dashboard_render_tasks)
             range_label = {"7d": "last 7 days", "30d": "last 30 days", "all": "all time"}.get(period, "selected range")
             self.statusBar().showMessage(f"Dashboard refreshed — {range_label}")
         except Exception as exc:
@@ -5317,8 +5676,7 @@ class MainWindow(QMainWindow):
         ordered = sorted(latest_by_ip, key=lambda address: latest_by_ip[address], reverse=True)
         self.dashboard_investigation_ip.blockSignals(True)
         self.dashboard_investigation_ip.clear()
-        for address in ordered:
-            self.dashboard_investigation_ip.addItem(address, address)
+        self.dashboard_investigation_ip.addItems(ordered)
         if selected in ordered:
             self.dashboard_investigation_ip.setCurrentIndex(ordered.index(selected))
         self.dashboard_investigation_ip.blockSignals(False)
@@ -5328,8 +5686,7 @@ class MainWindow(QMainWindow):
                 current = selector.currentData()
                 selector.blockSignals(True)
                 selector.clear()
-                for address in ordered:
-                    selector.addItem(address, address)
+                selector.addItems(ordered)
                 if current in ordered:
                     selector.setCurrentIndex(ordered.index(current))
                 selector.blockSignals(False)
@@ -5338,10 +5695,79 @@ class MainWindow(QMainWindow):
                     self.dashboard_compare_second.setCurrentIndex(1 if self.dashboard_compare_first.currentIndex() == 0 else 0)
             self.refresh_dashboard_ip_comparison()
 
+    def _start_dashboard_investigation_table_render(
+        self, tasks: list[tuple[QTableWidget, list[list[Any]]]],
+    ) -> None:
+        """Render selected-IP details and timeline in bounded batches."""
+        timer = getattr(self, "_dashboard_investigation_render_timer", None)
+        if timer is not None:
+            timer.stop()
+        for task in getattr(self, "_dashboard_investigation_render_queue", []):
+            table = task["table"]
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+            except RuntimeError:
+                pass
+        self._dashboard_investigation_render_queue = []
+        for table, rows in tasks:
+            sorting_enabled = table.isSortingEnabled()
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+            self._dashboard_investigation_render_queue.append({
+                "table": table, "rows": rows, "index": 0,
+                "sorting_enabled": sorting_enabled,
+            })
+        self._dashboard_investigation_render_task_index = 0
+        timer = timer or QTimer(self)
+        if getattr(self, "_dashboard_investigation_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_dashboard_investigation_table_chunk)
+            self._dashboard_investigation_render_timer = timer
+        if self._dashboard_investigation_render_queue:
+            timer.start()
+        else:
+            for table, _rows in tasks:
+                table.setUpdatesEnabled(True)
+
+    def _render_dashboard_investigation_table_chunk(self) -> None:
+        """Render at most 50 selected-IP investigation rows per event-loop turn."""
+        queue = getattr(self, "_dashboard_investigation_render_queue", [])
+        task_index = int(getattr(self, "_dashboard_investigation_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            task["index"] = stop
+            remaining -= stop - start
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+                task_index += 1
+        self._dashboard_investigation_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_dashboard_investigation_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._dashboard_investigation_render_queue = []
+            self._dashboard_investigation_render_task_index = 0
+
     def refresh_dashboard_ip_investigation(self, *_args: Any) -> None:
         """Render the selected IP's saved network evidence and lookup history."""
         if not hasattr(self, "dashboard_investigation_details"):
             return
+        # Cancel any older queued rows before applying a new selection or empty state.
+        self._start_dashboard_investigation_table_render([])
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
             self._refresh_dashboard_case_notes(None)
@@ -5422,15 +5848,14 @@ class MainWindow(QMainWindow):
             ("Source differences", latest.get("source_differences")),
         ]
         visible = [(label, value) for label, value in detail_fields if value not in (None, "", [], {})]
-        self.dashboard_investigation_details.setRowCount(len(visible))
-        for row_index, (label, value) in enumerate(visible):
+        detail_render_rows = []
+        for label, value in visible:
             if isinstance(value, (dict, list, tuple)):
                 value = str(value)
-            self.dashboard_investigation_details.setItem(row_index, 0, QTableWidgetItem(label))
-            self.dashboard_investigation_details.setItem(row_index, 1, QTableWidgetItem(str(value)))
+            detail_render_rows.append([label, value])
 
-        self.dashboard_investigation_history.setRowCount(len(history))
-        for row_index, item in enumerate(reversed(history)):
+        history_render_rows = []
+        for item in reversed(history):
             reputation_item = item.get("reputation")
             reputation_item = reputation_item if isinstance(reputation_item, dict) else {}
             rep_status = str(reputation_item.get("status") or "Not checked").replace("_", " ").title()
@@ -5439,65 +5864,145 @@ class MainWindow(QMainWindow):
                 rep_status += f" · {rep_score}%"
             score = item.get("risk_score")
             score_text = f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100 else "Not scored"
-            values = [
+            history_render_rows.append([
                 item.get("checked_at"), score_text, item.get("risk_level") or "Unclassified",
                 item.get("network_owner") or item.get("network_name") or item.get("isp") or "Not available",
                 item.get("country") or "Not available", rep_status,
                 f'{item.get("provider_count")} source(s)' if isinstance(item.get("provider_count"), int) and not isinstance(item.get("provider_count"), bool) else "Not recorded",
-            ]
-            for column, value in enumerate(values):
-                self.dashboard_investigation_history.setItem(
-                    row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"),
-                )
+            ])
+        self._start_dashboard_investigation_table_render([
+            (self.dashboard_investigation_details, detail_render_rows),
+            (self.dashboard_investigation_history, history_render_rows),
+        ])
 
 
     def _refresh_dashboard_case_notes(self, ip: str | None) -> None:
-        """Load local case notes without changing the saved IP lookup evidence."""
+        """Load local case notes asynchronously without changing saved IP evidence."""
         if not hasattr(self, "dashboard_case_notes"):
             return
+        self._dashboard_case_load_generation = int(
+            getattr(self, "_dashboard_case_load_generation", 0)
+        ) + 1
+        generation = self._dashboard_case_load_generation
         self._dashboard_selected_case = None
         self.dashboard_case_notes.blockSignals(True)
         self.dashboard_case_notes.clear()
         self.dashboard_case_status.setCurrentIndex(0)
+        self.dashboard_case_notes.blockSignals(False)
         if not ip:
             self.dashboard_case_updated.setText("Select a saved IP address to manage its local case notes.")
+            return
+        if getattr(self, "_is_shutting_down", False):
+            return
+        worker = _InvestigationCaseWorker("load", str(ip), parent=self)
+        workers = getattr(self, "_investigation_case_workers", None)
+        if workers is None:
+            workers = []
+            self._investigation_case_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda operation, address, result, current=worker, token=generation:
+                self._investigation_case_succeeded(current, operation, address, result, token)
+        )
+        worker.failed.connect(
+            lambda operation, address, message, current=worker, token=generation:
+                self._investigation_case_failed(current, operation, address, message, token)
+        )
+        worker.finished.connect(
+            lambda current=worker: self._finish_investigation_case_worker(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        self.dashboard_case_updated.setText("Loading local case notes…")
+        worker.start()
+
+    def _investigation_case_succeeded(
+        self, worker: _InvestigationCaseWorker, operation: str, ip: str,
+        result: object, generation: int,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        if operation == "load":
+            if generation != getattr(self, "_dashboard_case_load_generation", -1):
+                return
+            if str(self.dashboard_investigation_ip.currentData() or "") != ip:
+                return
+            self.dashboard_case_notes.blockSignals(True)
+            if isinstance(result, dict):
+                self._dashboard_selected_case = result
+                index = self.dashboard_case_status.findData(result.get("status"))
+                if index >= 0:
+                    self.dashboard_case_status.setCurrentIndex(index)
+                self.dashboard_case_notes.setPlainText(str(result.get("notes") or ""))
+                self.dashboard_case_updated.setText(
+                    f'Last saved: {result.get("updated_at")} · Stored locally on this computer.'
+                )
+            else:
+                self._dashboard_selected_case = None
+                self.dashboard_case_updated.setText("No case notes saved for this IP yet.")
             self.dashboard_case_notes.blockSignals(False)
             return
-        try:
-            case = get_investigation_case(ip)
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            self.dashboard_case_updated.setText(f"Could not load local case notes: {exc}")
-            self.dashboard_case_notes.blockSignals(False)
+        if operation == "save" and isinstance(result, dict):
+            if str(self.dashboard_investigation_ip.currentData() or "") == ip:
+                self._dashboard_selected_case = result
+                self.dashboard_case_updated.setText(
+                    f'Case saved · {result.get("status")} · {result.get("updated_at")} · Stored locally on this computer.'
+                )
+
+    def _investigation_case_failed(
+        self, worker: _InvestigationCaseWorker, operation: str, ip: str,
+        message: str, generation: int,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
             return
-        if case:
-            self._dashboard_selected_case = case
-            index = self.dashboard_case_status.findData(case["status"])
-            if index >= 0:
-                self.dashboard_case_status.setCurrentIndex(index)
-            self.dashboard_case_notes.setPlainText(case["notes"])
-            self.dashboard_case_updated.setText(f'Last saved: {case["updated_at"]} · Stored locally on this computer.')
-        else:
-            self.dashboard_case_updated.setText("No case notes saved for this IP yet.")
-        self.dashboard_case_notes.blockSignals(False)
+        if operation == "load" and generation == getattr(self, "_dashboard_case_load_generation", -1):
+            self.dashboard_case_updated.setText(f"Could not load local case notes: {message}")
+        elif operation == "save" and str(self.dashboard_investigation_ip.currentData() or "") == ip:
+            self.dashboard_case_updated.setText(f"Case notes could not be saved: {message}")
+
+    def _finish_investigation_case_worker(self, worker: _InvestigationCaseWorker) -> None:
+        workers = getattr(self, "_investigation_case_workers", [])
+        if worker in workers:
+            workers.remove(worker)
 
     def save_dashboard_investigation_case(self) -> None:
-        """Save analyst notes and case status for the currently selected IP."""
+        """Save analyst notes and case status in a tracked background worker."""
         selected_ip = self.dashboard_investigation_ip.currentData()
         if not selected_ip:
             QMessageBox.information(self, "Investigation case", "Select a saved IP address first.")
             return
-        try:
-            case = save_investigation_case(
-                str(selected_ip),
-                str(self.dashboard_case_status.currentData()),
-                self.dashboard_case_notes.toPlainText(),
-            )
-        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "Case notes could not be saved", str(exc))
+        if getattr(self, "_is_shutting_down", False):
             return
-        self.dashboard_case_updated.setText(
-            f'Case saved · {case["status"]} · {case["updated_at"]} · Stored locally on this computer.'
+        worker = _InvestigationCaseWorker(
+            "save", str(selected_ip),
+            str(self.dashboard_case_status.currentData()),
+            self.dashboard_case_notes.toPlainText(),
+            self,
         )
+        workers = getattr(self, "_investigation_case_workers", None)
+        if workers is None:
+            workers = []
+            self._investigation_case_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda operation, address, result, current=worker:
+                self._investigation_case_succeeded(
+                    current, operation, address, result,
+                    int(getattr(self, "_dashboard_case_load_generation", 0)),
+                )
+        )
+        worker.failed.connect(
+            lambda operation, address, message, current=worker:
+                self._investigation_case_failed(
+                    current, operation, address, message,
+                    int(getattr(self, "_dashboard_case_load_generation", 0)),
+                )
+        )
+        worker.finished.connect(
+            lambda current=worker: self._finish_investigation_case_worker(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        self.dashboard_case_updated.setText("Saving case notes in the background…")
+        worker.start()
 
     def refresh_dashboard_ip_comparison(self, *_args: Any) -> None:
         """Render side-by-side latest saved intelligence for the chosen IP pair."""
@@ -5612,15 +6117,213 @@ class MainWindow(QMainWindow):
                 )
                 if candidate.get("first") is not None and candidate.get("second") is not None:
                     comparison = candidate
-        case = None
-        try:
-            case = get_investigation_case(str(selected_ip))
-        except (OSError, sqlite3.Error, ValueError):
-            case = None
-        return investigation, comparison, case
+        # The report worker fetches the latest case notes; avoid a SQLite read on the UI thread.
+        return investigation, comparison, None
+
+    def _start_report_export(self, export_kind: str, payload: Any, path: str, success_message: str) -> None:
+        """Run report file generation in a tracked worker; keep widget updates on the UI thread."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        current = getattr(self, "_report_export_worker", None)
+        if current is not None and current.isRunning():
+            self.statusBar().showMessage("A report export is already running. Please wait.", 5000)
+            return
+        worker = _ReportExportWorker(export_kind, payload, path, self)
+        self._report_export_worker = worker
+        self._report_export_success_message = success_message
+        worker.succeeded.connect(
+            lambda kind, count, target=path, message=success_message:
+                self._report_export_succeeded(kind, count, target, message)
+        )
+        worker.failed.connect(self._report_export_failed)
+        worker.finished.connect(lambda current=worker: self._finish_report_export(current))
+        worker.finished.connect(worker.deleteLater)
+        self.statusBar().showMessage("Generating report in the background…")
+        worker.start()
+
+    def _start_lookup_history_save(self, result: dict[str, Any]) -> None:
+        """Persist completed lookup intelligence asynchronously and refresh saved views."""
+        if not result or getattr(self, "_is_shutting_down", False):
+            return
+        worker = _LookupHistorySaveWorker(result, self)
+        workers = getattr(self, "_lookup_history_save_workers", None)
+        if workers is None:
+            workers = []
+            self._lookup_history_save_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda ip, current=worker: self._lookup_history_save_succeeded(current, ip)
+        )
+        worker.failed.connect(
+            lambda ip, message, current=worker:
+                self._lookup_history_save_failed(current, ip, message)
+        )
+        worker.finished.connect(
+            lambda current=worker: self._finish_lookup_history_save(current)
+        )
+        worker.finished.connect(worker.deleteLater)
+        self.statusBar().showMessage("Saving IP intelligence to local history in the background…")
+        worker.start()
+
+    def _lookup_history_save_succeeded(self, worker: _LookupHistorySaveWorker, ip: str) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.refresh_dashboard()
+        self.refresh_history()
+        self.refresh_proxy_analytics()
+        self.statusBar().showMessage(
+            f"IP intelligence for {ip or 'selected address'} saved to local history.", 5000
+        )
+
+    def _lookup_history_save_failed(
+        self, worker: _LookupHistorySaveWorker, ip: str, message: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        detail = str(message)[:180]
+        self.statusBar().showMessage(
+            f"Lookup result is available, but local history save failed: {detail}", 8000
+        )
+        logging.getLogger("ipverity.history").error(
+            "Could not save lookup history for %s: %s", ip, detail
+        )
+
+    def _finish_lookup_history_save(self, worker: _LookupHistorySaveWorker) -> None:
+        workers = getattr(self, "_lookup_history_save_workers", [])
+        if worker in workers:
+            workers.remove(worker)
+
+    def _start_proxy_history_save(self, results: list[dict[str, Any]], context: str) -> None:
+        """Persist a completed proxy batch in a child worker and refresh saved views afterward."""
+        if not results or getattr(self, "_is_shutting_down", False):
+            return
+        worker = _ProxyHistorySaveWorker([dict(item) for item in results], self)
+        workers = getattr(self, "_proxy_history_save_workers", None)
+        if workers is None:
+            workers = []
+            self._proxy_history_save_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda count, current=worker, kind=context:
+                self._proxy_history_save_succeeded(current, count, kind)
+        )
+        worker.failed.connect(
+            lambda message, current=worker, kind=context:
+                self._proxy_history_save_failed(current, message, kind)
+        )
+        worker.finished.connect(lambda current=worker: self._finish_proxy_history_save(current))
+        worker.finished.connect(worker.deleteLater)
+        if context == "auth" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText(self.auth_proxy_status.text() + " · Saving history…")
+        elif hasattr(self, "proxy_status"):
+            current_text = self.proxy_status.text()
+            if "History save: pending" not in current_text:
+                self.proxy_status.setText(current_text + " · Saving history…")
+        worker.start()
+
+    def _proxy_history_save_succeeded(
+        self, worker: _ProxyHistorySaveWorker, count: int, context: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.refresh_dashboard()
+        self.refresh_history()
+        self.refresh_proxy_analytics()
+        if context == "auth" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText(
+                self.auth_proxy_status.text().replace(
+                    "Saving history…", f"Saved locally: {count:,} records"
+                )
+            )
+        elif hasattr(self, "proxy_status"):
+            current_text = self.proxy_status.text()
+            if "History save: pending" in current_text:
+                current_text = current_text.replace(
+                    "History save: pending", f"Saved locally: {count:,} records"
+                )
+            elif "Saving history…" in current_text:
+                current_text = current_text.replace(
+                    "Saving history…", f"Saved locally: {count:,} records"
+                )
+            else:
+                current_text += f" · Saved locally: {count:,} records"
+            self.proxy_status.setText(current_text)
+
+    def _proxy_history_save_failed(
+        self, worker: _ProxyHistorySaveWorker, message: str, context: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        detail = str(message)[:200]
+        failure_text = "History save failed: " + detail
+        if context == "auth" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText(
+                self.auth_proxy_status.text().replace("Saving history…", failure_text)
+            )
+            return
+        if hasattr(self, "proxy_status"):
+            current_text = self.proxy_status.text()
+            if "History save: pending" in current_text:
+                current_text = current_text.replace("History save: pending", failure_text)
+            elif "Saving history…" in current_text:
+                current_text = current_text.replace("Saving history…", failure_text)
+            else:
+                current_text += " · " + failure_text
+            self.proxy_status.setText(current_text)
+        QMessageBox.warning(
+            self, "History save failed",
+            "Completed proxy results remain available for export, but could not be saved locally: " + detail,
+        )
+
+    def _finish_proxy_history_save(self, worker: _ProxyHistorySaveWorker) -> None:
+        workers = getattr(self, "_proxy_history_save_workers", [])
+        if worker in workers:
+            workers.remove(worker)
+
+    def _finish_report_export(self, worker: _ReportExportWorker) -> None:
+        if getattr(self, "_report_export_worker", None) is worker:
+            self._report_export_worker = None
+
+    def _report_export_succeeded(self, export_kind: str, count: int, path: str, message: str) -> None:
+        if export_kind in {"investigation_pdf", "investigation_csv"} and hasattr(self, "dashboard_investigation_summary"):
+            self.dashboard_investigation_summary.setText(message.format(count=count, path=path))
+        elif export_kind in {"analytics_pdf", "analytics_csv"} and hasattr(self, "quality_summary"):
+            self.quality_summary.setToolTip(message.format(count=count, path=path))
+        elif export_kind in {"lookup_pdf", "lookup_csv"} and hasattr(self, "status"):
+            self.status.setText(message.format(count=count, path=path))
+        elif export_kind in {"auth_proxy_csv"} and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText(message.format(count=count, path=path))
+        elif export_kind in {"proxy_pdf", "proxy_csv", "failure_summary_csv", "proxy_txt"} and hasattr(self, "proxy_status"):
+            self.proxy_status.setText(message.format(count=count, path=path))
+        if export_kind in {"custom_pdf", "custom_csv"} and hasattr(self, "report_status"):
+            self.report_status.setText(message.format(count=count, path=path))
+        self.statusBar().showMessage(message.format(count=count, path=path), 8000)
+
+    def _report_export_failed(self, export_kind: str, message: str) -> None:
+        titles = {
+            "investigation_pdf": "Investigation PDF export failed",
+            "investigation_csv": "Investigation CSV export failed",
+            "analytics_pdf": "Analytics PDF export failed",
+            "analytics_csv": "Analytics CSV export failed",
+            "lookup_pdf": "IP lookup PDF export failed",
+            "lookup_csv": "IP lookup CSV export failed",
+            "email_csv": "Bulk email CSV export failed",
+            "proxy_pdf": "Proxy PDF export failed",
+            "proxy_csv": "Proxy CSV export failed",
+            "auth_proxy_csv": "Authenticated proxy CSV export failed",
+            "failure_summary_csv": "Proxy failure summary export failed",
+            "proxy_txt": "Proxy text export failed",
+            "custom_pdf": "Custom PDF export failed",
+            "custom_csv": "Custom CSV export failed",
+            "guide_pdf": "User guide PDF export failed",
+        }
+        title = titles.get(export_kind, "Report export failed")
+        if not getattr(self, "_is_shutting_down", False):
+            QMessageBox.critical(self, title, str(message))
+        self.statusBar().showMessage(title + ": " + str(message)[:180], 8000)
 
     def export_dashboard_investigation_csv(self) -> None:
-        """Export selected IP evidence, saved timeline and available comparison as CSV."""
+        """Export selected IP evidence, saved timeline and available comparison in a worker."""
         try:
             investigation, comparison, case = self._dashboard_investigation_export_payload()
         except ValueError as exc:
@@ -5634,18 +6337,17 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = export_dashboard_investigation_csv(investigation, comparison, path, case)
-            self.dashboard_investigation_summary.setText(
-                f'Investigation CSV exported: {count} evidence rows · {path}'
-            )
-        except (OSError, ImportError, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        self._start_report_export(
+            "investigation_csv",
+            {"investigation": investigation, "comparison": comparison, "case": case, "load_case": True},
+            path,
+            "Investigation CSV exported: {count} evidence rows · {path}",
+        )
 
     def export_dashboard_investigation_pdf(self) -> None:
-        """Export selected IP evidence, saved timeline and available comparison as PDF."""
+        """Export selected IP evidence, saved timeline and available comparison as a background PDF."""
         try:
-            investigation, comparison = self._dashboard_investigation_export_payload()
+            investigation, comparison, case = self._dashboard_investigation_export_payload()
         except ValueError as exc:
             QMessageBox.information(self, "Investigation export", str(exc))
             return
@@ -5657,13 +6359,12 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            export_dashboard_investigation_pdf(investigation, comparison, path, case)
-            self.dashboard_investigation_summary.setText(
-                f'Investigation PDF exported · {path}'
-            )
-        except (OSError, ImportError, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        self._start_report_export(
+            "investigation_pdf",
+            {"investigation": investigation, "comparison": comparison, "case": case},
+            path,
+            "Investigation PDF exported · {path}",
+        )
 
     def _build_proxy_quality_tab(self) -> QWidget:
         tab = QWidget()
@@ -5885,15 +6586,58 @@ class MainWindow(QMainWindow):
         self.bulk_email_status.setText("Bulk check failed: " + str(message)[:220])
 
     def render_bulk_email_results(self, *_args) -> None:
+        """Queue filtered email rows for bounded rendering without freezing navigation."""
+        timer = getattr(self, "_bulk_email_render_timer", None)
+        if timer is not None:
+            timer.stop()
         rows = list(getattr(self, "_bulk_email_results", []))
         domain_filter = self.bulk_email_domain_filter.text().strip().casefold() if hasattr(self, "bulk_email_domain_filter") else ""
         if domain_filter:
             rows = [row for row in rows if domain_filter in str(row.get("domain", "")).casefold()]
-        self.bulk_email_table.setRowCount(len(rows))
-        for row_index, row in enumerate(rows):
-            values = [row.get("email", ""), row.get("domain", ""), row.get("status", "Unverified"), row.get("detail", "")]
-            for column, value in enumerate(values):
-                self.bulk_email_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+        self._bulk_email_render_rows = [
+            [
+                row.get("email", ""), row.get("domain", ""),
+                row.get("status", "Unverified"), row.get("detail", ""),
+            ]
+            for row in rows
+        ]
+        self._bulk_email_render_index = 0
+        table = self.bulk_email_table
+        table.setSortingEnabled(False)
+        table.setUpdatesEnabled(False)
+        table.setRowCount(len(self._bulk_email_render_rows))
+        timer = timer or QTimer(self)
+        if getattr(self, "_bulk_email_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_bulk_email_results_chunk)
+            self._bulk_email_render_timer = timer
+        if self._bulk_email_render_rows:
+            timer.start()
+        else:
+            table.setUpdatesEnabled(True)
+            table.setSortingEnabled(True)
+
+    def _render_bulk_email_results_chunk(self) -> None:
+        """Render at most 50 bulk-email rows per event-loop turn."""
+        rows = getattr(self, "_bulk_email_render_rows", [])
+        start = int(getattr(self, "_bulk_email_render_index", 0))
+        stop = min(start + 50, len(rows))
+        table = self.bulk_email_table
+        for row_index in range(start, stop):
+            for column, value in enumerate(rows[row_index]):
+                table.setItem(
+                    row_index, column,
+                    QTableWidgetItem(str(value) if value is not None else ""),
+                )
+        self._bulk_email_render_index = stop
+        if stop >= len(rows):
+            timer = getattr(self, "_bulk_email_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            table.setUpdatesEnabled(True)
+            table.setSortingEnabled(True)
+            self._bulk_email_render_rows = []
+            self._bulk_email_render_index = 0
 
     def copy_bulk_email_results(self, status: str) -> None:
         domain_filter = self.bulk_email_domain_filter.text().strip().casefold()
@@ -5903,20 +6647,18 @@ class MainWindow(QMainWindow):
         self.bulk_email_status.setText(f"Copied {len(values)} {status.lower()} addresses.")
 
     def export_bulk_email_csv(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export bulk email results", "IPVerity-Bulk-Email-Results.csv", "CSV files (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export bulk email results", "IPVerity-Bulk-Email-Results.csv",
+            "CSV files (*.csv)",
+        )
         if not path:
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.writer(handle)
-                writer.writerow(["Email", "Domain", "Result", "Detail"])
-                for row in self._bulk_email_results:
-                    writer.writerow([row.get("email", ""), row.get("domain", ""), row.get("status", ""), row.get("detail", "")])
-            self.bulk_email_status.setText("CSV exported: " + path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Export failed", str(exc))
+        self._start_report_export(
+            "email_csv", [dict(row) for row in self._bulk_email_results], path,
+            "Bulk email CSV exported: {count:,} records · {path}",
+        )
 
     def _build_email_validator_tab(self) -> QWidget:
         page = QWidget()
@@ -6121,10 +6863,14 @@ class MainWindow(QMainWindow):
         return str(value)
 
     def export_custom_report(self, output_format: str) -> None:
+        """Collect report options on the UI thread and build the selected export in a worker."""
         if output_format not in {"pdf", "csv"}:
             return
-        if not any((self.report_lookup_check.isChecked(), self.report_proxy_check.isChecked(),
-                    self.report_analytics_check.isChecked(), self.report_email_check.isChecked())):
+        include_lookup = self.report_lookup_check.isChecked()
+        include_proxy = self.report_proxy_check.isChecked()
+        include_analytics = self.report_analytics_check.isChecked()
+        include_email = self.report_email_check.isChecked()
+        if not any((include_lookup, include_proxy, include_analytics, include_email)):
             self.report_status.setText("Select at least one report section.")
             return
         extension = output_format
@@ -6137,61 +6883,23 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith("." + extension):
             path += "." + extension
-        try:
-            sections = self._collect_custom_report_sections()
-            if output_format == "csv":
-                with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                    writer = csv.writer(handle)
-                    writer.writerow(["IPVerity Custom Report"])
-                    writer.writerow(["Generated UTC", datetime.now(timezone.utc).isoformat()])
-                    for name, rows in sections:
-                        writer.writerow([])
-                        writer.writerow([name])
-                        if not rows:
-                            writer.writerow(["No saved records"])
-                            continue
-                        keys = sorted({key for row in rows for key in row})
-                        writer.writerow(keys)
-                        for row in rows:
-                            writer.writerow([self._report_cell(row.get(key)) for key in keys])
-            else:
-                from reportlab.lib import colors
-                from reportlab.lib.pagesizes import A4, landscape
-                from reportlab.lib.styles import getSampleStyleSheet
-                from reportlab.lib.units import mm
-                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-                styles = getSampleStyleSheet()
-                story = [
-                    Paragraph("IPVerity — Custom Investigation Report", styles["Title"]),
-                    Paragraph("CypherX Samii · Generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), styles["Normal"]),
-                    Spacer(1, 7 * mm),
-                ]
-                for name, rows in sections:
-                    story.append(Paragraph(name, styles["Heading2"]))
-                    if not rows:
-                        story.append(Paragraph("No saved records in this section.", styles["BodyText"]))
-                        continue
-                    keys = sorted({key for row in rows for key in row})[:8]
-                    data = [[str(key).replace("_", " ").title() for key in keys]]
-                    for row in rows[:250]:
-                        data.append([self._report_cell(row.get(key))[:180] for key in keys])
-                    table = Table(data, repeatRows=1, hAlign="LEFT")
-                    table.setStyle(TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf4")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b4d")),
-                        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
-                        ("FONTSIZE", (0, 0), (-1, -1), 6.5),
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                    ]))
-                    story.extend([table, Spacer(1, 5 * mm)])
-                    if len(rows) > 250:
-                        story.append(Paragraph(f"Showing first 250 of {len(rows)} records in this PDF section. Use CSV for the complete dataset.", styles["Italic"]))
-                SimpleDocTemplate(path, pagesize=landscape(A4), rightMargin=12*mm, leftMargin=12*mm,
-                                  topMargin=14*mm, bottomMargin=14*mm).build(story)
-            self.report_status.setText("Custom " + output_format.upper() + " report saved: " + path)
-        except (OSError, ImportError, TypeError, ValueError, sqlite3.Error) as exc:
-            QMessageBox.warning(self, "Report export failed", str(exc))
+        email_rows = list(getattr(self, "_bulk_email_results", [])) if include_email else []
+        latest_email = getattr(self, "_last_email_result", None) if include_email else None
+        if isinstance(latest_email, dict) and latest_email:
+            email_rows.append({"section": "Single validator", **latest_email})
+        self._start_report_export(
+            "custom_pdf" if output_format == "pdf" else "custom_csv",
+            {
+                "include_lookup": include_lookup,
+                "include_proxy": include_proxy,
+                "include_analytics": include_analytics,
+                "include_email": include_email,
+                "period": str(self.report_period.currentData() or "30d"),
+                "email_rows": email_rows,
+            },
+            path,
+            f"Custom {output_format.upper()} report saved: {{count}} records · {{path}}",
+        )
 
     def refresh_proxy_analytics(self) -> None:
         """Request proxy analytics asynchronously without blocking tab changes."""
@@ -6224,6 +6932,73 @@ class MainWindow(QMainWindow):
             if not getattr(self, "_is_shutting_down", False):
                 QTimer.singleShot(0, self.refresh_proxy_analytics)
 
+    def _start_proxy_analytics_table_render(
+        self, tasks: list[tuple[QTableWidget, list[list[Any]]]],
+    ) -> None:
+        """Queue large analytics tables for bounded rendering."""
+        timer = getattr(self, "_proxy_analytics_render_timer", None)
+        if timer is not None:
+            timer.stop()
+        for task in getattr(self, "_proxy_analytics_render_queue", []):
+            table = task["table"]
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+            except RuntimeError:
+                pass
+        self._proxy_analytics_render_queue = []
+        for table, rows in tasks:
+            sorting_enabled = table.isSortingEnabled()
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+            self._proxy_analytics_render_queue.append({
+                "table": table, "rows": rows, "index": 0,
+                "sorting_enabled": sorting_enabled,
+            })
+        self._proxy_analytics_render_task_index = 0
+        timer = timer or QTimer(self)
+        if getattr(self, "_proxy_analytics_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_proxy_analytics_table_chunk)
+            self._proxy_analytics_render_timer = timer
+        if self._proxy_analytics_render_queue:
+            timer.start()
+        else:
+            for table, _rows in tasks:
+                table.setUpdatesEnabled(True)
+
+    def _render_proxy_analytics_table_chunk(self) -> None:
+        """Render at most 50 analytics rows per event-loop turn."""
+        queue = getattr(self, "_proxy_analytics_render_queue", [])
+        task_index = int(getattr(self, "_proxy_analytics_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            task["index"] = stop
+            remaining -= stop - start
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+                task_index += 1
+        self._proxy_analytics_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_proxy_analytics_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._proxy_analytics_render_queue = []
+            self._proxy_analytics_render_task_index = 0
+
     def _apply_proxy_analytics(self, payload: object) -> None:
         try:
             if not isinstance(payload, tuple) or len(payload) != 2:
@@ -6238,17 +7013,13 @@ class MainWindow(QMainWindow):
             )
             daily = quality["daily"]
             self.quality_trend.set_rows(daily)
-            self.quality_daily_table.setRowCount(len(daily))
-            for row_index, item in enumerate(daily):
-                values = [
-                    item["date"], item["total"], item["working"], item["failed"], item["unknown"],
-                    f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
-                    f"{item['unknown_percent']:.1f}%", f"{item['risk_clear_percent']:.1f}%",
-                    f"{item['risk_low_percent']:.1f}%", f"{item['risk_elevated_percent']:.1f}%",
-                    f"{item['risk_high_percent']:.1f}%", f"{item['risk_unrated_percent']:.1f}%",
-                ]
-                for column, value in enumerate(values):
-                    self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+            daily_render_rows = [[
+                item["date"], item["total"], item["working"], item["failed"], item["unknown"],
+                f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
+                f"{item['unknown_percent']:.1f}%", f"{item['risk_clear_percent']:.1f}%",
+                f"{item['risk_low_percent']:.1f}%", f"{item['risk_elevated_percent']:.1f}%",
+                f"{item['risk_high_percent']:.1f}%", f"{item['risk_unrated_percent']:.1f}%",
+            ] for item in daily]
             compare_kind = self.network_compare.currentData() if hasattr(self, "network_compare") else "combined"
             row_sources = {
                 "combined": network["networks"],
@@ -6281,28 +7052,27 @@ class MainWindow(QMainWindow):
                     f"at {best['working_percent']:.1f}% working across {best['total']} checks."
                 )
             self.network_summary.setText(summary)
-            self.network_table.setSortingEnabled(False)
-            self.network_table.setRowCount(len(rows))
-            for row_index, item in enumerate(rows):
+            network_render_rows = []
+            for item in rows:
                 sample_note = "Small sample (<5)" if item["total"] < 5 else "5+ checks"
-                values = [
+                network_render_rows.append([
                     item.get("country", "—"), item.get("asn", "—"), item.get("network", "—"), item["total"],
                     item["working"], item["failed"], item["risk_clear"], item["risk_low"],
                     item["risk_elevated"], item["risk_high"], item["risk_unrated"],
                     f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
                     sample_note,
-                ]
-                for column, value in enumerate(values):
-                    self.network_table.setItem(row_index, column, QTableWidgetItem(str(value)))
-            self.network_table.setSortingEnabled(True)
+                ])
+            self._start_proxy_analytics_table_render([
+                (self.quality_daily_table, daily_render_rows),
+                (self.network_table, network_render_rows),
+            ])
         except Exception as exc:
             if hasattr(self, "quality_summary"):
                 self.quality_summary.setText(f"Proxy analytics unavailable: {exc}")
     def export_proxy_quality_analytics(self) -> None:
-        """Export the selected daily and country/ASN/network analytics without secrets."""
+        """Export selected proxy analytics without reading or writing files on the UI thread."""
         try:
             period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
-            report = proxy_quality_analytics(period=period)
             path, _ = QFileDialog.getSaveFileName(
                 self, "Export proxy quality analytics", "ipverity-proxy-quality-analytics.csv",
                 "CSV files (*.csv)",
@@ -6311,17 +7081,17 @@ class MainWindow(QMainWindow):
                 return
             if not path.casefold().endswith(".csv"):
                 path += ".csv"
-            count = export_proxy_quality_analytics_csv(report, path)
-            self.quality_summary.setToolTip(f"Exported {count} analytics rows to {path}")
-            self.statusBar().showMessage(f"Proxy quality analytics exported: {count} rows")
+            self._start_report_export(
+                "analytics_csv", {"period": str(period)}, path,
+                "Proxy quality analytics exported: {count} rows · {path}",
+            )
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Analytics export failed", str(exc))
 
     def export_proxy_quality_analytics_pdf(self) -> None:
-        """Export a branded PDF snapshot of the selected proxy analytics period."""
+        """Build a branded proxy analytics PDF without blocking the UI thread."""
         try:
             period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
-            report = proxy_quality_analytics(period=period)
             path, _ = QFileDialog.getSaveFileName(
                 self, "Export proxy quality analytics PDF", "ipverity-proxy-quality-analytics.pdf",
                 "PDF files (*.pdf)",
@@ -6330,11 +7100,12 @@ class MainWindow(QMainWindow):
                 return
             if not path.casefold().endswith(".pdf"):
                 path += ".pdf"
-            count = export_proxy_quality_analytics_pdf(report, path, period=period)
-            self.statusBar().showMessage(f"Proxy quality PDF exported: {count} analytics records")
-        except (OSError, ImportError, TypeError, ValueError) as exc:
+            self._start_report_export(
+                "analytics_pdf", {"period": str(period)}, path,
+                "Proxy quality PDF exported: {count} analytics records · {path}",
+            )
+        except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Analytics PDF export failed", str(exc))
-
 
     def start_cloudflare_usage_refresh(self) -> None:
         worker = getattr(self, "_cloudflare_usage_worker", None)
@@ -6552,14 +7323,12 @@ class MainWindow(QMainWindow):
                 QApplication.processEvents()
             story.append(Spacer(1, 4 * mm))
             story.append(Paragraph("Check. Analyze. Trust. — CypherX Samii", styles["IPVBody"]))
-            doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
-            doc.build(story)
-            for image_path in temporary_images:
-                try:
-                    image_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
+            self._start_report_export(
+                "guide_pdf",
+                {"story": story, "temporary_images": [str(item) for item in temporary_images]},
+                path,
+                "Practical user guide PDF saved · {path}",
+            )
         except Exception as exc:
             QMessageBox.warning(self, "PDF export failed", str(exc))
 
@@ -7492,8 +8261,7 @@ class MainWindow(QMainWindow):
     def show_proxy_detector_result(self, result: dict[str, Any]) -> None:
         self.proxy_detector_button.setEnabled(True)
         result.update(calculate_risk(result, result.get("reputation")))
-        save_lookup(result)
-        self.refresh_dashboard()
+        self._start_lookup_history_save(result)
 
         reputation = result.get("reputation") if isinstance(result.get("reputation"), dict) else {}
         proxy_type = result.get("proxy_type")
@@ -8161,13 +8929,6 @@ class MainWindow(QMainWindow):
 
     def show_auth_proxy_results(self, results: list[dict[str, Any]], parse_errors) -> None:
         self._auth_proxy_results = results
-        try:
-            save_proxy_checks(results)
-            self.refresh_dashboard()
-            self.refresh_history()
-            self.refresh_proxy_analytics()
-        except Exception as exc:
-            self.auth_proxy_status.setText(f"Results ready; local history could not be saved: {exc}")
         self.apply_auth_proxy_filters()
         self.auth_proxy_export.setEnabled(bool(results))
         self.auth_proxy_pdf.setEnabled(bool(results))
@@ -8180,6 +8941,7 @@ class MainWindow(QMainWindow):
             f"Completed: {len(results)} endpoints · {working} working · "
             f"{len(results) - working} failed · {len(parse_errors)} invalid lines"
         )
+        self._start_proxy_history_save(results, "auth")
 
     def export_auth_proxy_csv(self) -> None:
         if not self._auth_proxy_results:
@@ -8192,11 +8954,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(self._auth_proxy_results, path)
-            self.auth_proxy_status.setText(f"Authenticated proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        self._start_report_export(
+            "auth_proxy_csv", list(self._auth_proxy_results), path,
+            "Authenticated proxy CSV exported: {count} records · {path}",
+        )
 
     def export_auth_proxy_pdf(self) -> None:
         if not self._auth_proxy_results:
@@ -8209,11 +8970,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            count = write_proxy_pdf(self._auth_proxy_results, path)
-            self.auth_proxy_status.setText(f"Authenticated proxy PDF exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        self._start_report_export(
+            "proxy_pdf", list(self._auth_proxy_results), path,
+            "Authenticated proxy PDF exported: {count} records · {path}",
+        )
 
     def show_auth_proxy_cancelled(self) -> None:
         self.auth_proxy_start.setEnabled(True)
@@ -8815,8 +9575,7 @@ class MainWindow(QMainWindow):
         self._last_lookup_result = dict(result)
         self.lookup_csv_button.setEnabled(True)
         self.lookup_pdf_button.setEnabled(True)
-        save_lookup(result)
-        self.refresh_dashboard()
+        self._start_lookup_history_save(result)
         while self.result_layout.count():
             item = self.result_layout.takeAt(0)
             widget = item.widget()
@@ -8974,11 +9733,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            export_ip_lookup_csv(self._last_lookup_result, path)
-            self.status.setText("IP lookup CSV report exported.")
-        except OSError as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        self._start_report_export(
+            "lookup_csv", dict(self._last_lookup_result), path,
+            "IP lookup CSV report exported · {path}",
+        )
 
     def export_ip_lookup_pdf_report(self) -> None:
         if not self._last_lookup_result:
@@ -8990,11 +9748,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            export_ip_lookup_pdf(self._last_lookup_result, path)
-            self.status.setText("IP lookup PDF report exported.")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        self._start_report_export(
+            "lookup_pdf", dict(self._last_lookup_result), path,
+            "IP lookup PDF report exported · {path}",
+        )
 
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
@@ -9105,6 +9862,72 @@ class MainWindow(QMainWindow):
     def _history_refresh_failed(self, message: str) -> None:
         self.history_label.setText("History unavailable: " + str(message)[:220])
 
+    def _start_history_table_render(self, tasks: list[tuple[QTableWidget, list[list[Any]]]]) -> None:
+        """Render history tables in bounded UI batches so large trend sets yield to navigation."""
+        previous_timer = getattr(self, "_history_render_timer", None)
+        if previous_timer is not None:
+            previous_timer.stop()
+        for table in getattr(self, "_history_render_tables", []):
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(True)
+            except RuntimeError:
+                pass
+        self._history_render_tables = [table for table, _rows in tasks]
+        self._history_render_queue = [
+            {"table": table, "rows": rows, "index": 0}
+            for table, rows in tasks
+        ]
+        self._history_render_task_index = 0
+        for table, rows in tasks:
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+        timer = previous_timer or QTimer(self)
+        if previous_timer is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_history_table_chunk)
+            self._history_render_timer = timer
+        if self._history_render_queue:
+            timer.start()
+        else:
+            for table in self._history_render_tables:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(True)
+            self._history_render_tables = []
+
+    def _render_history_table_chunk(self) -> None:
+        """Populate at most 50 history rows per event-loop turn."""
+        queue = getattr(self, "_history_render_queue", [])
+        task_index = int(getattr(self, "_history_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            rendered = stop - start
+            task["index"] = stop
+            remaining -= rendered
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(True)
+                task_index += 1
+        self._history_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_history_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._history_render_queue = []
+            self._history_render_tables = []
+
     def _apply_history_refresh(self, payload: object) -> None:
         if not isinstance(payload, dict):
             self._history_refresh_failed("History worker returned an invalid result.")
@@ -9119,9 +9942,6 @@ class MainWindow(QMainWindow):
             self._lookup_history_total = int(payload["lookup_total"])
 
             lookup_table = self.lookup_history_table
-            lookup_table.setSortingEnabled(False)
-            lookup_table.setUpdatesEnabled(False)
-            lookup_table.setRowCount(len(lookup_rows))
             self.lookup_history_page_label.setText(f"Page {self.lookup_history_page + 1}")
             self.lookup_history_previous.setEnabled(self.lookup_history_page > 0)
             self.lookup_history_next.setEnabled(bool(payload["lookup_has_next"]))
@@ -9133,7 +9953,8 @@ class MainWindow(QMainWindow):
                     f"Showing {len(lookup_rows)} of {total} matching lookup records."
                     if lookup_rows else "No matching lookup records."
                 )
-            for row_index, result in enumerate(lookup_rows):
+            lookup_render_rows = []
+            for result in lookup_rows:
                 reputation = result.get("reputation") or {}
                 reputation_status = str(reputation.get("status") or "not checked").replace("_", " ").title()
                 reputation_score = reputation.get("abuse_confidence_score")
@@ -9149,43 +9970,24 @@ class MainWindow(QMainWindow):
                     and isinstance(risk_score, int) and not isinstance(risk_score, bool)
                     and risk_level else "Not scored"
                 )
-                values = [
+                lookup_render_rows.append([
                     result.get("checked_at"), result.get("ip"), result.get("source"),
                     result.get("isp") or result.get("organization"), risk_text, reputation_text,
-                ]
-                for column, value in enumerate(values):
-                    lookup_table.setItem(
-                        row_index, column,
-                        QTableWidgetItem(str(value) if value not in (None, "") else "—"),
-                    )
-            lookup_table.setUpdatesEnabled(True)
-            lookup_table.setSortingEnabled(True)
+                ])
 
             trend_table = self.lookup_risk_trend_table
-            trend_table.setSortingEnabled(False)
-            trend_table.setUpdatesEnabled(False)
-            trend_table.setRowCount(len(trends))
             self.lookup_risk_trend_label.setText(
                 f"Comparing earliest and latest valid scores for {len(trends)} IP address(es) in the current history filter."
                 if trends else
                 "No comparable IP history yet. Run another lookup for an IP with a previous saved score to see its trend. Unavailable scores are excluded."
             )
-            for trend_index, trend in enumerate(trends):
-                change_text = f'{trend["change"]:+d} points'
-                values = [
-                    trend["ip"], trend["samples"], trend["first_score"],
-                    trend["latest_score"], change_text, trend["direction"],
-                    trend["latest_level"], trend["latest_checked"],
-                ]
-                for column, value in enumerate(values):
-                    trend_table.setItem(trend_index, column, QTableWidgetItem(str(value)))
-            trend_table.setUpdatesEnabled(True)
-            trend_table.setSortingEnabled(True)
+            trend_render_rows = [[
+                trend["ip"], trend["samples"], trend["first_score"],
+                trend["latest_score"], f'{trend["change"]:+d} points',
+                trend["direction"], trend["latest_level"], trend["latest_checked"],
+            ] for trend in trends]
 
             proxy_table = self.proxy_history_table
-            proxy_table.setSortingEnabled(False)
-            proxy_table.setUpdatesEnabled(False)
-            proxy_table.setRowCount(len(proxy_rows))
             proxy_total = int(payload["proxy_total"])
             self.proxy_history_page_label.setText(
                 f"Page {self.proxy_history_page + 1} · {proxy_total:,} matches"
@@ -9194,21 +9996,19 @@ class MainWindow(QMainWindow):
             self.proxy_history_next.setEnabled(
                 (self.proxy_history_page + 1) * self.proxy_history_page_size < proxy_total
             )
-            for row_index, result in enumerate(proxy_rows):
-                values = [
-                    result.get("history_checked_at"), result.get("proxy"), result.get("status"),
-                    result.get("exit_ip"), result.get("country"),
-                    result.get("isp") or result.get("organization"), result.get("risk_score"),
-                ]
-                for column, value in enumerate(values):
-                    proxy_table.setItem(
-                        row_index, column,
-                        QTableWidgetItem(str(value) if value is not None else "—"),
-                    )
-            proxy_table.setUpdatesEnabled(True)
-            proxy_table.setSortingEnabled(True)
+            proxy_render_rows = [[
+                result.get("history_checked_at"), result.get("proxy"), result.get("status"),
+                result.get("exit_ip"), result.get("country"),
+                result.get("isp") or result.get("organization"), result.get("risk_score"),
+            ] for result in proxy_rows]
             if payload["proxy_invalid"]:
                 self.proxy_history_page_label.setText("Invalid date range: start date must be on or before end date.")
+
+            self._start_history_table_render([
+                (lookup_table, lookup_render_rows),
+                (trend_table, trend_render_rows),
+                (proxy_table, proxy_render_rows),
+            ])
         except Exception as exc:
             for table_name in ("lookup_history_table", "lookup_risk_trend_table", "proxy_history_table"):
                 table = getattr(self, table_name, None)
@@ -9219,7 +10019,6 @@ class MainWindow(QMainWindow):
                     except RuntimeError:
                         pass
             self._history_refresh_failed(str(exc))
-
 
     def previous_lookup_history_page(self) -> None:
         if self.lookup_history_page > 0:
@@ -9740,22 +10539,9 @@ class MainWindow(QMainWindow):
         if getattr(self, "_proxy_resume_base_results", None):
             self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
             self._proxy_resume_base_results = []
-        # Keep cancelled batches in the same quality-ranked order as completed runs.
         self._proxy_results = rank_proxy_results(self._proxy_results)
         self.proxy_resume_button.setEnabled(bool(self._proxy_pending_endpoints))
         self.apply_proxy_filters()
-        saved_count = 0
-        if self._proxy_results:
-            try:
-                saved_count = save_proxy_checks(results_to_save)
-                self.refresh_dashboard()
-                self.refresh_history()
-                self.refresh_proxy_analytics()
-            except Exception as exc:
-                QMessageBox.warning(
-                    self, "Partial history save failed",
-                    f"Completed proxy results remain available for export, but could not be saved locally: {exc}",
-                )
         working = sum(item.get("status") == "working" for item in self._proxy_results)
         completed = len(self._proxy_results)
         self.proxy_start_button.setEnabled(True)
@@ -9771,12 +10557,13 @@ class MainWindow(QMainWindow):
         self.proxy_status.setText(
             f"Cancelled: preserved {completed} completed results | Working: {working} | "
             f"Failed: {completed - working} | Invalid lines: {len(parse_errors)} | "
-            f"Saved locally: {saved_count}. Pending: {len(self._proxy_pending_endpoints)}. "
+            f"History save: pending. Pending: {len(self._proxy_pending_endpoints)}. "
             "Use Resume pending to check only the remaining entries."
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
+        self._start_proxy_history_save(results_to_save, "cancelled")
 
     def show_proxy_error(self, message: str) -> None:
         """Restore the bulk controls without discarding preserved results."""
@@ -9814,16 +10601,8 @@ class MainWindow(QMainWindow):
         self._proxy_results = rank_proxy_results(results)
         self.refresh_proxy_failure_filter_options()
         results = self._proxy_results
-        try:
-            saved_count = save_proxy_checks(results_to_save)
-            self.refresh_dashboard()
-        except Exception as exc:
-            saved_count = 0
-            QMessageBox.warning(self, "History save failed", f"Proxy results could not be saved locally: {exc}")
         working = sum(result.get("status") == "working" for result in results)
         self.apply_proxy_filters()
-        self.refresh_history()
-        self.refresh_proxy_analytics()
         self.proxy_start_button.setEnabled(True)
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_progress.setValue(100)
@@ -9869,30 +10648,31 @@ class MainWindow(QMainWindow):
             f"Working: {working} | Failed: {len(results) - working} | "
             f"Duplicate entries included: {duplicates} | Invalid lines: {invalid_count} | "
             f"Average quality: {average_quality}/100 | Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
-            f"Saved locally: {saved_count}{failure_detail}"
+            f"History save: pending{failure_detail}"
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
-
+        self._start_proxy_history_save(results_to_save, "bulk")
 
     def export_proxy_csv(self) -> None:
         if not self._proxy_results:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export proxy results", "ipverity-proxy-report.csv", "CSV files (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export proxy results", "ipverity-proxy-report.csv", "CSV files (*.csv)"
+        )
         if not path:
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
-            count = write_proxy_csv(export_rows, path)
-            self.proxy_status.setText(f"CSV report exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        self._start_report_export(
+            "proxy_csv", list(export_rows), path,
+            "CSV report exported: {count} records · {path}",
+        )
 
     def export_working_proxy_csv(self) -> None:
-        """Export only working proxies from the current filtered result view."""
+        """Export only working proxies from the current filtered result view in a worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         working_rows = working_proxy_results(visible_rows)
         if not working_rows:
@@ -9905,11 +10685,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(working_rows, path)
-            self.proxy_status.setText(f"Working proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "Working proxy export failed", str(exc))
+        self._start_report_export(
+            "proxy_csv", list(working_rows), path,
+            "Working proxy CSV exported: {count} records · {path}",
+        )
 
     def _working_proxy_source_lines(self) -> list[str]:
         """Return exact original input lines for the currently visible working results."""
@@ -9961,7 +10740,7 @@ class MainWindow(QMainWindow):
         )
 
     def export_working_proxies_adspower(self) -> None:
-        """Export filtered working proxies as a plain-text list."""
+        """Export filtered working proxies as a plain-text list in a background worker."""
         copied = self._working_proxy_source_lines()
         if not copied:
             QMessageBox.information(
@@ -9977,17 +10756,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".txt"):
             path += ".txt"
-        try:
-            with open(path, "w", encoding="utf-8", newline="\n") as output:
-                output.write("\n".join(copied) + "\n")
-            self.proxy_status.setText(
-                f"Working proxy TXT exported: {len(copied):,} entries in {self.proxy_output_format.currentText()}."
-            )
-        except OSError as exc:
-            QMessageBox.critical(self, "Proxy TXT export failed", str(exc))
+        self._start_report_export(
+            "proxy_txt", list(copied), path,
+            f"Working proxy TXT exported: {{count:,}} entries in {self.proxy_output_format.currentText()} · {{path}}",
+        )
 
     def export_quality_proxy_csv(self) -> None:
-        """Export working proxies rated Good or Excellent from the current view."""
+        """Export working proxies rated Good or Excellent using the report worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         quality_rows = quality_proxy_results(visible_rows, minimum_score=75)
         if not quality_rows:
@@ -10000,14 +10775,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(quality_rows, path)
-            self.proxy_status.setText(f"Good+ proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "Good+ proxy export failed", str(exc))
+        self._start_report_export(
+            "proxy_csv", list(quality_rows), path,
+            "Good+ proxy CSV exported: {count} records · {path}",
+        )
 
     def export_quality_proxy_pdf(self) -> None:
-        """Export a PDF containing only Good or Excellent proxies in the current view."""
+        """Export only Good or Excellent proxies from the current view in a worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         quality_rows = quality_proxy_results(visible_rows, minimum_score=75)
         if not quality_rows:
@@ -10020,14 +10794,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            count = write_proxy_pdf(quality_rows, path)
-            self.proxy_status.setText(f"Good+ PDF report exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "Good+ PDF export failed", str(exc))
+        self._start_report_export(
+            "proxy_pdf", list(quality_rows), path,
+            "Good+ PDF report exported: {count} records · {path}",
+        )
 
     def export_failed_proxy_pdf(self) -> None:
-        """Export a PDF containing only failed proxies in the current filtered view."""
+        """Export failed proxies from the current filtered view in a worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         failed_rows = failed_proxy_results(visible_rows)
         if not failed_rows:
@@ -10040,14 +10813,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            count = write_proxy_pdf(failed_rows, path)
-            self.proxy_status.setText(f"Failed proxy PDF report exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "Failed proxy PDF export failed", str(exc))
+        self._start_report_export(
+            "proxy_pdf", list(failed_rows), path,
+            "Failed proxy PDF report exported: {count} records · {path}",
+        )
 
     def export_failed_proxy_csv(self) -> None:
-        """Export failed proxies from the current filtered result view."""
+        """Export failed proxies from the current filtered result view using the report worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         failed_rows = failed_proxy_results(visible_rows)
         if not failed_rows:
@@ -10060,15 +10832,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(failed_rows, path)
-            self.proxy_status.setText(f"Failed proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "Failed proxy export failed", str(exc))
-
+        self._start_report_export(
+            "proxy_csv", list(failed_rows), path,
+            "Failed proxy CSV exported: {count} records · {path}",
+        )
 
     def export_proxy_failure_summary_csv(self) -> None:
-        """Export an aggregate failure breakdown, excluding proxy addresses and credentials."""
+        """Export aggregate failure breakdown without blocking the UI during file writing."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         summary = summarize_proxy_failures(visible_rows)
         if not summary:
@@ -10081,29 +10851,26 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.DictWriter(handle, fieldnames=("failure_reason", "count", "percentage"))
-                writer.writeheader()
-                writer.writerows(summary)
-            self.proxy_status.setText(f"Failure summary exported: {sum(row['count'] for row in summary)} failed checks")
-        except OSError as exc:
-            QMessageBox.critical(self, "Failure summary export failed", str(exc))
+        self._start_report_export(
+            "failure_summary_csv", list(summary), path,
+            "Failure summary exported: {count:,} failed checks · {path}",
+        )
 
     def export_proxy_pdf(self) -> None:
         if not self._proxy_results:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export PDF report", "ipverity-proxy-report.pdf", "PDF files (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export PDF report", "ipverity-proxy-report.pdf", "PDF files (*.pdf)"
+        )
         if not path:
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
-            count = write_proxy_pdf(export_rows, path)
-            self.proxy_status.setText(f"PDF report exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        self._start_report_export(
+            "proxy_pdf", list(export_rows), path,
+            "PDF report exported: {count} records · {path}",
+        )
 
     def refresh_proxy_failure_filter_options(self) -> None:
         """Populate failure categories from the current batch without losing selection."""

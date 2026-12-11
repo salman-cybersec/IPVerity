@@ -1,0 +1,37 @@
+from pathlib import Path
+
+
+def test_dashboard_large_tables_render_in_bounded_event_loop_batches():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    starter = source.split("def _start_dashboard_table_render", 1)[1].split(
+        "def _render_dashboard_table_chunk", 1
+    )[0]
+    renderer = source.split("def _render_dashboard_table_chunk", 1)[1].split(
+        "def _apply_dashboard_refresh", 1
+    )[0]
+    apply_result = source.split("def _apply_dashboard_refresh", 1)[1].split(
+        "def _refresh_dashboard_investigation_choices", 1
+    )[0]
+    shutdown = source.split("def _stop_background_timers_for_shutdown", 1)[1].split(
+        "def closeEvent", 1
+    )[0]
+
+    assert "table.setUpdatesEnabled(False)" in starter
+    assert "table.setRowCount(len(rows))" in starter
+    assert "timer.start()" in starter
+    assert "remaining = 50" in renderer
+    assert "stop = min(start + remaining, len(rows))" in renderer
+    assert "table.setItem(" in renderer
+    assert "table.setSortingEnabled(task[\"sorting_enabled\"])" in renderer
+    assert "dashboard_render_tasks.append" in apply_result
+    assert "self._start_dashboard_table_render(dashboard_render_tasks)" in apply_result
+    assert '"_dashboard_render_timer"' in shutdown
+
+
+def test_dashboard_incremental_render_preserves_activity_detail_tooltips():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    renderer = source.split("def _render_dashboard_table_chunk", 1)[1].split(
+        "def _apply_dashboard_refresh", 1
+    )[0]
+    assert "table is getattr(self, \"dashboard_activity\", None)" in renderer
+    assert "cell.setToolTip(str(value))" in renderer
