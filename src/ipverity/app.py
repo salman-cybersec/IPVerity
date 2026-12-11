@@ -3357,7 +3357,6 @@ class MainWindow(QMainWindow):
                 "Practical user guide PDF saved · {path}",
             )
             guide_export_started = True
-            self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
         except Exception as exc:
             QMessageBox.warning(
                 self, "PDF export failed",
