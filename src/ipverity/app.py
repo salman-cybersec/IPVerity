@@ -1586,20 +1586,37 @@ class NewsFeedWorker(QObject):
         self.service_url = str(service_url or DEFAULT_PRIVATE_SERVICE_URL).strip()
 
     def _attach_original_images(self, payload: dict[str, Any]) -> None:
-        """Fetch a small number of publisher-provided thumbnails off the UI thread."""
-        for entry in payload.get("items", [])[:12]:
+        """Fetch publisher thumbnails concurrently with bounded resource use."""
+        entries = [
+            entry for entry in payload.get("items", [])[:12]
+            if isinstance(entry, dict)
+            and str(entry.get("image", "")).startswith("https://")
+        ]
+        if not entries:
+            return
+
+        def fetch_image(entry: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
             image_url = str(entry.get("image", ""))
-            if not image_url.startswith("https://"):
-                continue
             try:
-                request = Request(image_url, headers={"User-Agent": "IPVerity/0.3 news-thumbnail"})
+                request = Request(
+                    image_url,
+                    headers={"User-Agent": "IPVerity/0.3 news-thumbnail"},
+                )
                 with urlopen(request, timeout=3.0) as response:
                     content_type = response.headers.get("Content-Type", "").casefold()
                     data = response.read(2_000_001)
                 if content_type.startswith("image/") and len(data) <= 2_000_000:
-                    entry["image_data"] = base64.b64encode(data).decode("ascii")
+                    return entry, base64.b64encode(data).decode("ascii")
             except Exception:
-                continue
+                pass
+            return entry, None
+
+        # Keep network concurrency bounded; apply results on this worker thread so
+        # the feed payload is never mutated concurrently by thumbnail tasks.
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for entry, image_data in executor.map(fetch_image, entries):
+                if image_data is not None:
+                    entry["image_data"] = image_data
 
     def run(self) -> None:
         try:

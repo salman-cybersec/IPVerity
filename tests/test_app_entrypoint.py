@@ -1231,7 +1231,9 @@ def test_news_listing_renders_optional_thumbnails_and_full_report_has_fixed_acti
     assert "IMAGE UNAVAILABLE" in listing
     assert "base64.b64decode(image_data, validate=True)" in listing
     assert "KeepAspectRatioByExpanding" in listing
-    assert 'entry["image_data"] = base64.b64encode(data).decode("ascii")' in worker
+    assert "ThreadPoolExecutor(max_workers=4)" in worker
+    assert "executor.map(fetch_image, entries)" in worker
+    assert 'entry["image_data"] = image_data' in worker
     dialog = source.split("class NewsArticleDialog", 1)[1].split("class _DraggableAssistantButton", 1)[0]
     assert "Back to Security News" in dialog
     assert "Open Original Site" in dialog
