@@ -281,6 +281,42 @@ class _HistoryExportWorker(QThread):
             self.failed.emit(self.export_kind, str(exc)[:240])
 
 
+class _PdfExportWorker(QThread):
+    """Build PDF reports away from the Qt UI thread using immutable input snapshots."""
+
+    succeeded = Signal(str, int)
+    failed = Signal(str, str)
+
+    def __init__(self, export_kind: str, payload: Any, path: str, parent=None) -> None:
+        super().__init__(parent)
+        self.export_kind = export_kind
+        self.payload = payload
+        self.path = path
+
+    def run(self) -> None:
+        try:
+            if self.export_kind == "investigation":
+                count = export_dashboard_investigation_pdf(
+                    self.payload["investigation"],
+                    self.payload.get("comparison"),
+                    self.path,
+                    self.payload.get("case"),
+                )
+            elif self.export_kind == "analytics":
+                period = str(self.payload["period"])
+                report = proxy_quality_analytics(period=period)
+                count = export_proxy_quality_analytics_pdf(report, self.path, period=period)
+            elif self.export_kind == "lookup":
+                count = export_ip_lookup_pdf(self.payload, self.path)
+            elif self.export_kind == "proxy":
+                count = write_proxy_pdf(self.payload, self.path)
+            else:
+                raise ValueError("Unsupported PDF export type.")
+            self.succeeded.emit(self.export_kind, int(count or 1))
+        except Exception as exc:
+            self.failed.emit(self.export_kind, str(exc)[:240])
+
+
 class _ProxyAnalyticsWorker(QThread):
     """Read proxy analytics away from the Qt UI thread."""
 
@@ -5619,6 +5655,54 @@ class MainWindow(QMainWindow):
             case = None
         return investigation, comparison, case
 
+    def _start_pdf_export(self, export_kind: str, payload: Any, path: str, success_message: str) -> None:
+        """Run a report writer in a tracked worker and keep all widget updates on the UI thread."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        current = getattr(self, "_pdf_export_worker", None)
+        if current is not None and current.isRunning():
+            self.statusBar().showMessage("A PDF export is already running. Please wait.", 5000)
+            return
+        worker = _PdfExportWorker(export_kind, payload, path, self)
+        self._pdf_export_worker = worker
+        self._pdf_export_success_message = success_message
+        worker.succeeded.connect(
+            lambda kind, count, target=path, message=success_message:
+                self._pdf_export_succeeded(kind, count, target, message)
+        )
+        worker.failed.connect(self._pdf_export_failed)
+        worker.finished.connect(lambda current=worker: self._finish_pdf_export(current))
+        worker.finished.connect(worker.deleteLater)
+        self.statusBar().showMessage("Generating PDF report in the background…")
+        worker.start()
+
+    def _finish_pdf_export(self, worker: _PdfExportWorker) -> None:
+        if getattr(self, "_pdf_export_worker", None) is worker:
+            self._pdf_export_worker = None
+
+    def _pdf_export_succeeded(self, export_kind: str, count: int, path: str, message: str) -> None:
+        if export_kind == "investigation" and hasattr(self, "dashboard_investigation_summary"):
+            self.dashboard_investigation_summary.setText(message.format(count=count, path=path))
+        elif export_kind == "analytics" and hasattr(self, "quality_summary"):
+            self.quality_summary.setToolTip(message.format(count=count, path=path))
+        elif export_kind == "lookup" and hasattr(self, "status"):
+            self.status.setText(message.format(count=count, path=path))
+        elif export_kind == "proxy" and hasattr(self, "proxy_status"):
+            self.proxy_status.setText(message.format(count=count, path=path))
+        self.statusBar().showMessage(message.format(count=count, path=path), 8000)
+
+    def _pdf_export_failed(self, export_kind: str, message: str) -> None:
+        titles = {
+            "investigation": "Investigation PDF export failed",
+            "analytics": "Analytics PDF export failed",
+            "lookup": "IP lookup PDF export failed",
+            "proxy": "Proxy PDF export failed",
+        }
+        title = titles.get(export_kind, "PDF export failed")
+        if not getattr(self, "_is_shutting_down", False):
+            QMessageBox.critical(self, title, str(message))
+        self.statusBar().showMessage(title + ": " + str(message)[:180], 8000)
+
     def export_dashboard_investigation_csv(self) -> None:
         """Export selected IP evidence, saved timeline and available comparison as CSV."""
         try:
@@ -5643,9 +5727,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "CSV export failed", str(exc))
 
     def export_dashboard_investigation_pdf(self) -> None:
-        """Export selected IP evidence, saved timeline and available comparison as PDF."""
+        """Export selected IP evidence, saved timeline and available comparison as a background PDF."""
         try:
-            investigation, comparison = self._dashboard_investigation_export_payload()
+            investigation, comparison, case = self._dashboard_investigation_export_payload()
         except ValueError as exc:
             QMessageBox.information(self, "Investigation export", str(exc))
             return
@@ -5657,13 +5741,12 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            export_dashboard_investigation_pdf(investigation, comparison, path, case)
-            self.dashboard_investigation_summary.setText(
-                f'Investigation PDF exported · {path}'
-            )
-        except (OSError, ImportError, TypeError, ValueError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        self._start_pdf_export(
+            "investigation",
+            {"investigation": investigation, "comparison": comparison, "case": case},
+            path,
+            "Investigation PDF exported · {path}",
+        )
 
     def _build_proxy_quality_tab(self) -> QWidget:
         tab = QWidget()
@@ -6318,10 +6401,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Analytics export failed", str(exc))
 
     def export_proxy_quality_analytics_pdf(self) -> None:
-        """Export a branded PDF snapshot of the selected proxy analytics period."""
+        """Build a branded proxy analytics PDF without blocking the UI thread."""
         try:
             period = self.quality_period.currentData() if hasattr(self, "quality_period") else "30d"
-            report = proxy_quality_analytics(period=period)
             path, _ = QFileDialog.getSaveFileName(
                 self, "Export proxy quality analytics PDF", "ipverity-proxy-quality-analytics.pdf",
                 "PDF files (*.pdf)",
@@ -6330,11 +6412,12 @@ class MainWindow(QMainWindow):
                 return
             if not path.casefold().endswith(".pdf"):
                 path += ".pdf"
-            count = export_proxy_quality_analytics_pdf(report, path, period=period)
-            self.statusBar().showMessage(f"Proxy quality PDF exported: {count} analytics records")
-        except (OSError, ImportError, TypeError, ValueError) as exc:
+            self._start_pdf_export(
+                "analytics", {"period": str(period)}, path,
+                "Proxy quality PDF exported: {count} analytics records · {path}",
+            )
+        except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Analytics PDF export failed", str(exc))
-
 
     def start_cloudflare_usage_refresh(self) -> None:
         worker = getattr(self, "_cloudflare_usage_worker", None)
@@ -8209,11 +8292,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            count = write_proxy_pdf(self._auth_proxy_results, path)
-            self.auth_proxy_status.setText(f"Authenticated proxy PDF exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        self._start_pdf_export(
+            "proxy", list(self._auth_proxy_results), path,
+            "Authenticated proxy PDF exported: {count} records · {path}",
+        )
 
     def show_auth_proxy_cancelled(self) -> None:
         self.auth_proxy_start.setEnabled(True)
@@ -8990,11 +9072,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            export_ip_lookup_pdf(self._last_lookup_result, path)
-            self.status.setText("IP lookup PDF report exported.")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        self._start_pdf_export(
+            "lookup", dict(self._last_lookup_result), path,
+            "IP lookup PDF report exported · {path}",
+        )
 
     def show_error(self, message: str) -> None:
         self.status.setText(f"Lookup failed: {message}")
@@ -10007,7 +10088,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Good+ proxy export failed", str(exc))
 
     def export_quality_proxy_pdf(self) -> None:
-        """Export a PDF containing only Good or Excellent proxies in the current view."""
+        """Export only Good or Excellent proxies from the current view in a worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         quality_rows = quality_proxy_results(visible_rows, minimum_score=75)
         if not quality_rows:
@@ -10020,14 +10101,13 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            count = write_proxy_pdf(quality_rows, path)
-            self.proxy_status.setText(f"Good+ PDF report exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "Good+ PDF export failed", str(exc))
+        self._start_pdf_export(
+            "proxy", list(quality_rows), path,
+            "Good+ PDF report exported: {count} records · {path}",
+        )
 
     def export_failed_proxy_pdf(self) -> None:
-        """Export a PDF containing only failed proxies in the current filtered view."""
+        """Export failed proxies from the current filtered view in a worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         failed_rows = failed_proxy_results(visible_rows)
         if not failed_rows:
@@ -10040,11 +10120,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            count = write_proxy_pdf(failed_rows, path)
-            self.proxy_status.setText(f"Failed proxy PDF report exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "Failed proxy PDF export failed", str(exc))
+        self._start_pdf_export(
+            "proxy", list(failed_rows), path,
+            "Failed proxy PDF report exported: {count} records · {path}",
+        )
 
     def export_failed_proxy_csv(self) -> None:
         """Export failed proxies from the current filtered result view."""
@@ -10093,17 +10172,18 @@ class MainWindow(QMainWindow):
     def export_proxy_pdf(self) -> None:
         if not self._proxy_results:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export PDF report", "ipverity-proxy-report.pdf", "PDF files (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export PDF report", "ipverity-proxy-report.pdf", "PDF files (*.pdf)"
+        )
         if not path:
             return
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
-        try:
-            export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
-            count = write_proxy_pdf(export_rows, path)
-            self.proxy_status.setText(f"PDF report exported: {count} records")
-        except (OSError, ImportError) as exc:
-            QMessageBox.critical(self, "PDF export failed", str(exc))
+        export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        self._start_pdf_export(
+            "proxy", list(export_rows), path,
+            "PDF report exported: {count} records · {path}",
+        )
 
     def refresh_proxy_failure_filter_options(self) -> None:
         """Populate failure categories from the current batch without losing selection."""
