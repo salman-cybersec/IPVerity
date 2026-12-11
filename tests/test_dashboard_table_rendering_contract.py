@@ -37,3 +37,18 @@ def test_dashboard_incremental_render_preserves_activity_detail_tooltips():
     )[0]
     assert "table is getattr(self, \"dashboard_activity\", None)" in renderer
     assert "cell.setToolTip(str(value))" in renderer
+
+def test_dashboard_refresh_reads_security_and_risk_change_tooltip_summaries():
+    source = (
+        Path(__file__).resolve().parents[1] / "src" / "ipverity" / "app.py"
+    ).read_text(encoding="utf-8")
+    refresh = source.split("def _apply_dashboard_refresh", 1)[1].split(
+        "def _refresh_dashboard_investigation_choices", 1
+    )[0]
+
+    assert 'security_summary = dashboard_analytics.get("security")' in refresh
+    assert 'change_summary = dashboard_analytics.get("risk_changes")' in refresh
+    assert 'if not isinstance(security_summary, dict):' in refresh
+    assert 'if not isinstance(change_summary, dict):' in refresh
+    assert 'event_rows = security_summary.get("events", [])' in refresh
+    assert 'change_rows = change_summary.get("events", [])' in refresh

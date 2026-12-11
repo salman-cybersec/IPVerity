@@ -5918,6 +5918,12 @@ class MainWindow(QMainWindow):
                 raise ValueError("Dashboard network analytics are unavailable.")
             for key, label in self.dashboard_network_metrics.items():
                 label.setText(f"{network_summary.get(key, 0):,}")
+            security_summary = dashboard_analytics.get("security")
+            if not isinstance(security_summary, dict):
+                security_summary = {}
+            change_summary = dashboard_analytics.get("risk_changes")
+            if not isinstance(change_summary, dict):
+                change_summary = {}
             prepared_table_rows = snapshot.get("_dashboard_table_render_rows")
             if not isinstance(prepared_table_rows, dict):
                 prepared_table_rows = build_dashboard_table_render_rows(snapshot, dashboard_analytics)
