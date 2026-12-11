@@ -27,7 +27,7 @@ def test_selected_ip_investigation_details_and_timeline_render_incrementally():
     assert "self._start_dashboard_investigation_table_render([" in handler
     assert '"_dashboard_investigation_render_timer"' in shutdown
 
-    
+
 def test_selected_ip_timeline_is_prepared_in_a_single_background_worker():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     worker = source.split("class _DashboardInvestigationWorker", 1)[1].split(
