@@ -37,7 +37,12 @@ jobs:
           Components: main universe
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
-          sudo apt-get update
+          # Ignore unrelated runner-provided third-party repositories (for example
+          # Microsoft's feed) while installing the Ubuntu Qt runtime dependencies.
+          sudo apt-get update \
+            -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" \
+            -o Dir::Etc::sourceparts="-" \
+            -o APT::Get::List-Cleanup="0"
           packages=(libegl1 libgl1 libxkbcommon0 libdbus-1-3)
           for package in libxcb-cursor0 libxcb-cursor0t64; do
             if apt-cache show "$package" >/dev/null 2>&1; then
