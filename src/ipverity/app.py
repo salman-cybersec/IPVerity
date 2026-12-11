@@ -6049,26 +6049,50 @@ class MainWindow(QMainWindow):
             return
         if getattr(self, "_is_shutting_down", False):
             return
-        worker = _InvestigationCaseWorker("load", str(ip), parent=self)
+        worker = None
+        is_new_worker = False
         workers = getattr(self, "_investigation_case_workers", None)
         if workers is None:
             workers = []
             self._investigation_case_workers = workers
-        workers.append(worker)
-        worker.succeeded.connect(
-            lambda operation, address, result, current=worker, token=generation:
-                self._investigation_case_succeeded(current, operation, address, result, token)
-        )
-        worker.failed.connect(
-            lambda operation, address, message, current=worker, token=generation:
-                self._investigation_case_failed(current, operation, address, message, token)
-        )
-        worker.finished.connect(
-            lambda current=worker: self._finish_investigation_case_worker(current)
-        )
-        worker.finished.connect(worker.deleteLater)
+        # Reuse an in-flight load for the same IP instead of queuing duplicate SQLite reads
+        # when an analyst changes selections quickly and returns to an earlier address.
+        for current in workers:
+            if (
+                getattr(current, "operation", None) == "load"
+                and getattr(current, "ip", None) == str(ip)
+                and current.isRunning()
+            ):
+                worker = current
+                worker.dashboard_generation = generation
+                break
+        if worker is None:
+            worker = _InvestigationCaseWorker("load", str(ip), parent=self)
+            worker.dashboard_generation = generation
+            workers.append(worker)
+            is_new_worker = True
+        if is_new_worker:
+            worker.succeeded.connect(
+                lambda operation, address, result, current=worker:
+                    self._investigation_case_succeeded(
+                        current, operation, address, result,
+                        int(getattr(current, "dashboard_generation", -1)),
+                    )
+            )
+            worker.failed.connect(
+                lambda operation, address, message, current=worker:
+                    self._investigation_case_failed(
+                        current, operation, address, message,
+                        int(getattr(current, "dashboard_generation", -1)),
+                    )
+            )
+            worker.finished.connect(
+                lambda current=worker: self._finish_investigation_case_worker(current)
+            )
+            worker.finished.connect(worker.deleteLater)
         self.dashboard_case_updated.setText("Loading local case notes…")
-        worker.start()
+        if is_new_worker:
+            worker.start()
 
     def _investigation_case_succeeded(
         self, worker: _InvestigationCaseWorker, operation: str, ip: str,

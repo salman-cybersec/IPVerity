@@ -1571,3 +1571,17 @@ def test_dashboard_refresh_prepares_investigation_index_off_ui_thread():
     index = prepared["_dashboard_investigation_index"]
     assert list(index) == ["1.1.1.1"]
     assert len(index["1.1.1.1"]) == 2
+
+
+def test_dashboard_case_note_load_reuses_inflight_worker_for_same_ip():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    start = source.index("    def _refresh_dashboard_case_notes(")
+    end = source.index("    def _investigation_case_succeeded(", start)
+    method = source[start:end]
+
+    assert 'getattr(current, "operation", None) == "load"' in method
+    assert 'getattr(current, "ip", None) == str(ip)' in method
+    assert "worker.dashboard_generation = generation" in method
+    assert "if is_new_worker:" in method
+    assert "worker.start()" in method
+    assert method.count("worker.finished.connect(") == 2  # cleanup and deleteLater, each wired once
