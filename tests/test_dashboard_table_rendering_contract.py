@@ -24,7 +24,8 @@ def test_dashboard_large_tables_render_in_bounded_event_loop_batches():
     assert 'task["column"] = column_index' in renderer
     assert "table.setItem(" in renderer
     assert "table.setSortingEnabled(task[\"sorting_enabled\"])" in renderer
-    assert "dashboard_render_tasks.append" in apply_result
+    assert 'prepared_table_rows = snapshot.get("_dashboard_table_render_rows")' in apply_result
+    assert "dashboard_render_tasks: list[tuple[QTableWidget, list[list[Any]]]]" in apply_result
     assert "self._start_dashboard_table_render(dashboard_render_tasks)" in apply_result
     assert '"_dashboard_render_timer"' in shutdown
 
