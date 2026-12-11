@@ -67,3 +67,15 @@ def test_lookup_validation_happens_before_any_background_worker_is_started():
     )[0]
     assert lookup.index("ipaddress.ip_address(address)") < lookup.index("self._start_thread(")
     assert lookup.index("parsed_address.is_global") < lookup.index("self._start_thread(")
+
+
+def test_bulk_proxy_export_actions_scroll_instead_of_overflowing_the_run_controls():
+    proxy_ui = APP_SOURCE.split("def _build_proxy_tab", 1)[1].split(
+        "def _build_auth_proxy_tab", 1
+    )[0]
+    assert "export_actions = (" in proxy_ui
+    assert "controls.removeWidget(action_widget)" in proxy_ui
+    assert "actions_scroll.setWidgetResizable(False)" in proxy_ui
+    assert "ScrollBarAsNeeded" in proxy_ui
+    assert 'actions_heading = QLabel("Export & copy results")' in proxy_ui
+    assert "layout.addWidget(actions_panel)" in proxy_ui
