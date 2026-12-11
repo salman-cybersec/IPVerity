@@ -2874,7 +2874,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
+                "_history_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -9419,6 +9419,11 @@ class MainWindow(QMainWindow):
             self._history_render_timer = timer
         if self._history_render_queue:
             timer.start()
+        else:
+            for table in self._history_render_tables:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(True)
+            self._history_render_tables = []
 
     def _render_history_table_chunk(self) -> None:
         """Populate at most 50 history rows per event-loop turn."""
