@@ -465,7 +465,15 @@ class _ReportExportWorker(QThread):
                     self.path, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
                     topMargin=18 * mm, bottomMargin=18 * mm,
                 )
-                doc.build(self.payload["story"])
+                with atomic_pdf_path(self.path) as temporary_pdf:
+                    doc = SimpleDocTemplate(
+                        str(temporary_pdf), pagesize=A4,
+                        rightMargin=18 * mm, leftMargin=18 * mm,
+                        topMargin=18 * mm, bottomMargin=18 * mm,
+                        title="IPVerity Practical User Guide",
+                        author="CypherX Samii",
+                    )
+                    doc.build(self.payload["story"])
                 count = 1
             else:
                 raise ValueError("Unsupported report export type.")
@@ -477,6 +485,12 @@ class _ReportExportWorker(QThread):
                 for image_path in self.payload.get("temporary_images", []):
                     try:
                         Path(image_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                temporary_dir = self.payload.get("temporary_dir")
+                if temporary_dir:
+                    try:
+                        Path(temporary_dir).rmdir()
                     except OSError:
                         pass
 
@@ -3242,6 +3256,8 @@ class MainWindow(QMainWindow):
         if not path.casefold().endswith(".pdf"):
             path += ".pdf"
         temporary_images: list[Path] = []
+        temporary_dir = Path(tempfile.mkdtemp(prefix="ipverity-guide-"))
+        guide_export_started = False
         original_tab = self.main_tabs.currentIndex()
         try:
             from reportlab.lib import colors
@@ -3304,42 +3320,43 @@ class MainWindow(QMainWindow):
                 (10, "Custom Reports"), (12, "Settings and Activation"),
                 (13, "Bulk Email Checker"),
             )
-            with tempfile.TemporaryDirectory(prefix="ipverity-guide-") as temporary_dir:
-                for page_index, page_name in screenshot_pages:
-                    if page_index >= self.main_tabs.count():
-                        continue
-                    self.main_tabs.setCurrentIndex(page_index)
-                    QApplication.processEvents()
-                    page_widget = self.main_tabs.currentWidget()
-                    if page_widget is None:
-                        continue
-                    pixmap = page_widget.grab()
-                    if pixmap.isNull():
-                        continue
-                    image_path = Path(temporary_dir) / f"guide-{page_index}.png"
-                    if not pixmap.save(str(image_path), "PNG"):
-                        continue
-                    temporary_images.append(image_path)
-                    story.append(Paragraph(page_name, styles["Heading2"]))
-                    max_width, max_height = 174 * mm, 150 * mm
-                    scale = min(max_width / max(1, pixmap.width()), max_height / max(1, pixmap.height()))
-                    story.append(ReportImage(
-                        str(image_path), width=pixmap.width() * scale, height=pixmap.height() * scale
-                    ))
-                    story.append(Spacer(1, 3 * mm))
-                story.extend([
-                    Spacer(1, 4 * mm),
-                    Paragraph("Check. Analyze. Trust. - CypherX Samii", styles["IPVBody"]),
-                ])
-                with atomic_pdf_path(path) as temporary_pdf:
-                    document = SimpleDocTemplate(
-                        str(temporary_pdf), pagesize=A4,
-                        rightMargin=18 * mm, leftMargin=18 * mm,
-                        topMargin=18 * mm, bottomMargin=18 * mm,
-                        title="IPVerity Practical User Guide",
-                        author="CypherX Samii",
-                    )
-                    document.build(story)
+            for page_index, page_name in screenshot_pages:
+                if page_index >= self.main_tabs.count():
+                    continue
+                self.main_tabs.setCurrentIndex(page_index)
+                QApplication.processEvents()
+                page_widget = self.main_tabs.currentWidget()
+                if page_widget is None:
+                    continue
+                pixmap = page_widget.grab()
+                if pixmap.isNull():
+                    continue
+                image_path = Path(temporary_dir) / f"guide-{page_index}.png"
+                if not pixmap.save(str(image_path), "PNG"):
+                    continue
+                temporary_images.append(image_path)
+                story.append(Paragraph(page_name, styles["Heading2"]))
+                max_width, max_height = 174 * mm, 150 * mm
+                scale = min(max_width / max(1, pixmap.width()), max_height / max(1, pixmap.height()))
+                story.append(ReportImage(
+                    str(image_path), width=pixmap.width() * scale, height=pixmap.height() * scale
+                ))
+                story.append(Spacer(1, 3 * mm))
+            story.extend([
+                Spacer(1, 4 * mm),
+                Paragraph("Check. Analyze. Trust. - CypherX Samii", styles["IPVBody"]),
+            ])
+            self._start_report_export(
+                "guide_pdf",
+                {
+                    "story": story,
+                    "temporary_images": [str(item) for item in temporary_images],
+                    "temporary_dir": str(temporary_dir),
+                },
+                path,
+                "Practical user guide PDF saved · {path}",
+            )
+            guide_export_started = True
             self.statusBar().showMessage(f"Practical user guide PDF saved: {path}", 8000)
         except Exception as exc:
             QMessageBox.warning(
@@ -3348,6 +3365,16 @@ class MainWindow(QMainWindow):
                 + str(exc)[:500],
             )
         finally:
+            if not guide_export_started:
+                for image_path in temporary_images:
+                    try:
+                        image_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                try:
+                    temporary_dir.rmdir()
+                except OSError:
+                    pass
             self.main_tabs.setCurrentIndex(original_tab)
             QApplication.processEvents()
 
