@@ -171,3 +171,29 @@ def test_crash_logging_hooks_are_installed_only_once():
     assert 'getattr(sys.excepthook, "_ipverity_wrapped", False)' in logging_setup
     assert 'getattr(previous_thread_hook, "_ipverity_wrapped", False)' in logging_setup
     assert 'getattr(previous_unraisable_hook, "_ipverity_wrapped", False)' in logging_setup
+
+
+def test_generic_worker_execution_is_guarded_and_thread_always_quits():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    guard = source.split("class _WorkerExecutionGuard", 1)[1].split(
+        "class _DashboardRefreshWorker", 1
+    )[0]
+    start = source.split("def _start_thread", 1)[1].split(
+        "def _release_background_task", 1
+    )[0]
+    assert "run_method()" in guard
+    assert "except BaseException as exc:" in guard
+    assert 'getattr(self.worker, "failed", None)' in guard
+    assert "self.thread.quit()" in guard
+    assert "execution_guard = _WorkerExecutionGuard(worker, thread)" in start
+    assert "thread.started.connect(execution_guard.run)" in start
+    assert "thread.finished.connect(execution_guard.deleteLater)" in start
+
+
+def test_generic_worker_guard_reports_unexpected_failures_to_existing_signal():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    guard = source.split("class _WorkerExecutionGuard", 1)[1].split(
+        "class _DashboardRefreshWorker", 1
+    )[0]
+    assert "failed.emit(str(exc)[:240])" in guard
+    assert 'logging.getLogger("ipverity.worker").exception' in guard
