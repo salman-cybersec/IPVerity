@@ -1,28 +1,19 @@
 from pathlib import Path
 
 
-def test_navigation_uses_animated_raised_controls_without_dropdown_glyphs():
+def test_navigation_uses_stable_qt_toolbuttons_with_theme_scoped_styles():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    button_start = source.index("class AnimatedNavigationButton(HoverMenuButton):")
-    button_end = source.index("\nclass ProxyBatchWorker", button_start)
-    button = source[button_start:button_end]
-    assert 'QPropertyAnimation(self, b"maximumWidth", self)' in button
-    assert "setDuration(135)" in button
-    assert "self._animate_width(188)" in button
-    assert "self._animate_width(164)" in button
-
-    navigation = source.split("nav_style = (", 1)[1].split('add_page_nav("Dashboard"', 1)[0]
-    assert "qlineargradient" in navigation
-    assert "border-bottom:3px solid" in navigation
-    assert "QToolButton::menu-indicator" in navigation
-    assert "button = AnimatedNavigationButton()" in navigation
-    assert 'label + "  ▾"' not in navigation
+    assert "class HoverMenuButton" not in source
+    assert "class AnimatedNavigationButton" not in source
+    assert 'button.setObjectName("primaryNavigationButton")' in source
+    assert "QToolButton#primaryNavigationButton" in source
+    assert "button.setStyleSheet(" not in source
+    assert "self.setStyleSheet(stylesheet + navigation_style + utility_style)" in source
 
 
-def test_grouped_navigation_still_opens_on_hover():
+def test_grouped_navigation_keeps_clickable_menus():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
-    hover_start = source.index("class HoverMenuButton")
-    hover_end = source.index("\nclass AnimatedNavigationButton", hover_start)
-    hover_button = source[hover_start:hover_end]
-    assert "self.showMenu()" in hover_button
+    assert "button = QToolButton()" in source
+    assert "button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)" in source
     assert "button.setMenu(menu)" in source
+    assert 'button.setToolTip("Click to open " + label + " pages")' in source
