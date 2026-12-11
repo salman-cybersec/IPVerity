@@ -410,6 +410,8 @@ class _ReportExportWorker(QThread):
                 count = export_ip_lookup_pdf(self.payload, self.path)
             elif self.export_kind == "proxy_pdf":
                 count = write_proxy_pdf(self.payload, self.path)
+            elif self.export_kind in {"proxy_csv", "auth_proxy_csv"}:
+                count = write_proxy_csv(self.payload, self.path)
             elif self.export_kind == "investigation_csv":
                 count = export_dashboard_investigation_csv(
                     self.payload["investigation"], self.payload.get("comparison"),
@@ -5928,7 +5930,9 @@ class MainWindow(QMainWindow):
             self.quality_summary.setToolTip(message.format(count=count, path=path))
         elif export_kind == "lookup_pdf" and hasattr(self, "status"):
             self.status.setText(message.format(count=count, path=path))
-        elif export_kind == "proxy_pdf" and hasattr(self, "proxy_status"):
+        elif export_kind == "auth_proxy_csv" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText(message.format(count=count, path=path))
+        elif export_kind in {"proxy_pdf", "proxy_csv"} and hasattr(self, "proxy_status"):
             self.proxy_status.setText(message.format(count=count, path=path))
         if export_kind in {"custom_pdf", "custom_csv"} and hasattr(self, "report_status"):
             self.report_status.setText(message.format(count=count, path=path))
@@ -5942,6 +5946,8 @@ class MainWindow(QMainWindow):
             "analytics_csv": "Analytics CSV export failed",
             "lookup_pdf": "IP lookup PDF export failed",
             "proxy_pdf": "Proxy PDF export failed",
+            "proxy_csv": "Proxy CSV export failed",
+            "auth_proxy_csv": "Authenticated proxy CSV export failed",
             "custom_pdf": "Custom PDF export failed",
             "custom_csv": "Custom CSV export failed",
             "guide_pdf": "User guide PDF export failed",
@@ -8480,11 +8486,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(self._auth_proxy_results, path)
-            self.auth_proxy_status.setText(f"Authenticated proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        self._start_report_export(
+            "auth_proxy_csv", list(self._auth_proxy_results), path,
+            "Authenticated proxy CSV exported: {count} records · {path}",
+        )
 
     def export_auth_proxy_pdf(self) -> None:
         if not self._auth_proxy_results:
@@ -10187,20 +10192,21 @@ class MainWindow(QMainWindow):
     def export_proxy_csv(self) -> None:
         if not self._proxy_results:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export proxy results", "ipverity-proxy-report.csv", "CSV files (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export proxy results", "ipverity-proxy-report.csv", "CSV files (*.csv)"
+        )
         if not path:
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
-            count = write_proxy_csv(export_rows, path)
-            self.proxy_status.setText(f"CSV report exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "CSV export failed", str(exc))
+        export_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
+        self._start_report_export(
+            "proxy_csv", list(export_rows), path,
+            "CSV report exported: {count} records · {path}",
+        )
 
     def export_working_proxy_csv(self) -> None:
-        """Export only working proxies from the current filtered result view."""
+        """Export only working proxies from the current filtered result view in a worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         working_rows = working_proxy_results(visible_rows)
         if not working_rows:
@@ -10213,11 +10219,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(working_rows, path)
-            self.proxy_status.setText(f"Working proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "Working proxy export failed", str(exc))
+        self._start_report_export(
+            "proxy_csv", list(working_rows), path,
+            "Working proxy CSV exported: {count} records · {path}",
+        )
 
     def _working_proxy_source_lines(self) -> list[str]:
         """Return exact original input lines for the currently visible working results."""
@@ -10295,7 +10300,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Proxy TXT export failed", str(exc))
 
     def export_quality_proxy_csv(self) -> None:
-        """Export working proxies rated Good or Excellent from the current view."""
+        """Export working proxies rated Good or Excellent using the report worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         quality_rows = quality_proxy_results(visible_rows, minimum_score=75)
         if not quality_rows:
@@ -10308,11 +10313,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(quality_rows, path)
-            self.proxy_status.setText(f"Good+ proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "Good+ proxy export failed", str(exc))
+        self._start_report_export(
+            "proxy_csv", list(quality_rows), path,
+            "Good+ proxy CSV exported: {count} records · {path}",
+        )
 
     def export_quality_proxy_pdf(self) -> None:
         """Export only Good or Excellent proxies from the current view in a worker."""
@@ -10353,7 +10357,7 @@ class MainWindow(QMainWindow):
         )
 
     def export_failed_proxy_csv(self) -> None:
-        """Export failed proxies from the current filtered result view."""
+        """Export failed proxies from the current filtered result view using the report worker."""
         visible_rows = getattr(self, "_proxy_filtered_results", self._proxy_results)
         failed_rows = failed_proxy_results(visible_rows)
         if not failed_rows:
@@ -10366,12 +10370,10 @@ class MainWindow(QMainWindow):
             return
         if not path.casefold().endswith(".csv"):
             path += ".csv"
-        try:
-            count = write_proxy_csv(failed_rows, path)
-            self.proxy_status.setText(f"Failed proxy CSV exported: {count} records")
-        except OSError as exc:
-            QMessageBox.critical(self, "Failed proxy export failed", str(exc))
-
+        self._start_report_export(
+            "proxy_csv", list(failed_rows), path,
+            "Failed proxy CSV exported: {count} records · {path}",
+        )
 
     def export_proxy_failure_summary_csv(self) -> None:
         """Export an aggregate failure breakdown, excluding proxy addresses and credentials."""
