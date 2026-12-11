@@ -2969,7 +2969,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_history_render_timer", "_proxy_analytics_render_timer", "_dashboard_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
+                "_history_render_timer", "_dashboard_investigation_render_timer", "_proxy_analytics_render_timer", "_dashboard_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -5695,6 +5695,73 @@ class MainWindow(QMainWindow):
                     self.dashboard_compare_second.setCurrentIndex(1 if self.dashboard_compare_first.currentIndex() == 0 else 0)
             self.refresh_dashboard_ip_comparison()
 
+    def _start_dashboard_investigation_table_render(
+        self, tasks: list[tuple[QTableWidget, list[list[Any]]]],
+    ) -> None:
+        """Render selected-IP details and timeline in bounded batches."""
+        timer = getattr(self, "_dashboard_investigation_render_timer", None)
+        if timer is not None:
+            timer.stop()
+        for task in getattr(self, "_dashboard_investigation_render_queue", []):
+            table = task["table"]
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+            except RuntimeError:
+                pass
+        self._dashboard_investigation_render_queue = []
+        for table, rows in tasks:
+            sorting_enabled = table.isSortingEnabled()
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+            self._dashboard_investigation_render_queue.append({
+                "table": table, "rows": rows, "index": 0,
+                "sorting_enabled": sorting_enabled,
+            })
+        self._dashboard_investigation_render_task_index = 0
+        timer = timer or QTimer(self)
+        if getattr(self, "_dashboard_investigation_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_dashboard_investigation_table_chunk)
+            self._dashboard_investigation_render_timer = timer
+        if self._dashboard_investigation_render_queue:
+            timer.start()
+        else:
+            for table, _rows in tasks:
+                table.setUpdatesEnabled(True)
+
+    def _render_dashboard_investigation_table_chunk(self) -> None:
+        """Render at most 50 selected-IP investigation rows per event-loop turn."""
+        queue = getattr(self, "_dashboard_investigation_render_queue", [])
+        task_index = int(getattr(self, "_dashboard_investigation_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            task["index"] = stop
+            remaining -= stop - start
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+                task_index += 1
+        self._dashboard_investigation_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_dashboard_investigation_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._dashboard_investigation_render_queue = []
+            self._dashboard_investigation_render_task_index = 0
+
     def refresh_dashboard_ip_investigation(self, *_args: Any) -> None:
         """Render the selected IP's saved network evidence and lookup history."""
         if not hasattr(self, "dashboard_investigation_details"):
@@ -5779,15 +5846,14 @@ class MainWindow(QMainWindow):
             ("Source differences", latest.get("source_differences")),
         ]
         visible = [(label, value) for label, value in detail_fields if value not in (None, "", [], {})]
-        self.dashboard_investigation_details.setRowCount(len(visible))
-        for row_index, (label, value) in enumerate(visible):
+        detail_render_rows = []
+        for label, value in visible:
             if isinstance(value, (dict, list, tuple)):
                 value = str(value)
-            self.dashboard_investigation_details.setItem(row_index, 0, QTableWidgetItem(label))
-            self.dashboard_investigation_details.setItem(row_index, 1, QTableWidgetItem(str(value)))
+            detail_render_rows.append([label, value])
 
-        self.dashboard_investigation_history.setRowCount(len(history))
-        for row_index, item in enumerate(reversed(history)):
+        history_render_rows = []
+        for item in reversed(history):
             reputation_item = item.get("reputation")
             reputation_item = reputation_item if isinstance(reputation_item, dict) else {}
             rep_status = str(reputation_item.get("status") or "Not checked").replace("_", " ").title()
@@ -5796,16 +5862,16 @@ class MainWindow(QMainWindow):
                 rep_status += f" · {rep_score}%"
             score = item.get("risk_score")
             score_text = f"{score}/100" if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100 else "Not scored"
-            values = [
+            history_render_rows.append([
                 item.get("checked_at"), score_text, item.get("risk_level") or "Unclassified",
                 item.get("network_owner") or item.get("network_name") or item.get("isp") or "Not available",
                 item.get("country") or "Not available", rep_status,
                 f'{item.get("provider_count")} source(s)' if isinstance(item.get("provider_count"), int) and not isinstance(item.get("provider_count"), bool) else "Not recorded",
-            ]
-            for column, value in enumerate(values):
-                self.dashboard_investigation_history.setItem(
-                    row_index, column, QTableWidgetItem(str(value) if value not in (None, "") else "—"),
-                )
+            ])
+        self._start_dashboard_investigation_table_render([
+            (self.dashboard_investigation_details, detail_render_rows),
+            (self.dashboard_investigation_history, history_render_rows),
+        ])
 
 
     def _refresh_dashboard_case_notes(self, ip: str | None) -> None:
