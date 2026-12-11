@@ -9703,7 +9703,7 @@ class MainWindow(QMainWindow):
                 )
             )
             worker.finished.connect(worker.deleteLater)
-            worker.start()
+            self._location_map_worker.start()
         self._add_result_section("ISP, COMPANY & ASN", {
             "Internet service provider": result.get("isp"),
             "Company / Organization": result.get("organization"),
