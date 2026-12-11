@@ -86,9 +86,14 @@ def test_all_background_worker_entrypoints_refuse_new_work_during_shutdown():
     }
     for method, first_work in guarded_methods.items():
         body = source.split(f"def {method}(", 1)[1].split("\n    def ", 1)[0]
-        guard = 'if getattr(self, "_is_shutting_down", False):'
-        assert guard in body, method
-        assert body.index(guard) < body.index(first_work), method
+        shutdown_guard = 'getattr(self, "_is_shutting_down", False)'
+        combined_policy_guard = "not self._policy_is_accepted() or getattr(self, \"_is_shutting_down\", False)"
+        assert shutdown_guard in body, method
+        assert combined_policy_guard in body or f'if {shutdown_guard}:' in body, method
+        guard_position = body.find(combined_policy_guard)
+        if guard_position < 0:
+            guard_position = body.find(f'if {shutdown_guard}:')
+        assert guard_position < body.index(first_work), method
 
 
 def test_support_outbox_does_not_restart_after_shutdown():
