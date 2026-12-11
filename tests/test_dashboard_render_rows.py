@@ -74,3 +74,12 @@ def test_dashboard_table_row_preparation_handles_empty_and_partial_payloads():
         "risk_changes": [],
         "recent_activity": [[None, None, "1.1.1.1", None, None]],
     }
+
+
+def test_dashboard_dict_rows_reuses_valid_lists_and_filters_malformed_entries():
+    from ipverity.app import _dashboard_dict_rows
+
+    rows = [{"ip": "8.8.8.8"}, {"ip": "1.1.1.1"}]
+    assert _dashboard_dict_rows(rows) is rows
+    assert _dashboard_dict_rows([rows[0], None, "invalid", rows[1]]) == rows
+    assert _dashboard_dict_rows(None) == []
