@@ -107,14 +107,14 @@ def test_footer_links_open_dedicated_company_and_policy_pages():
 
 
 def test_latest_ip_lookup_can_copy_a_consolidated_user_facing_summary():
-    reports = APP_SOURCE.split("def _build_reports_tab", 1)[1].split(
-        "def ", 1
+    lookup_ui = APP_SOURCE.split("def _build_lookup_tab", 1)[1].split(
+        "def _build_proxy_detector_tab", 1
     )[0]
     copy_method = APP_SOURCE.split("def _copy_latest_lookup_summary", 1)[1].split(
         "def export_ip_lookup_csv_report", 1
     )[0]
-    assert 'QPushButton("Copy latest summary")' in reports
-    assert "self.lookup_copy_button.clicked.connect(self._copy_latest_lookup_summary)" in reports
+    assert 'QPushButton("Copy result")' in lookup_ui
+    assert "self.lookup_copy_button.clicked.connect(self._copy_latest_lookup_summary)" in lookup_ui
     assert "self.lookup_copy_button.setEnabled(True)" in APP_SOURCE
     assert "QApplication.clipboard().setText" in copy_method
     assert "IPVerity risk score" in copy_method
