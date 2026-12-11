@@ -143,7 +143,15 @@ class _DashboardRefreshWorker(QThread):
     def run(self) -> None:
         try:
             snapshot = dashboard_snapshot(period=self.period)
-            lookup_rows = recent_lookups(limit=500)
+            # The dashboard investigation selector and trend summaries must cover
+            # the full selected period, not silently stop at the newest 500 lookups.
+            start_date = None
+            if self.period in {"7d", "30d"}:
+                days = 7 if self.period == "7d" else 30
+                start_date = (
+                    datetime.now(timezone.utc) - timedelta(days=days)
+                ).date().isoformat()
+            lookup_rows = all_lookup_history(start_date=start_date)
             self.succeeded.emit(
                 prepare_dashboard_refresh_payload(self.period, snapshot, lookup_rows)
             )
