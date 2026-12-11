@@ -4213,15 +4213,15 @@ WhatsApp: +92 339 3817860
         # QSS to individual QToolButtons during startup/theme changes can trigger
         # native Qt Widgets crashes in packaged Windows builds.
         stylesheet += (
-            "\\nQToolButton#primaryNavigationButton {"
+            "\nQToolButton#primaryNavigationButton {"
             + navigation_style.split("QToolButton {", 1)[1].split("}", 1)[0]
-            + "}\\nQToolButton#primaryNavigationButton:hover {"
+            + "}\nQToolButton#primaryNavigationButton:hover {"
             + navigation_style.split("QToolButton:hover {", 1)[1].split("}", 1)[0]
-            + "}\\nQToolButton#primaryNavigationButton:pressed {"
+            + "}\nQToolButton#primaryNavigationButton:pressed {"
             + navigation_style.split("QToolButton:pressed {", 1)[1].split("}", 1)[0]
-            + "}\\nQPushButton#utilityLink {"
+            + "}\nQPushButton#utilityLink {"
             + utility_style.split("QPushButton#utilityLink {", 1)[1].split("}", 1)[0]
-            + "}\\nQPushButton#utilityLink:hover {"
+            + "}\nQPushButton#utilityLink:hover {"
             + utility_style.split("QPushButton#utilityLink:hover {", 1)[1].split("}", 1)[0]
             + "}"
         )
