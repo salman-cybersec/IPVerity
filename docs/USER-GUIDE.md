@@ -54,10 +54,10 @@ Use the proxy-quality and country/ASN/network pages to inspect saved check trend
 
 1. Open **Bulk Proxy Checker**.
 2. Paste or import proxy entries in the supported formats shown by the page.
-3. Review the parsed input count and any invalid-line warnings.
+3. Review the live entry count. Blank lines and comment lines are excluded; the count updates as you edit the input and does not start a network check.
 4. Start the check and monitor progress.
 5. Review working, failed, unknown, and risk classifications.
-6. Apply the available filters and export results if needed.
+6. Use the scrollable **Export & copy results** area to reach the available CSV, PDF, TXT and clipboard actions. Existing filters determine which filtered exports or copies apply.
 
 The application supports up to 5,000 entries per run where applicable service and account limits allow it. Large batches can take time and may be affected by network conditions. A failed connection does not prove that an endpoint is permanently dead.
 
