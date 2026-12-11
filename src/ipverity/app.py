@@ -1414,15 +1414,22 @@ def build_dashboard_investigation_history_rows(
     return prepared
 
 
+def _dashboard_dict_rows(value: object) -> list[dict[str, Any]]:
+    """Reuse already validated dashboard row lists to avoid per-refresh copies."""
+    if not isinstance(value, list):
+        return []
+    if all(isinstance(item, dict) for item in value):
+        return value
+    return [item for item in value if isinstance(item, dict)]
+
+
 def prepare_dashboard_refresh_payload(
     period: str, snapshot: object, lookup_rows: object,
 ) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
     """Filter and summarize saved dashboard data before it reaches the Qt UI thread."""
     if not isinstance(snapshot, dict):
         raise ValueError("Dashboard storage returned an invalid summary.")
-    if not isinstance(lookup_rows, list):
-        lookup_rows = []
-    rows = [item for item in lookup_rows if isinstance(item, dict)]
+    rows = _dashboard_dict_rows(lookup_rows)
     if period in {"7d", "30d"}:
         cutoff = datetime.now(timezone.utc) - timedelta(days=7 if period == "7d" else 30)
         filtered_rows: list[dict[str, Any]] = []
@@ -5852,13 +5859,8 @@ class MainWindow(QMainWindow):
             for key, label in self.dashboard_risk_values.items():
                 value = risk_summary.get(key, 0)
                 label.setText(f"{value:,}" if isinstance(value, (int, float)) else "0")
-            rows = snapshot.get("recent_activity")
-            if not isinstance(rows, list):
-                rows = []
-            rows = [item for item in rows if isinstance(item, dict)]
-            if not isinstance(lookup_rows, list):
-                lookup_rows = []
-            lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]
+            rows = _dashboard_dict_rows(snapshot.get("recent_activity"))
+            lookup_rows = _dashboard_dict_rows(lookup_rows)
             dashboard_analytics = snapshot.get("_dashboard_analytics")
             if not isinstance(dashboard_analytics, dict):
                 raise ValueError("Dashboard analytics were not prepared by the background worker.")

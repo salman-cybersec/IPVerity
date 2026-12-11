@@ -1317,8 +1317,8 @@ def test_dashboard_refresh_normalizes_missing_or_invalid_storage_shapes():
     refresh = source.split("def _apply_dashboard_refresh", 1)[1].split("def _refresh_dashboard_investigation_choices", 1)[0]
     assert 'if not isinstance(snapshot, dict):' in refresh
     assert 'risk_summary = snapshot.get("risk")' in refresh
-    assert 'if not isinstance(lookup_rows, list):' in refresh
-    assert 'lookup_rows = [item for item in lookup_rows if isinstance(item, dict)]' in refresh
+    assert 'lookup_rows = _dashboard_dict_rows(lookup_rows)' in refresh
+    assert 'def _dashboard_dict_rows(value: object)' in source
     assert 'dashboard_analytics.get("ip_risk")' in refresh
     assert 'if column == 11:' not in refresh
 
