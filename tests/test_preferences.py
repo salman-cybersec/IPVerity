@@ -4,9 +4,9 @@ from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, 
 
 def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
     saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}, path)
-    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
+    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
     assert load_preferences(path) == saved
 
 
@@ -15,7 +15,7 @@ def test_preferences_are_bounded_and_ignore_unknown_fields():
         "lookup_timeout": 999,
         "proxy_concurrency": 0,
         "api_key": "must-not-persist",
-    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
+    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
 
 
 def test_proxy_concurrency_can_use_full_checker_limit():
@@ -26,7 +26,7 @@ def test_proxy_concurrency_can_use_full_checker_limit():
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
 
 
 def test_clear_history_preserves_empty_dashboard(tmp_path):
@@ -71,3 +71,19 @@ def test_custom_provider_metadata_persists_without_any_api_secret(tmp_path):
     assert saved["custom_provider_url"] == "https://api.example.test/health"
     assert saved["custom_provider_auth"] == "x-api-key"
     assert "must-not-persist" not in path.read_text(encoding="utf-8")
+
+
+def test_policy_acceptance_version_survives_preference_round_trip(tmp_path):
+    path = tmp_path / "preferences.json"
+    saved = save_preferences({"policy_accepted_version": "2026-12-09-policy-v1"}, path)
+    assert saved["policy_accepted_version"] == "2026-12-09-policy-v1"
+    assert load_preferences(path)["policy_accepted_version"] == "2026-12-09-policy-v1"
+
+
+def test_policy_acceptance_version_is_bounded_and_unknown_fields_stay_private():
+    safe = validate_preferences({
+        "policy_accepted_version": "x" * 200,
+        "activation_key": "must-not-persist",
+    })
+    assert safe["policy_accepted_version"] == "x" * 80
+    assert "activation_key" not in safe

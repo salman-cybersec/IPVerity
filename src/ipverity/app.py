@@ -2819,29 +2819,52 @@ class MainWindow(QMainWindow):
         self._update_download_worker: _UpdateDownloadWorker | None = None
         self._last_update_prompted_version = ""
         self._build_ui()
-        self._refresh_license_status()
+        # Do not contact licensing, update, news, or support services until the
+        # current Privacy & Terms notice has been explicitly accepted.
         self._update_check_timer = QTimer(self)
         self._update_check_timer.setInterval(10 * 60 * 1000)
         self._update_check_timer.timeout.connect(self._check_for_updates)
-        self._update_check_timer.start()
-        QTimer.singleShot(8000, self._check_for_updates)
         self._license_check_timer = QTimer(self)
         self._license_check_timer.setSingleShot(True)
         self._license_check_timer.timeout.connect(self._run_daily_license_check)
-        self._schedule_daily_license_check()
-        # Retry queued support transcripts in the background while IPVerity stays open.
         self._support_email_retry_timer = QTimer(self)
         self._support_email_retry_timer.setInterval(5 * 60 * 1000)
         self._support_email_retry_timer.timeout.connect(self._deliver_pending_support_emails)
-        self._support_email_retry_timer.start()
         self._news_timer = QTimer(self)
         self._news_timer.setInterval(15 * 60 * 1000)
         self._news_timer.timeout.connect(self.start_news_refresh)
+        self._policy_services_started = False
+        if self._policy_is_accepted():
+            self._start_policy_services()
+
+    def _policy_is_accepted(self) -> bool:
+        """Return whether this installation accepted the current notice version."""
+        return (
+            self.preferences.get("policy_accepted_version")
+            == "2026-12-09-policy-v1"
+        )
+
+    def _start_policy_services(self) -> None:
+        """Start online services once, and only after current-policy acceptance."""
+        if (
+            not self._policy_is_accepted()
+            or getattr(self, "_is_shutting_down", False)
+            or getattr(self, "_policy_services_started", False)
+        ):
+            return
+        self._policy_services_started = True
+        self._refresh_license_status()
+        self._update_check_timer.start()
+        QTimer.singleShot(8000, self._check_for_updates)
+        self._schedule_daily_license_check()
+        self._support_email_retry_timer.start()
         self._news_timer.start()
         self.start_news_refresh()
 
     def _check_for_updates(self) -> None:
         """Check for a private update at startup and periodically when online."""
+        if not self._policy_is_accepted():
+            return
         if getattr(self, "_is_shutting_down", False):
             return
         worker = self._update_check_worker
@@ -3551,6 +3574,9 @@ class MainWindow(QMainWindow):
             self.support_ticket_history.blockSignals(False)
 
     def open_support_dialog(self) -> None:
+        if not self._policy_is_accepted():
+            self.statusBar().showMessage("Please accept Privacy & Terms before using support.", 6000)
+            return
         if not self.main_tabs.isEnabled():
             self.statusBar().showMessage("Please accept Privacy & Terms before using support.", 6000)
             return
@@ -3582,7 +3608,7 @@ class MainWindow(QMainWindow):
         heading = QLabel("Welcome to IPVerity")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        note = QLabel("Read the complete notice below. You can review it again from Help → Privacy & Terms.")
+        note = QLabel("Read the complete notice below. You can reopen it using the Privacy or Terms links beneath the main header.")
         note.setWordWrap(True)
         layout.addWidget(note)
         document = QTextEdit()
@@ -3611,11 +3637,14 @@ class MainWindow(QMainWindow):
             self.preferences["policy_accepted_version"] = "2026-12-09-policy-v1"
             self.preferences = save_preferences(self.preferences)
             self._apply_access_gate()
+            self._start_policy_services()
             if not self._license_active:
                 self.main_tabs.setCurrentWidget(self.settings_page_widget)
             self.statusBar().showMessage("Terms accepted. Enter your activation key in Settings when ready. Security News and Help remain free.", 9000)
         else:
-            self.statusBar().showMessage("Privacy & Terms were not accepted. Protected features remain unavailable.", 8000)
+            self._apply_access_gate()
+            self.main_tabs.setCurrentIndex(11)
+            self.statusBar().showMessage("Privacy & Terms were not accepted. Online services and protected features remain unavailable.", 8000)
 
     def accept_first_run_policy(self) -> None:
         """Compatibility handler for the legacy consent control."""
@@ -4002,7 +4031,7 @@ class MainWindow(QMainWindow):
 
     def _deliver_pending_support_emails(self, *, retry_after_active: bool = False) -> None:
         """Start transcript delivery in a worker so network delays never freeze the UI."""
-        if getattr(self, "_is_shutting_down", False):
+        if not self._policy_is_accepted() or getattr(self, "_is_shutting_down", False):
             return
         if self._support_email_thread is not None and self._support_email_thread.isRunning():
             if retry_after_active:
@@ -4211,10 +4240,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Could not restore selected support ticket: {exc}", 8000)
 
     def _apply_access_gate(self) -> None:
-        """Keep tabs navigable while disabling protected controls until activation."""
+        """Require current-policy acceptance before online or licensed features."""
         tabs = getattr(self, "main_tabs", None)
         if tabs is None:
             return
+        policy_accepted = self._policy_is_accepted()
         tabs.setEnabled(True)
         settings_index = tabs.indexOf(getattr(self, "settings_page_widget", None))
         for index in range(tabs.count()):
@@ -4222,25 +4252,35 @@ class MainWindow(QMainWindow):
             page = tabs.widget(index)
             if page is None:
                 continue
-            # A valid server-confirmed license unlocks features; policy version
-            # changes must not silently re-lock an already licensed customer.
-            allowed = self._license_active or index in {1, 11} or index == settings_index
+            # A valid license and current policy acceptance are both required.
+            # A newer notice version re-prompts even an already licensed customer.
+            # The offline Help page remains readable without consent. Any
+            # network-backed page and all protected controls wait for acceptance.
+            allowed = index == 11 or (
+                policy_accepted
+                and (self._license_active or index == 1 or index == settings_index)
+            )
             for control in page.findChildren(QWidget):
                 if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
                     control.setEnabled(allowed)
-        # Settings remains navigable, but only activation controls are interactive without a license.
-        if settings_index >= 0 and not self._license_active:
+        # Settings remains navigable; activation controls need consent, while all
+        # other settings controls also require an active license.
+        if settings_index >= 0 and (not self._license_active or not policy_accepted):
             settings_page = tabs.widget(settings_index)
             if settings_page is not None:
                 for control in settings_page.findChildren(QWidget):
                     if isinstance(control, (QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QCheckBox)):
                         control.setEnabled(False)
             if hasattr(self, "activation_key_input"):
-                self.activation_key_input.setEnabled(True)
-                self.activation_connect_button.setEnabled(True)
-                self.activation_remove_button.setEnabled(False)
+                self.activation_key_input.setEnabled(policy_accepted)
+                self.activation_connect_button.setEnabled(policy_accepted)
+                self.activation_remove_button.setEnabled(
+                    policy_accepted and self._license_active
+                )
         if hasattr(self, "support_quick_button"):
-            self.support_quick_button.setEnabled(self._license_active)
+            self.support_quick_button.setEnabled(
+                policy_accepted and self._license_active
+            )
 
     def _handle_main_tab_changed(self, index: int) -> None:
         """Queue navigation side effects outside Qt's direct signal stack."""
@@ -4334,7 +4374,7 @@ class MainWindow(QMainWindow):
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""
-        if getattr(self, "_is_shutting_down", False):
+        if not self._policy_is_accepted() or getattr(self, "_is_shutting_down", False):
             return
         now = datetime.now(timezone.utc)
         next_midnight = (now + timedelta(days=1)).replace(
@@ -4345,14 +4385,14 @@ class MainWindow(QMainWindow):
 
     def _run_daily_license_check(self) -> None:
         """Revalidate once per UTC day, then schedule the following midnight."""
-        if getattr(self, "_is_shutting_down", False):
+        if not self._policy_is_accepted() or getattr(self, "_is_shutting_down", False):
             return
         self._refresh_license_status()
         self._schedule_daily_license_check()
 
     def _refresh_license_status(self) -> None:
         """Fail closed unless the Cloudflare service confirms an active license."""
-        if getattr(self, "_is_shutting_down", False):
+        if not self._policy_is_accepted() or getattr(self, "_is_shutting_down", False):
             return
         worker = getattr(self, "_license_status_worker", None)
         if worker is not None and worker.isRunning():
@@ -4423,6 +4463,9 @@ class MainWindow(QMainWindow):
 
     def connect_activation_key(self) -> None:
         """Validate the owner's key online without blocking the application UI."""
+        if not self._policy_is_accepted():
+            self.activation_status_label.setText("Accept Privacy & Terms before connecting this PC.")
+            return
         if getattr(self, "_is_shutting_down", False):
             return
         key = self.activation_key_input.text().strip()
@@ -4692,7 +4735,7 @@ class MainWindow(QMainWindow):
         self._start_online_support_request()
 
     def _start_online_support_request(self) -> None:
-        if getattr(self, "_is_shutting_down", False):
+        if not self._policy_is_accepted() or getattr(self, "_is_shutting_down", False):
             return
         ticket_id = getattr(self, "current_support_ticket_id", None)
         if not ticket_id or getattr(self, "_support_ticket_closed", False):
@@ -4875,7 +4918,7 @@ class MainWindow(QMainWindow):
         return page
 
     def start_news_refresh(self) -> None:
-        if getattr(self, "_is_shutting_down", False):
+        if not self._policy_is_accepted() or getattr(self, "_is_shutting_down", False):
             return
         if self._news_thread is not None and self._news_thread.isRunning():
             return
