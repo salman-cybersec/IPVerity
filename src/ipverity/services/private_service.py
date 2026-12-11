@@ -18,8 +18,9 @@ class PrivateServiceError(RuntimeError):
     """Raised when the private service cannot complete a request."""
 
 
-def service_base_url() -> str | None:
-    value = (os.getenv("IPVERITY_SERVICE_URL", "").strip() or DEFAULT_PRIVATE_SERVICE_URL).strip().rstrip("/")
+def service_base_url(override: str | None = None) -> str | None:
+    configured = override if override is not None else os.getenv("IPVERITY_SERVICE_URL", "")
+    value = (str(configured).strip() or DEFAULT_PRIVATE_SERVICE_URL).strip().rstrip("/")
     # Migrate the previous Worker hostname transparently; the deployed Worker
     # and wrangler.toml now use the canonical ipverity-private-service name.
     legacy_hosts = {
@@ -38,8 +39,9 @@ def service_base_url() -> str | None:
 
 
 def _request(method: str, path: str, *, token: str | None = None,
-             payload: dict | None = None, timeout: float = 12.0) -> dict:
-    base = service_base_url()
+             payload: dict | None = None, timeout: float = 12.0,
+             service_url: str | None = None) -> dict:
+    base = service_base_url(service_url)
     if not base:
         raise PrivateServiceError("Private service is not configured on this build.")
     headers = {"Accept": "application/json", "User-Agent": "IPVerity/0.2.0"}
@@ -141,13 +143,13 @@ def send_support_email(ticket: dict, *, device_token: str) -> dict:
     )
 
 
-def lookup_central_ffraud(ip: str, *, device_token: str) -> dict:
+def lookup_central_ffraud(ip: str, *, device_token: str, service_url: str | None = None) -> dict:
     address = ipaddress.ip_address(ip.strip())
     if not address.is_global:
         raise ValueError("Only public IP addresses can be checked.")
     if not device_token:
         raise PrivateServiceError("This PC is not enrolled in the private service.")
-    return _request("POST", "/v1/ffraud/ip", token=device_token, payload={"ip": str(address)})
+    return _request("POST", "/v1/ffraud/ip", token=device_token, payload={"ip": str(address)}, service_url=service_url)
 
 
 def lookup_central_ffraud_batch(ips: list[str], *, device_token: str) -> list[dict]:
@@ -242,11 +244,11 @@ def fetch_news_article_content(article_url: str, *, timeout: float = 12.0) -> di
     return {"status": status, "text": text}
 
 
-def fetch_central_security_news(*, device_token: str) -> dict:
+def fetch_central_security_news(*, device_token: str, service_url: str | None = None) -> dict:
     """Fetch the shared, centrally cached cybersecurity headlines for this PC."""
     if not device_token:
         raise PrivateServiceError("This PC is not enrolled in the shared news service.")
-    result = _request("GET", "/v1/news", token=device_token, timeout=15.0)
+    result = _request("GET", "/v1/news", token=device_token, timeout=15.0, service_url=service_url)
     items = result.get("items")
     sources = result.get("sources")
     if not isinstance(items, list) or not isinstance(sources, list):
