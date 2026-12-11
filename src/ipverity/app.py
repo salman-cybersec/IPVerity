@@ -2969,7 +2969,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_history_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
+                "_history_render_timer", "_dashboard_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -5480,6 +5480,74 @@ class MainWindow(QMainWindow):
             if not getattr(self, "_is_shutting_down", False):
                 QTimer.singleShot(0, self.refresh_dashboard)
 
+    def _start_dashboard_table_render(
+        self, tasks: list[tuple[QTableWidget, list[list[Any]]]],
+    ) -> None:
+        """Queue dashboard table rows for bounded rendering across Qt event-loop turns."""
+        timer = getattr(self, "_dashboard_render_timer", None)
+        if timer is not None:
+            timer.stop()
+        for task in getattr(self, "_dashboard_render_queue", []):
+            table = task["table"]
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+            except RuntimeError:
+                pass
+        self._dashboard_render_queue = []
+        for table, rows in tasks:
+            sorting_enabled = table.isSortingEnabled()
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+            self._dashboard_render_queue.append({
+                "table": table, "rows": rows, "index": 0,
+                "sorting_enabled": sorting_enabled,
+            })
+        self._dashboard_render_task_index = 0
+        timer = timer or QTimer(self)
+        if getattr(self, "_dashboard_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_dashboard_table_chunk)
+            self._dashboard_render_timer = timer
+        if self._dashboard_render_queue:
+            timer.start()
+        else:
+            for table, _rows in tasks:
+                table.setUpdatesEnabled(True)
+
+    def _render_dashboard_table_chunk(self) -> None:
+        """Render no more than 50 dashboard rows per event-loop turn."""
+        queue = getattr(self, "_dashboard_render_queue", [])
+        task_index = int(getattr(self, "_dashboard_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    cell = QTableWidgetItem(str(value) if value is not None else "—")
+                    if table is getattr(self, "dashboard_activity", None) and column == 4 and value:
+                        cell.setToolTip(str(value))
+                    table.setItem(row_index, column, cell)
+            rendered = stop - start
+            task["index"] = stop
+            remaining -= rendered
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+                task_index += 1
+        self._dashboard_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_dashboard_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._dashboard_render_queue = []
+            self._dashboard_render_task_index = 0
+
     def _apply_dashboard_refresh(self, payload: object) -> None:
         try:
             if not isinstance(payload, tuple) or len(payload) != 3:
@@ -5529,31 +5597,26 @@ class MainWindow(QMainWindow):
             network_summary = summarize_dashboard_network_intelligence(lookup_rows)
             for key, label in self.dashboard_network_metrics.items():
                 label.setText(f"{network_summary.get(key, 0):,}")
+            dashboard_render_tasks: list[tuple[QTableWidget, list[list[Any]]]] = []
             for table, key in (
                 (self.dashboard_country_table, "countries"),
                 (self.dashboard_asn_table, "asns"),
                 (self.dashboard_owner_table, "network_owners"),
             ):
                 ranked = network_summary[key]
-                table.setRowCount(len(ranked))
-                for row_index, entry in enumerate(ranked):
-                    table.setItem(row_index, 0, QTableWidgetItem(str(entry["name"])))
-                    table.setItem(row_index, 1, QTableWidgetItem(f'{entry["count"]:,}'))
+                dashboard_render_tasks.append((
+                    table, [[entry["name"], f'{entry["count"]:,}'] for entry in ranked],
+                ))
             security_summary = summarize_dashboard_security_events(lookup_rows)
             for key, label in self.dashboard_security_metrics.items():
                 label.setText(f"{security_summary.get(key, 0):,}")
             event_rows = security_summary["events"]
-            self.dashboard_security_events.setRowCount(len(event_rows))
-            for row_index, event in enumerate(event_rows):
-                values = [
-                    event["checked_at"], event["ip"],
-                    f'{event["risk_score"]}/100' if event["risk_score"] is not None else "Not scored",
-                    event["risk_level"], event["network_signals"], event["reputation"],
-                ]
-                for column, value in enumerate(values):
-                    self.dashboard_security_events.setItem(
-                        row_index, column, QTableWidgetItem(str(value)),
-                    )
+            event_render_rows = [[
+                event["checked_at"], event["ip"],
+                f'{event["risk_score"]}/100' if event["risk_score"] is not None else "Not scored",
+                event["risk_level"], event["network_signals"], event["reputation"],
+            ] for event in event_rows]
+            dashboard_render_tasks.append((self.dashboard_security_events, event_render_rows))
             self.dashboard_security_events.setToolTip(
                 f"Showing {len(event_rows)} prioritized records from saved lookup history."
             )
@@ -5561,34 +5624,29 @@ class MainWindow(QMainWindow):
             for key, label in self.dashboard_change_metrics.items():
                 label.setText(f"{change_summary.get(key, 0):,}")
             change_rows = change_summary["events"]
-            self.dashboard_risk_changes.setRowCount(len(change_rows))
-            for row_index, change in enumerate(change_rows):
+            change_render_rows = []
+            for change in change_rows:
                 delta = change["change"]
-                values = [
+                change_render_rows.append([
                     change["ip"], f'{change["first_score"]}/100',
                     f'{change["latest_score"]}/100',
                     f'{delta:+d}' if delta else "0",
                     change["direction"], change["latest_level"],
                     str(change["samples"]), change["latest_checked"],
-                ]
-                for column, value in enumerate(values):
-                    self.dashboard_risk_changes.setItem(
-                        row_index, column, QTableWidgetItem(str(value)),
-                    )
+                ])
+            dashboard_render_tasks.append((self.dashboard_risk_changes, change_render_rows))
             self.dashboard_risk_changes.setToolTip(
                 f'{len(change_rows)} IPs with at least two valid saved risk observations.'
             )
             rows = snapshot["recent_activity"]
-            self.dashboard_activity.setRowCount(len(rows))
-            for row_index, item in enumerate(rows):
-                values = [item.get("time"), item.get("type"), item.get("target"), item.get("status"), item.get("detail")]
-                for column, value in enumerate(values):
-                    cell = QTableWidgetItem(str(value) if value is not None else "—")
-                    self.dashboard_activity.setItem(row_index, column, cell)
-                    if column == 4 and value:
-                        cell.setToolTip(str(value))
+            activity_render_rows = [[
+                item.get("time"), item.get("type"), item.get("target"),
+                item.get("status"), item.get("detail"),
+            ] for item in rows]
+            dashboard_render_tasks.append((self.dashboard_activity, activity_render_rows))
             if not rows:
                 self.dashboard_activity.setToolTip("No local activity has been recorded yet.")
+            self._start_dashboard_table_render(dashboard_render_tasks)
             range_label = {"7d": "last 7 days", "30d": "last 30 days", "all": "all time"}.get(period, "selected range")
             self.statusBar().showMessage(f"Dashboard refreshed — {range_label}")
         except Exception as exc:
