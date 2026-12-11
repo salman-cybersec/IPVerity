@@ -454,6 +454,23 @@ class _ReportExportWorker(QThread):
                         pass
 
 
+class _ProxyHistorySaveWorker(QThread):
+    """Sanitize and persist completed proxy batches without blocking the UI."""
+
+    succeeded = Signal(int)
+    failed = Signal(str)
+
+    def __init__(self, results: list[dict[str, Any]], parent=None) -> None:
+        super().__init__(parent)
+        self.results = results
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(int(save_proxy_checks(self.results)))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _ProxyAnalyticsWorker(QThread):
     """Read proxy analytics away from the Qt UI thread."""
 
@@ -5813,6 +5830,73 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Generating report in the background…")
         worker.start()
 
+    def _start_proxy_history_save(self, results: list[dict[str, Any]], context: str) -> None:
+        """Persist a completed proxy batch in a child worker and refresh saved views afterward."""
+        if not results or getattr(self, "_is_shutting_down", False):
+            return
+        worker = _ProxyHistorySaveWorker([dict(item) for item in results], self)
+        workers = getattr(self, "_proxy_history_save_workers", None)
+        if workers is None:
+            workers = []
+            self._proxy_history_save_workers = workers
+        workers.append(worker)
+        worker.succeeded.connect(
+            lambda count, current=worker, kind=context:
+                self._proxy_history_save_succeeded(current, count, kind)
+        )
+        worker.failed.connect(
+            lambda message, current=worker, kind=context:
+                self._proxy_history_save_failed(current, message, kind)
+        )
+        worker.finished.connect(lambda current=worker: self._finish_proxy_history_save(current))
+        worker.finished.connect(worker.deleteLater)
+        if context == "auth" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText("Proxy checks complete. Saving local history in the background…")
+        elif hasattr(self, "proxy_status"):
+            self.proxy_status.setText("Proxy checks complete. Saving local history in the background…")
+        worker.start()
+
+    def _proxy_history_save_succeeded(
+        self, worker: _ProxyHistorySaveWorker, count: int, context: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.refresh_dashboard()
+        self.refresh_history()
+        self.refresh_proxy_analytics()
+        if context == "auth" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText(
+                self.auth_proxy_status.text() + f" · Saved locally: {count:,} records"
+            )
+        elif hasattr(self, "proxy_status"):
+            self.proxy_status.setText(
+                self.proxy_status.text().replace(
+                    "Saving local history in the background…",
+                    f"Saved locally: {count:,} records",
+                )
+            )
+
+    def _proxy_history_save_failed(
+        self, worker: _ProxyHistorySaveWorker, message: str, context: str,
+    ) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        detail = str(message)[:200]
+        if context == "auth" and hasattr(self, "auth_proxy_status"):
+            self.auth_proxy_status.setText("Results ready; local history could not be saved: " + detail)
+            return
+        if hasattr(self, "proxy_status"):
+            self.proxy_status.setText("Results remain available for export; local history could not be saved: " + detail)
+        QMessageBox.warning(
+            self, "History save failed",
+            "Completed proxy results remain available for export, but could not be saved locally: " + detail,
+        )
+
+    def _finish_proxy_history_save(self, worker: _ProxyHistorySaveWorker) -> None:
+        workers = getattr(self, "_proxy_history_save_workers", [])
+        if worker in workers:
+            workers.remove(worker)
+
     def _finish_report_export(self, worker: _ReportExportWorker) -> None:
         if getattr(self, "_report_export_worker", None) is worker:
             self._report_export_worker = None
@@ -8351,13 +8435,6 @@ class MainWindow(QMainWindow):
 
     def show_auth_proxy_results(self, results: list[dict[str, Any]], parse_errors) -> None:
         self._auth_proxy_results = results
-        try:
-            save_proxy_checks(results)
-            self.refresh_dashboard()
-            self.refresh_history()
-            self.refresh_proxy_analytics()
-        except Exception as exc:
-            self.auth_proxy_status.setText(f"Results ready; local history could not be saved: {exc}")
         self.apply_auth_proxy_filters()
         self.auth_proxy_export.setEnabled(bool(results))
         self.auth_proxy_pdf.setEnabled(bool(results))
@@ -8370,6 +8447,7 @@ class MainWindow(QMainWindow):
             f"Completed: {len(results)} endpoints · {working} working · "
             f"{len(results) - working} failed · {len(parse_errors)} invalid lines"
         )
+        self._start_proxy_history_save(results, "auth")
 
     def export_auth_proxy_csv(self) -> None:
         if not self._auth_proxy_results:
@@ -9928,22 +10006,9 @@ class MainWindow(QMainWindow):
         if getattr(self, "_proxy_resume_base_results", None):
             self._proxy_results = [*self._proxy_resume_base_results, *self._proxy_results]
             self._proxy_resume_base_results = []
-        # Keep cancelled batches in the same quality-ranked order as completed runs.
         self._proxy_results = rank_proxy_results(self._proxy_results)
         self.proxy_resume_button.setEnabled(bool(self._proxy_pending_endpoints))
         self.apply_proxy_filters()
-        saved_count = 0
-        if self._proxy_results:
-            try:
-                saved_count = save_proxy_checks(results_to_save)
-                self.refresh_dashboard()
-                self.refresh_history()
-                self.refresh_proxy_analytics()
-            except Exception as exc:
-                QMessageBox.warning(
-                    self, "Partial history save failed",
-                    f"Completed proxy results remain available for export, but could not be saved locally: {exc}",
-                )
         working = sum(item.get("status") == "working" for item in self._proxy_results)
         completed = len(self._proxy_results)
         self.proxy_start_button.setEnabled(True)
@@ -9959,12 +10024,13 @@ class MainWindow(QMainWindow):
         self.proxy_status.setText(
             f"Cancelled: preserved {completed} completed results | Working: {working} | "
             f"Failed: {completed - working} | Invalid lines: {len(parse_errors)} | "
-            f"Saved locally: {saved_count}. Pending: {len(self._proxy_pending_endpoints)}. "
+            f"History save: pending. Pending: {len(self._proxy_pending_endpoints)}. "
             "Use Resume pending to check only the remaining entries."
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
+        self._start_proxy_history_save(results_to_save, "cancelled")
 
     def show_proxy_error(self, message: str) -> None:
         """Restore the bulk controls without discarding preserved results."""
@@ -10002,16 +10068,8 @@ class MainWindow(QMainWindow):
         self._proxy_results = rank_proxy_results(results)
         self.refresh_proxy_failure_filter_options()
         results = self._proxy_results
-        try:
-            saved_count = save_proxy_checks(results_to_save)
-            self.refresh_dashboard()
-        except Exception as exc:
-            saved_count = 0
-            QMessageBox.warning(self, "History save failed", f"Proxy results could not be saved locally: {exc}")
         working = sum(result.get("status") == "working" for result in results)
         self.apply_proxy_filters()
-        self.refresh_history()
-        self.refresh_proxy_analytics()
         self.proxy_start_button.setEnabled(True)
         self.proxy_cancel_button.setEnabled(False)
         self.proxy_progress.setValue(100)
@@ -10057,12 +10115,12 @@ class MainWindow(QMainWindow):
             f"Working: {working} | Failed: {len(results) - working} | "
             f"Duplicate entries included: {duplicates} | Invalid lines: {invalid_count} | "
             f"Average quality: {average_quality}/100 | Retried: {retried} ({total_retries} attempts, {recovered} recovered) | "
-            f"Saved locally: {saved_count}{failure_detail}"
+            f"History save: pending{failure_detail}"
         )
         if parse_errors:
             details = "\n".join(f"Line {line}: {reason}" for line, reason in parse_errors[:10])
             QMessageBox.information(self, "Invalid proxy entries", details)
-
+        self._start_proxy_history_save(results_to_save, "bulk")
 
     def export_proxy_csv(self) -> None:
         if not self._proxy_results:
