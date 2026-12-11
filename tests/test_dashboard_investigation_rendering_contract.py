@@ -18,8 +18,9 @@ def test_selected_ip_investigation_details_and_timeline_render_incrementally():
 
     assert "table.setUpdatesEnabled(False)" in starter
     assert "table.setRowCount(len(rows))" in starter
-    assert "remaining = 50" in renderer
-    assert "stop = min(start + remaining, len(rows))" in renderer
+    assert "remaining_cells = 240" in renderer
+    assert "while column_index < len(row_values) and remaining_cells > 0" in renderer
+    assert 'task["column"] = column_index' in renderer
     assert "table.setItem(" in renderer
     assert "detail_render_rows" in handler
     assert "history_render_rows" in handler
