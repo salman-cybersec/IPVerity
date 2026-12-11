@@ -151,6 +151,91 @@ class _DashboardRefreshWorker(QThread):
             self.failed.emit(str(exc)[:240])
 
 
+class _HistoryRefreshWorker(QThread):
+    """Fetch lookup and proxy history away from the Qt UI thread."""
+
+    succeeded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        generation: int,
+        lookup_query: str,
+        lookup_start_date: str | None,
+        lookup_end_date: str | None,
+        lookup_offset: int,
+        lookup_page_size: int,
+        proxy_query: str,
+        proxy_start_date: str | None,
+        proxy_end_date: str | None,
+        proxy_offset: int,
+        proxy_page_size: int,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.generation = generation
+        self.lookup_query = lookup_query
+        self.lookup_start_date = lookup_start_date
+        self.lookup_end_date = lookup_end_date
+        self.lookup_offset = lookup_offset
+        self.lookup_page_size = lookup_page_size
+        self.proxy_query = proxy_query
+        self.proxy_start_date = proxy_start_date
+        self.proxy_end_date = proxy_end_date
+        self.proxy_offset = proxy_offset
+        self.proxy_page_size = proxy_page_size
+
+    def run(self) -> None:
+        try:
+            lookup_invalid = (
+                self.lookup_start_date is not None
+                and self.lookup_end_date is not None
+                and self.lookup_start_date > self.lookup_end_date
+            )
+            if lookup_invalid:
+                lookup_rows, lookup_total, lookup_has_next = [], 0, False
+            else:
+                rows, lookup_total = search_lookup_history(
+                    query=self.lookup_query,
+                    start_date=self.lookup_start_date,
+                    end_date=self.lookup_end_date,
+                    limit=self.lookup_page_size + 1,
+                    offset=self.lookup_offset,
+                )
+                lookup_has_next = len(rows) > self.lookup_page_size
+                lookup_rows = rows[:self.lookup_page_size]
+
+            proxy_invalid = (
+                self.proxy_start_date is not None
+                and self.proxy_end_date is not None
+                and self.proxy_start_date > self.proxy_end_date
+            )
+            if proxy_invalid:
+                proxy_rows, proxy_total = [], 0
+            else:
+                proxy_rows, proxy_total = search_proxy_history(
+                    query=self.proxy_query,
+                    start_date=self.proxy_start_date,
+                    end_date=self.proxy_end_date,
+                    limit=self.proxy_page_size,
+                    offset=self.proxy_offset,
+                )
+            trends = summarize_ip_risk_trends(recent_lookups(500))
+            self.succeeded.emit({
+                "generation": self.generation,
+                "lookup_rows": lookup_rows,
+                "lookup_total": lookup_total,
+                "lookup_has_next": lookup_has_next,
+                "lookup_invalid": lookup_invalid,
+                "trends": trends,
+                "proxy_rows": proxy_rows,
+                "proxy_total": proxy_total,
+                "proxy_invalid": proxy_invalid,
+            })
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
 class _ProxyAnalyticsWorker(QThread):
     """Read proxy analytics away from the Qt UI thread."""
 
@@ -2356,6 +2441,10 @@ class MainWindow(QMainWindow):
         self._proxy_render_timer.timeout.connect(self._render_proxy_filter_chunk)
         self._proxy_render_queue: list[dict[str, Any]] = []
         self._proxy_render_index = 0
+        self._history_refresh_worker: _HistoryRefreshWorker | None = None
+        self._history_refresh_generation = 0
+        self._history_refresh_pending = False
+        self._history_refresh_request: dict[str, Any] | None = None
         self._last_lookup_result: dict[str, Any] | None = None
         self._news_thread: QThread | None = None
         self._news_worker: NewsFeedWorker | None = None
@@ -2498,7 +2587,7 @@ class MainWindow(QMainWindow):
             getattr(self, name, None)
             for name in (
                 "_support_email_thread", "_news_thread", "_thread",
-                "_dashboard_refresh_worker", "_proxy_analytics_worker",
+                "_dashboard_refresh_worker", "_proxy_analytics_worker", "_history_refresh_worker",
                 "_provider_logo_worker", "_update_check_worker",
                 "_update_download_worker", "_license_status_worker",
                 "_support_chat_worker", "_cloudflare_usage_worker",
@@ -8899,21 +8988,107 @@ class MainWindow(QMainWindow):
         return rows[:page_size], False
 
     def refresh_history(self) -> None:
+        """Load history in a worker; keep all widget access on the UI thread."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        lookup_query = self.lookup_history_search.text().strip()
+        lookup_start = lookup_end = None
+        if self.lookup_history_date_filter.isChecked():
+            lookup_start = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
+            lookup_end = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
+        proxy_query = self.proxy_history_search.text().strip()
+        proxy_start = proxy_end = None
+        if self.proxy_history_date_filter.isChecked():
+            proxy_start = self.proxy_history_start_date.date().toString("yyyy-MM-dd")
+            proxy_end = self.proxy_history_end_date.date().toString("yyyy-MM-dd")
+
+        self._history_refresh_generation += 1
+        request = {
+            "generation": self._history_refresh_generation,
+            "lookup_query": lookup_query,
+            "lookup_start_date": lookup_start,
+            "lookup_end_date": lookup_end,
+            "lookup_offset": self.lookup_history_page * self.lookup_history_page_size,
+            "lookup_page_size": self.lookup_history_page_size,
+            "proxy_query": proxy_query,
+            "proxy_start_date": proxy_start,
+            "proxy_end_date": proxy_end,
+            "proxy_offset": self.proxy_history_page * self.proxy_history_page_size,
+            "proxy_page_size": self.proxy_history_page_size,
+        }
+        worker = self._history_refresh_worker
+        if worker is not None and worker.isRunning():
+            self._history_refresh_request = request
+            self._history_refresh_pending = True
+            return
+        self._start_history_refresh_worker(request)
+
+    def _start_history_refresh_worker(self, request: dict[str, Any]) -> None:
+        if getattr(self, "_is_shutting_down", False):
+            return
+        worker = _HistoryRefreshWorker(
+            request["generation"],
+            request["lookup_query"],
+            request["lookup_start_date"],
+            request["lookup_end_date"],
+            request["lookup_offset"],
+            request["lookup_page_size"],
+            request["proxy_query"],
+            request["proxy_start_date"],
+            request["proxy_end_date"],
+            request["proxy_offset"],
+            request["proxy_page_size"],
+            self,
+        )
+        self._history_refresh_worker = worker
+        worker.succeeded.connect(self._apply_history_refresh)
+        worker.failed.connect(self._history_refresh_failed)
+        worker.finished.connect(lambda current=worker: self._finish_history_refresh(current))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _finish_history_refresh(self, worker: _HistoryRefreshWorker) -> None:
+        if self._history_refresh_worker is worker:
+            self._history_refresh_worker = None
+        if self._history_refresh_pending and not getattr(self, "_is_shutting_down", False):
+            request = self._history_refresh_request
+            self._history_refresh_request = None
+            self._history_refresh_pending = False
+            if request is not None:
+                self._start_history_refresh_worker(request)
+
+    def _history_refresh_failed(self, message: str) -> None:
+        self.history_label.setText("History unavailable: " + str(message)[:220])
+
+    def _apply_history_refresh(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            self._history_refresh_failed("History worker returned an invalid result.")
+            return
+        if payload.get("generation") != self._history_refresh_generation:
+            return
         try:
-            rows, invalid_date_range = self._filtered_lookup_history()
-            self.lookup_history_table.setSortingEnabled(False)
-            self.lookup_history_table.setRowCount(len(rows))
+            lookup_rows = payload["lookup_rows"]
+            proxy_rows = payload["proxy_rows"]
+            trends = payload["trends"]
+            self._lookup_history_has_next = bool(payload["lookup_has_next"])
+            self._lookup_history_total = int(payload["lookup_total"])
+
+            lookup_table = self.lookup_history_table
+            lookup_table.setSortingEnabled(False)
+            lookup_table.setUpdatesEnabled(False)
+            lookup_table.setRowCount(len(lookup_rows))
             self.lookup_history_page_label.setText(f"Page {self.lookup_history_page + 1}")
             self.lookup_history_previous.setEnabled(self.lookup_history_page > 0)
-            self.lookup_history_next.setEnabled(bool(getattr(self, "_lookup_history_has_next", False)))
-            if invalid_date_range:
+            self.lookup_history_next.setEnabled(bool(payload["lookup_has_next"]))
+            if payload["lookup_invalid"]:
                 self.history_label.setText("Invalid date range: start date must be on or before end date.")
             else:
+                total = int(payload["lookup_total"])
                 self.history_label.setText(
-                    f"Showing {len(rows)} of {self._lookup_history_total} matching lookup records."
-                    if rows else "No matching lookup records."
+                    f"Showing {len(lookup_rows)} of {total} matching lookup records."
+                    if lookup_rows else "No matching lookup records."
                 )
-            for row_index, result in enumerate(rows):
+            for row_index, result in enumerate(lookup_rows):
                 reputation = result.get("reputation") or {}
                 reputation_status = str(reputation.get("status") or "not checked").replace("_", " ").title()
                 reputation_score = reputation.get("abuse_confidence_score")
@@ -8934,55 +9109,45 @@ class MainWindow(QMainWindow):
                     result.get("isp") or result.get("organization"), risk_text, reputation_text,
                 ]
                 for column, value in enumerate(values):
-                    self.lookup_history_table.setItem(
+                    lookup_table.setItem(
                         row_index, column,
                         QTableWidgetItem(str(value) if value not in (None, "") else "—"),
                     )
-            self.lookup_history_table.setSortingEnabled(True)
-            trends = summarize_ip_risk_trends(recent_lookups(500))
-            self.lookup_risk_trend_table.setSortingEnabled(False)
-            self.lookup_risk_trend_table.setRowCount(len(trends))
+            lookup_table.setUpdatesEnabled(True)
+            lookup_table.setSortingEnabled(True)
+
+            trend_table = self.lookup_risk_trend_table
+            trend_table.setSortingEnabled(False)
+            trend_table.setUpdatesEnabled(False)
+            trend_table.setRowCount(len(trends))
             self.lookup_risk_trend_label.setText(
                 f"Comparing earliest and latest valid scores for {len(trends)} IP address(es) in the current history filter."
                 if trends else
                 "No comparable IP history yet. Run another lookup for an IP with a previous saved score to see its trend. Unavailable scores are excluded."
             )
             for trend_index, trend in enumerate(trends):
-                change = trend["change"]
-                change_text = f"{change:+d} points"
+                change_text = f'{trend["change"]:+d} points'
                 values = [
                     trend["ip"], trend["samples"], trend["first_score"],
                     trend["latest_score"], change_text, trend["direction"],
                     trend["latest_level"], trend["latest_checked"],
                 ]
                 for column, value in enumerate(values):
-                    self.lookup_risk_trend_table.setItem(
-                        trend_index, column, QTableWidgetItem(str(value))
-                    )
-            self.lookup_risk_trend_table.setSortingEnabled(True)
-            proxy_query = self.proxy_history_search.text().strip()
-            proxy_start_date = proxy_end_date = None
-            if self.proxy_history_date_filter.isChecked():
-                proxy_start_date = self.proxy_history_start_date.date().toString("yyyy-MM-dd")
-                proxy_end_date = self.proxy_history_end_date.date().toString("yyyy-MM-dd")
-            page_size = self.proxy_history_page_size
-            proxy_rows, proxy_total = search_proxy_history(
-                query=proxy_query, start_date=proxy_start_date, end_date=proxy_end_date,
-                limit=page_size, offset=self.proxy_history_page * page_size,
-            )
-            invalid_proxy_date_range = (
-                proxy_start_date is not None and proxy_end_date is not None
-                and proxy_start_date > proxy_end_date
-            )
-            if invalid_proxy_date_range:
-                proxy_rows, proxy_total = [], 0
-            self.proxy_history_table.setRowCount(len(proxy_rows))
+                    trend_table.setItem(trend_index, column, QTableWidgetItem(str(value)))
+            trend_table.setUpdatesEnabled(True)
+            trend_table.setSortingEnabled(True)
+
+            proxy_table = self.proxy_history_table
+            proxy_table.setSortingEnabled(False)
+            proxy_table.setUpdatesEnabled(False)
+            proxy_table.setRowCount(len(proxy_rows))
+            proxy_total = int(payload["proxy_total"])
             self.proxy_history_page_label.setText(
                 f"Page {self.proxy_history_page + 1} · {proxy_total:,} matches"
             )
             self.proxy_history_previous.setEnabled(self.proxy_history_page > 0)
             self.proxy_history_next.setEnabled(
-                (self.proxy_history_page + 1) * page_size < proxy_total
+                (self.proxy_history_page + 1) * self.proxy_history_page_size < proxy_total
             )
             for row_index, result in enumerate(proxy_rows):
                 values = [
@@ -8991,12 +9156,24 @@ class MainWindow(QMainWindow):
                     result.get("isp") or result.get("organization"), result.get("risk_score"),
                 ]
                 for column, value in enumerate(values):
-                    self.proxy_history_table.setItem(
+                    proxy_table.setItem(
                         row_index, column,
                         QTableWidgetItem(str(value) if value is not None else "—"),
                     )
+            proxy_table.setUpdatesEnabled(True)
+            proxy_table.setSortingEnabled(True)
+            if payload["proxy_invalid"]:
+                self.proxy_history_page_label.setText("Invalid date range: start date must be on or before end date.")
         except Exception as exc:
-            self.history_label.setText(f"History unavailable: {exc}")
+            for table_name in ("lookup_history_table", "lookup_risk_trend_table", "proxy_history_table"):
+                table = getattr(self, table_name, None)
+                if table is not None:
+                    try:
+                        table.setUpdatesEnabled(True)
+                        table.setSortingEnabled(True)
+                    except RuntimeError:
+                        pass
+            self._history_refresh_failed(str(exc))
 
 
     def previous_lookup_history_page(self) -> None:

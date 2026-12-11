@@ -465,11 +465,11 @@ def test_ip_risk_trend_excludes_single_sample_and_invalid_scores():
 def test_previous_lookups_workspace_renders_per_ip_risk_trend_table():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     history = source.split("def _build_history_tab", 1)[1].split("def _build_proxy_tab", 1)[0]
-    refresh = source.split("def refresh_history", 1)[1].split("def export_lookup_history_csv", 1)[0]
+    worker = source.split("class _HistoryRefreshWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
     assert "def summarize_ip_risk_trends" in source
     assert '"IP RISK SCORE HISTORY & TREND"' in history
     assert "self.lookup_risk_trend_table = QTableWidget(0, 8)" in history
-    assert "summarize_ip_risk_trends(recent_lookups(500))" in refresh
+    assert "summarize_ip_risk_trends(recent_lookups(500))" in worker
     assert '"Earlier score"' in history
     assert '"Latest score"' in history
     assert '"Direction"' in history
@@ -829,12 +829,12 @@ def test_animated_globe_supports_slow_idle_and_full_range_mouse_rotation():
 def test_proxy_history_search_filters_and_full_export_are_connected():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     history = source.split("def _build_history_tab", 1)[1].split("def _build_proxy_tab", 1)[0]
-    refresh = source.split("def refresh_history", 1)[1].split("def _reset_proxy_history_page", 1)[0]
+    worker = source.split("class _HistoryRefreshWorker", 1)[1].split("class _ProxyAnalyticsWorker", 1)[0]
     assert 'self.proxy_history_search = QLineEdit()' in history
     assert 'self.proxy_history_date_filter = QCheckBox("Date range")' in history
     assert 'export_proxy_history.clicked.connect(self.export_proxy_history_csv)' in history
-    assert "search_proxy_history(" in refresh
-    assert "proxy_total" in refresh
+    assert "search_proxy_history(" in worker
+    assert "proxy_total" in worker
     assert "def export_proxy_history_csv" in source
     assert "all_proxy_history(query=query, start_date=start_date, end_date=end_date)" in source
 
