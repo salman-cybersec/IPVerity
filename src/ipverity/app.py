@@ -10524,7 +10524,7 @@ WhatsApp: +92 339 3817860
                 value = reputation.get(key)
                 if value not in (None, ""):
                     lines.append(f"{label}: {value}")
-        QApplication.clipboard().setText("\\n".join(lines))
+        QApplication.clipboard().setText("\n".join(lines))
         self.statusBar().showMessage("Consolidated IP lookup summary copied to clipboard.", 5000)
 
     def export_ip_lookup_csv_report(self) -> None:
