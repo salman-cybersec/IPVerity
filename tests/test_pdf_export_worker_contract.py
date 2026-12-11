@@ -16,6 +16,9 @@ def test_pdf_report_generation_is_dispatched_to_a_background_worker():
     assert "_write_custom_report_file(" in worker
     assert "export_ip_lookup_pdf(" in worker
     assert "write_proxy_pdf(" in worker
+    assert "export_ip_lookup_csv(" in worker
+    assert "failure_summary_csv" in worker
+    assert "proxy_txt" in worker
     assert "self.succeeded.emit(self.export_kind" in worker
     assert "self.failed.emit(self.export_kind" in worker
     assert "QMessageBox" not in worker
@@ -32,6 +35,9 @@ def test_major_pdf_export_handlers_do_not_build_reports_on_the_ui_thread():
         ("def export_proxy_quality_analytics_pdf", "def start_cloudflare_usage_refresh"),
         ("def export_auth_proxy_pdf", "def show_auth_proxy_cancelled"),
         ("def export_ip_lookup_pdf_report", "def show_error"),
+        ("def export_ip_lookup_csv_report", "def export_ip_lookup_pdf_report"),
+        ("def export_working_proxies_adspower", "def export_quality_proxy_csv"),
+        ("def export_proxy_failure_summary_csv", "def export_proxy_pdf"),
         ("def export_quality_proxy_pdf", "def export_failed_proxy_pdf"),
         ("def export_failed_proxy_pdf", "def export_failed_proxy_csv"),
         ("def export_proxy_pdf", "def refresh_proxy_failure_filter_options"),
