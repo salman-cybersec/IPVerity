@@ -1203,6 +1203,9 @@ class LocationMapWorker(QThread):
             canvas.fill(QColor("#e8eef3"))
             painter = QPainter(canvas)
             loaded_tiles = 0
+            # Bound the total map-preview wait instead of allowing nine sequential
+            # tile requests to each consume the full per-request timeout.
+            tile_deadline = time.monotonic() + 8.0
             for dy in (-1, 0, 1):
                 tile_y = center_y + dy
                 if not 0 <= tile_y < world_tiles:
@@ -1212,12 +1215,15 @@ class LocationMapWorker(QThread):
                     if self.isInterruptionRequested():
                         painter.end()
                         return
+                    remaining_seconds = tile_deadline - time.monotonic()
+                    if remaining_seconds <= 0:
+                        break
                     request = Request(
                         f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png",
                         headers={"User-Agent": "IPVerity/0.1.0 (IP geolocation map preview)"},
                     )
                     try:
-                        with urlopen(request, timeout=3) as response:
+                        with urlopen(request, timeout=min(2.0, remaining_seconds)) as response:
                             tile_data = response.read(2_000_001)
                         if len(tile_data) > 2_000_000:
                             continue
