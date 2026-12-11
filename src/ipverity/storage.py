@@ -459,17 +459,14 @@ def dashboard_snapshot(
         ip_total = connection.execute(
             f"SELECT COUNT(*) FROM ip_lookups{where_sql}", params
         ).fetchone()[0]
-        proxy_total = connection.execute(
-            f"SELECT COUNT(*) FROM proxy_checks{where_sql}", params
-        ).fetchone()[0]
-        working = connection.execute(
-            f"SELECT COUNT(*) FROM proxy_checks{where_sql}{' AND' if where_sql else ' WHERE'} lower(status) = 'working'",
+        proxy_counts = connection.execute(
+            f"""SELECT COUNT(*),
+                       COALESCE(SUM(CASE WHEN lower(status) = 'working' THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN lower(status) = 'failed' THEN 1 ELSE 0 END), 0)
+                FROM proxy_checks{where_sql}""",
             params,
-        ).fetchone()[0]
-        failed = connection.execute(
-            f"SELECT COUNT(*) FROM proxy_checks{where_sql}{' AND' if where_sql else ' WHERE'} lower(status) = 'failed'",
-            params,
-        ).fetchone()[0]
+        ).fetchone()
+        proxy_total, working, failed = (int(value or 0) for value in proxy_counts)
         proxy_rows = connection.execute(
             f"SELECT result_json, checked_at FROM proxy_checks{where_sql} ORDER BY id DESC LIMIT 1000",
             params,
