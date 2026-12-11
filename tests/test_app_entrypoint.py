@@ -15,9 +15,9 @@ def test_application_metadata_and_about_dialog_are_available():
     assert "from ipverity.build_config import APP_VERSION" in source
     assert 'setOrganizationName("CypherX Samii Company")' in source
     assert 'setApplicationVersion(APP_VERSION)' in source
-    assert 'utility_link("&About", self.show_about)' in source
-    assert 'utility_link("&User Guide", self._show_user_guide_dialog)' in source
-    assert "def show_about(self)" in source
+    assert 'utility_link("&About", lambda: self._open_footer_info_page("About"))' in source
+    assert 'utility_link("&User Guide", lambda: self._open_footer_info_page("User Guide"))' in source
+    assert "def _open_footer_info_page(self, page_name: str)" in source\n    assert "def show_about(self)" in source
     assert "Lookup history and preferences are stored locally" in source
 
 
