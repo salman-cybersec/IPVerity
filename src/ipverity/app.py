@@ -3951,7 +3951,7 @@ class MainWindow(QMainWindow):
     def _activation_succeeded(self, license_info: dict) -> None:
         """Apply a completed activation result on the GUI thread."""
         self._license_info = dict(license_info)
-        self._license_active = self._license_info.get("status", "active") == "active"
+        self._license_active = True
         plan = str(self._license_info.get("plan", "active")).replace("_", " ").title()
         expiry = self._license_info.get("expires_at")
         expiry_text = "Lifetime" if not expiry else str(expiry).replace("T", " ")[:16] + " UTC"
