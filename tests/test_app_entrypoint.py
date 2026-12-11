@@ -1584,4 +1584,4 @@ def test_dashboard_case_note_load_reuses_inflight_worker_for_same_ip():
     assert "worker.dashboard_generation = generation" in method
     assert "if is_new_worker:" in method
     assert "worker.start()" in method
-    assert method.count("worker.finished.connect(") == 1
+    assert method.count("worker.finished.connect(") == 2  # cleanup and deleteLater, each wired once
