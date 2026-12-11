@@ -1210,10 +1210,12 @@ def test_unlicensed_app_keeps_navigation_news_help_and_activation_reachable():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "def _apply_access_gate(self)" in source
     assert "tabs.setEnabled(True)" in source
-    assert "allowed = self._license_active or index in {1, 11} or index == settings_index" in source
-    assert "self.activation_key_input.setEnabled(True)" in source
-    assert "self.activation_connect_button.setEnabled(True)" in source
-    assert "self.support_quick_button.setEnabled(self._license_active)" in source
+    gate = source.split("def _apply_access_gate(self)", 1)[1].split("def _handle_main_tab_changed", 1)[0]
+    assert "allowed = index == 11 or (" in gate
+    assert "policy_accepted" in gate
+    assert "self.activation_key_input.setEnabled(policy_accepted)" in gate
+    assert "self.activation_connect_button.setEnabled(policy_accepted)" in gate
+    assert "policy_accepted and self._license_active" in gate
     assert "Activation required to run this feature." in source
     assert "self._refresh_license_status()" in source
 
@@ -1319,7 +1321,7 @@ def test_bulk_email_checker_supports_import_domain_filter_and_copy():
 def test_unlicensed_settings_only_leave_activation_controls_enabled():
     source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
     assert "Settings remains navigable, but only activation controls are interactive without a license." in source
-    assert "self.activation_connect_button.setEnabled(True)" in source
+    assert "self.activation_connect_button.setEnabled(policy_accepted)" in source
 
 
 def test_worker_auth_failures_are_not_mislabeled_as_revoked_activation_tokens():
