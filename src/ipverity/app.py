@@ -3942,9 +3942,7 @@ class MainWindow(QMainWindow):
         self._activation_worker = worker
         worker.succeeded.connect(self._activation_succeeded)
         worker.failed.connect(self._activation_failed)
-        worker.finished.connect(
-            lambda task=worker: self._activation_worker_finished(task)
-        )
+        worker.finished.connect(self._activation_worker_finished)
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
@@ -3970,9 +3968,9 @@ class MainWindow(QMainWindow):
         self.activation_status_label.setText("Activation failed: " + str(message)[:200])
         self._apply_access_gate()
 
-    def _activation_worker_finished(self, worker: QThread) -> None:
-        if getattr(self, "_activation_worker", None) is worker:
-            self._activation_worker = None
+    def _activation_worker_finished(self) -> None:
+        """Release the completed activation worker on the GUI thread."""
+        self._activation_worker = None
         self.activation_connect_button.setEnabled(not getattr(self, "_is_shutting_down", False))
 
     def remove_activation_key(self) -> None:
