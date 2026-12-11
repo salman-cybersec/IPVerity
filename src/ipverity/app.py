@@ -5727,7 +5727,7 @@ class MainWindow(QMainWindow):
             table.setUpdatesEnabled(False)
             table.setRowCount(len(rows))
             self._dashboard_render_queue.append({
-                "table": table, "rows": rows, "index": 0,
+                "table": table, "rows": rows, "index": 0, "column": 0,
                 "sorting_enabled": sorting_enabled,
             })
         self._dashboard_render_task_index = 0
@@ -5744,26 +5744,32 @@ class MainWindow(QMainWindow):
                 table.setUpdatesEnabled(True)
 
     def _render_dashboard_table_chunk(self) -> None:
-        """Render no more than 50 dashboard rows per event-loop turn."""
+        """Render at most 240 dashboard cells per event-loop turn."""
         queue = getattr(self, "_dashboard_render_queue", [])
         task_index = int(getattr(self, "_dashboard_render_task_index", 0))
-        remaining = 50
-        while task_index < len(queue) and remaining > 0:
+        remaining_cells = 240
+        while task_index < len(queue) and remaining_cells > 0:
             task = queue[task_index]
             rows = task["rows"]
-            start = task["index"]
-            stop = min(start + remaining, len(rows))
+            row_index = task["index"]
+            column_index = int(task.get("column", 0))
             table = task["table"]
-            for row_index in range(start, stop):
-                for column, value in enumerate(rows[row_index]):
+            while row_index < len(rows) and remaining_cells > 0:
+                row_values = rows[row_index]
+                while column_index < len(row_values) and remaining_cells > 0:
+                    value = row_values[column_index]
                     cell = QTableWidgetItem(str(value) if value is not None else "—")
-                    if table is getattr(self, "dashboard_activity", None) and column == 4 and value:
+                    if table is getattr(self, "dashboard_activity", None) and column_index == 4 and value:
                         cell.setToolTip(str(value))
-                    table.setItem(row_index, column, cell)
-            rendered = stop - start
-            task["index"] = stop
-            remaining -= rendered
-            if stop >= len(rows):
+                    table.setItem(row_index, column_index, cell)
+                    column_index += 1
+                    remaining_cells -= 1
+                if column_index >= len(row_values):
+                    row_index += 1
+                    column_index = 0
+            task["index"] = row_index
+            task["column"] = column_index
+            if row_index >= len(rows):
                 table.setUpdatesEnabled(True)
                 table.setSortingEnabled(task["sorting_enabled"])
                 task_index += 1
@@ -5964,7 +5970,7 @@ class MainWindow(QMainWindow):
             table.setUpdatesEnabled(False)
             table.setRowCount(len(rows))
             self._dashboard_investigation_render_queue.append({
-                "table": table, "rows": rows, "index": 0,
+                "table": table, "rows": rows, "index": 0, "column": 0,
                 "sorting_enabled": sorting_enabled,
             })
         self._dashboard_investigation_render_task_index = 0
@@ -5981,25 +5987,32 @@ class MainWindow(QMainWindow):
                 table.setUpdatesEnabled(True)
 
     def _render_dashboard_investigation_table_chunk(self) -> None:
-        """Render at most 50 selected-IP investigation rows per event-loop turn."""
+        """Render at most 240 investigation cells per event-loop turn."""
         queue = getattr(self, "_dashboard_investigation_render_queue", [])
         task_index = int(getattr(self, "_dashboard_investigation_render_task_index", 0))
-        remaining = 50
-        while task_index < len(queue) and remaining > 0:
+        remaining_cells = 240
+        while task_index < len(queue) and remaining_cells > 0:
             task = queue[task_index]
             rows = task["rows"]
-            start = task["index"]
-            stop = min(start + remaining, len(rows))
+            row_index = task["index"]
+            column_index = int(task.get("column", 0))
             table = task["table"]
-            for row_index in range(start, stop):
-                for column, value in enumerate(rows[row_index]):
+            while row_index < len(rows) and remaining_cells > 0:
+                row_values = rows[row_index]
+                while column_index < len(row_values) and remaining_cells > 0:
+                    value = row_values[column_index]
                     table.setItem(
-                        row_index, column,
+                        row_index, column_index,
                         QTableWidgetItem(str(value) if value is not None else "—"),
                     )
-            task["index"] = stop
-            remaining -= stop - start
-            if stop >= len(rows):
+                    column_index += 1
+                    remaining_cells -= 1
+                if column_index >= len(row_values):
+                    row_index += 1
+                    column_index = 0
+            task["index"] = row_index
+            task["column"] = column_index
+            if row_index >= len(rows):
                 table.setUpdatesEnabled(True)
                 table.setSortingEnabled(task["sorting_enabled"])
                 task_index += 1
