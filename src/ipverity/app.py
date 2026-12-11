@@ -1414,6 +1414,7 @@ def prepare_dashboard_refresh_payload(
         rows = filtered_rows
 
     prepared_snapshot = dict(snapshot)
+    prepared_snapshot["_dashboard_investigation_index"] = build_dashboard_investigation_index(rows)
     prepared_snapshot["_dashboard_analytics"] = {
         "ip_risk": summarize_dashboard_ip_risk(rows),
         "network": summarize_dashboard_network_intelligence(rows),
@@ -1423,8 +1424,39 @@ def prepare_dashboard_refresh_payload(
     return str(period), prepared_snapshot, rows
 
 
+def build_dashboard_investigation_index(
+    rows: list[dict[str, Any]],
+) -> dict[str, list[tuple[datetime, dict[str, Any]]]]:
+    """Normalize and chronologically index saved IP observations once per refresh."""
+    import ipaddress
+
+    indexed: dict[str, list[tuple[datetime, dict[str, Any]]]] = {}
+    for item in rows:
+        if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
+            continue
+        try:
+            address = str(ipaddress.ip_address(item["ip"].strip()))
+        except ValueError:
+            continue
+        raw_time = item.get("checked_at")
+        if not isinstance(raw_time, str) or not raw_time.strip():
+            continue
+        try:
+            checked = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=timezone.utc)
+            checked = checked.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        indexed.setdefault(address, []).append((checked, dict(item)))
+    for observations in indexed.values():
+        observations.sort(key=lambda entry: entry[0])
+    return indexed
+
+
 def summarize_dashboard_ip_comparison(
     rows: list[dict[str, Any]], first_ip: str, second_ip: str,
+    index: dict[str, list[tuple[datetime, dict[str, Any]]]] | None = None,
 ) -> dict[str, Any]:
     """Compare the latest valid saved observations for two distinct IP addresses."""
     import ipaddress
@@ -1437,37 +1469,45 @@ def summarize_dashboard_ip_comparison(
     if first == second:
         return {"first_ip": first, "second_ip": second, "first": None, "second": None}
 
-    latest: dict[str, tuple[datetime, dict[str, Any]]] = {}
-    for item in rows:
-        if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
-            continue
-        try:
-            address = str(ipaddress.ip_address(item["ip"].strip()))
-        except ValueError:
-            continue
-        if address not in {first, second}:
-            continue
-        raw_time = item.get("checked_at")
-        if not isinstance(raw_time, str) or not raw_time.strip():
-            continue
-        try:
-            checked = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
-            if checked.tzinfo is None:
-                checked = checked.replace(tzinfo=timezone.utc)
-            checked = checked.astimezone(timezone.utc)
-        except ValueError:
-            continue
-        if address not in latest or checked > latest[address][0]:
-            latest[address] = (checked, dict(item))
+    if index is not None:
+        first_items, second_items = index.get(first, []), index.get(second, [])
+        first_record = first_items[-1][1] if first_items else None
+        second_record = second_items[-1][1] if second_items else None
+    else:
+        latest: dict[str, tuple[datetime, dict[str, Any]]] = {}
+        for item in rows:
+            if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
+                continue
+            try:
+                address = str(ipaddress.ip_address(item["ip"].strip()))
+            except ValueError:
+                continue
+            if address not in {first, second}:
+                continue
+            raw_time = item.get("checked_at")
+            if not isinstance(raw_time, str) or not raw_time.strip():
+                continue
+            try:
+                checked = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+                if checked.tzinfo is None:
+                    checked = checked.replace(tzinfo=timezone.utc)
+                checked = checked.astimezone(timezone.utc)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if address not in latest or checked > latest[address][0]:
+                latest[address] = (checked, dict(item))
+        first_record = latest.get(first, (None, None))[1]
+        second_record = latest.get(second, (None, None))[1]
     return {
         "first_ip": first,
         "second_ip": second,
-        "first": latest.get(first, (None, None))[1],
-        "second": latest.get(second, (None, None))[1],
+        "first": first_record,
+        "second": second_record,
     }
 
 def summarize_dashboard_ip_investigation(
     rows: list[dict[str, Any]], selected_ip: str,
+    index: dict[str, list[tuple[datetime, dict[str, Any]]]] | None = None,
 ) -> dict[str, Any]:
     """Return validated saved observations and latest evidence for one IP."""
     import ipaddress
@@ -1477,32 +1517,34 @@ def summarize_dashboard_ip_investigation(
     except (AttributeError, ValueError):
         return {"ip": None, "latest": None, "history": [], "risk_change": None}
 
-    history: list[dict[str, Any]] = []
-    for item in rows:
-        if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
-            continue
-        try:
-            address = str(ipaddress.ip_address(item["ip"].strip()))
-        except ValueError:
-            continue
-        if address != target:
-            continue
-        checked_at = item.get("checked_at")
-        if not isinstance(checked_at, str) or not checked_at.strip():
-            continue
-        try:
-            checked = datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
-            if checked.tzinfo is None:
-                checked = checked.replace(tzinfo=timezone.utc)
-            record = dict(item)
-            record["_investigation_sort"] = checked.astimezone(timezone.utc)
-        except ValueError:
-            continue
-        history.append(record)
-
-    history.sort(key=lambda item: item["_investigation_sort"])
-    for item in history:
-        item.pop("_investigation_sort", None)
+    if index is not None:
+        history = [dict(record) for _checked, record in index.get(target, [])]
+    else:
+        history: list[dict[str, Any]] = []
+        for item in rows:
+            if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
+                continue
+            try:
+                address = str(ipaddress.ip_address(item["ip"].strip()))
+            except ValueError:
+                continue
+            if address != target:
+                continue
+            checked_at = item.get("checked_at")
+            if not isinstance(checked_at, str) or not checked_at.strip():
+                continue
+            try:
+                checked = datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
+                if checked.tzinfo is None:
+                    checked = checked.replace(tzinfo=timezone.utc)
+                record = dict(item)
+                record["_investigation_sort"] = checked.astimezone(timezone.utc)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            history.append(record)
+        history.sort(key=lambda item: item["_investigation_sort"])
+        for item in history:
+            item.pop("_investigation_sort", None)
     if not history:
         return {"ip": target, "latest": None, "history": [], "risk_change": None}
 
@@ -5695,6 +5737,8 @@ class MainWindow(QMainWindow):
             if not isinstance(dashboard_analytics, dict):
                 raise ValueError("Dashboard analytics were not prepared by the background worker.")
             self._dashboard_investigation_rows = lookup_rows
+            investigation_index = snapshot.get("_dashboard_investigation_index")
+            self._dashboard_investigation_index = investigation_index if isinstance(investigation_index, dict) else build_dashboard_investigation_index(lookup_rows)
             self._refresh_dashboard_investigation_choices()
             analytics = dashboard_analytics.get("ip_risk")
             if not isinstance(analytics, dict):
@@ -5773,21 +5817,16 @@ class MainWindow(QMainWindow):
 
     def _refresh_dashboard_investigation_choices(self) -> None:
         """Populate the IP selector from saved records without losing a valid selection."""
-        rows = getattr(self, "_dashboard_investigation_rows", [])
-        latest_by_ip: dict[str, str] = {}
-        import ipaddress
-        for item in rows:
-            if not isinstance(item, dict) or not isinstance(item.get("ip"), str):
-                continue
-            try:
-                address = str(ipaddress.ip_address(item["ip"].strip()))
-            except ValueError:
-                continue
-            checked = str(item.get("checked_at") or "")
-            if checked > latest_by_ip.get(address, ""):
-                latest_by_ip[address] = checked
+        index = getattr(self, "_dashboard_investigation_index", None)
+        if not isinstance(index, dict):
+            index = build_dashboard_investigation_index(getattr(self, "_dashboard_investigation_rows", []))
+            self._dashboard_investigation_index = index
         selected = self.dashboard_investigation_ip.currentData()
-        ordered = sorted(latest_by_ip, key=lambda address: latest_by_ip[address], reverse=True)
+        ordered = sorted(
+            index,
+            key=lambda address: index[address][-1][0] if index[address] else datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
         self.dashboard_investigation_ip.blockSignals(True)
         self.dashboard_investigation_ip.clear()
         self.dashboard_investigation_ip.addItems(ordered)
@@ -5893,6 +5932,7 @@ class MainWindow(QMainWindow):
         self._refresh_dashboard_case_notes(str(selected_ip))
         investigation = summarize_dashboard_ip_investigation(
             getattr(self, "_dashboard_investigation_rows", []), str(selected_ip),
+            getattr(self, "_dashboard_investigation_index", None),
         )
         latest = investigation["latest"]
         history = investigation["history"]
@@ -6135,6 +6175,7 @@ class MainWindow(QMainWindow):
             return
         comparison = summarize_dashboard_ip_comparison(
             getattr(self, "_dashboard_investigation_rows", []), str(first_ip), str(second_ip),
+            getattr(self, "_dashboard_investigation_index", None),
         )
         first, second = comparison["first"], comparison["second"]
         if first is None or second is None:
