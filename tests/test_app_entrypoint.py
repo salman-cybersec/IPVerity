@@ -836,7 +836,16 @@ def test_proxy_history_search_filters_and_full_export_are_connected():
     assert "search_proxy_history(" in worker
     assert "proxy_total" in worker
     assert "def export_proxy_history_csv" in source
-    assert "all_proxy_history(query=query, start_date=start_date, end_date=end_date)" in source
+    export_worker = source.split("class _HistoryExportWorker", 1)[1].split(
+        "class _ProxyAnalyticsWorker", 1
+    )[0]
+    assert "all_proxy_history(" in export_worker
+    assert "write_proxy_csv(" in export_worker
+    export_handler = source.split("def export_proxy_history_csv", 1)[1].split(
+        "def _start_history_export", 1
+    )[0]
+    assert "_start_history_export(" in export_handler
+    assert "all_proxy_history(" not in export_handler
 
 
 def test_bulk_proxy_checker_defaults_to_speed_first_preset():
