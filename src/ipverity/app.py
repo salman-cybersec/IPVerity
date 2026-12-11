@@ -2348,6 +2348,14 @@ class MainWindow(QMainWindow):
         self._proxy_live_timer.setSingleShot(True)
         self._proxy_live_timer.setInterval(100)
         self._proxy_live_timer.timeout.connect(self.flush_proxy_live_results)
+        # Rebuild large filtered tables in bounded UI-thread slices so input,
+        # navigation and repaint events continue to be serviced between batches.
+        self._proxy_render_timer = QTimer(self)
+        self._proxy_render_timer.setSingleShot(True)
+        self._proxy_render_timer.setInterval(1)
+        self._proxy_render_timer.timeout.connect(self._render_proxy_filter_chunk)
+        self._proxy_render_queue: list[dict[str, Any]] = []
+        self._proxy_render_index = 0
         self._last_lookup_result: dict[str, Any] | None = None
         self._news_thread: QThread | None = None
         self._news_worker: NewsFeedWorker | None = None
@@ -2542,7 +2550,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_timer", "_proxy_live_timer", "_proxy_filter_timer",
+                "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -9969,50 +9977,23 @@ class MainWindow(QMainWindow):
             ))
         self._proxy_filtered_results = filtered
 
-        # Bulk table updates are expensive for thousands of rows. Suspend painting
-        # and sorting while rebuilding the visible result set, then repaint once.
+        # Allocate the final row count once, then populate cells in bounded
+        # slices. Each timer turn yields to Qt so the window remains responsive.
         table = self.proxy_table
+        self._proxy_render_timer.stop()
+        self._proxy_render_queue = filtered
+        self._proxy_render_index = 0
         table.setUpdatesEnabled(False)
         table.setSortingEnabled(False)
-        try:
-            table.setRowCount(len(filtered))
-            for row_index, result in enumerate(filtered):
-                values = [
-                    result.get("proxy"), result.get("protocol"), result.get("status"),
-                    result.get("exit_ip"), result.get("proxy_type") or (
-                        "Unverified" if result.get("risk_assessment_status") == "unrated" else "Not detected"
-                    ), result.get("country"),
-                    result.get("isp") or result.get("organization"),
-                    result.get("latency_ms"), result.get("risk_score"),
-                    f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
-                    result.get("quality_rank", "—"), result.get("error_code"),
-                    str(result.get("failure_category") or "—").replace("_", " ").title(),
-                    result.get("public_feed_matches", "—"),
-                ]
-                for column, value in enumerate(values):
-                    cell = QTableWidgetItem(str(value) if value is not None else "—")
-                    if column == 10:
-                        attempts = result.get("endpoint_attempts") or []
-                        attempted = ", ".join(
-                            f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
-                            for entry in attempts
-                        )
-                        details = result.get("recommendation") or ""
-                        if attempted:
-                            details = f"{details}\nEndpoint attempts: {attempted}".strip()
-                        cell.setToolTip(details)
-                    elif column == 12:
-                        cell.setToolTip(result.get("recommendation") or "")
-                    elif column == 13:
-                        cell.setToolTip(
-                            "Count of matched public threat-intelligence records. "
-                            "The consolidated risk estimate already includes validated reputation signals."
-                        )
-                    table.setItem(row_index, column, cell)
-            table.setToolTip(f"Showing {len(filtered)} of {len(self._proxy_results)} results")
-        finally:
-            table.setUpdatesEnabled(True)
-            table.viewport().update()
+        table.setRowCount(len(filtered))
+        table.setUpdatesEnabled(True)
+        table.viewport().update()
+        table.setToolTip(
+            f"Preparing {len(filtered):,} filtered results…" if filtered
+            else f"Showing 0 of {len(self._proxy_results):,} results"
+        )
+        if filtered:
+            self._proxy_render_timer.start()
 
         if hasattr(self, "proxy_country_filter"):
             selected_country = self.proxy_country_filter.currentText()
@@ -10036,6 +10017,74 @@ class MainWindow(QMainWindow):
                 self.proxy_isp_filter.addItems(isps)
                 self.proxy_isp_filter.setCurrentText(selected_isp)
                 self.proxy_isp_filter.blockSignals(False)
+
+    def _render_proxy_filter_chunk(self) -> None:
+        """Populate a bounded number of proxy rows, yielding between UI batches."""
+        if getattr(self, "_is_shutting_down", False):
+            self._proxy_render_queue = []
+            self._proxy_render_index = 0
+            return
+        queue = self._proxy_render_queue
+        start = self._proxy_render_index
+        if not queue or start >= len(queue):
+            self._proxy_render_queue = []
+            self._proxy_render_index = 0
+            return
+
+        table = self.proxy_table
+        stop = min(start + 50, len(queue))
+        table.setUpdatesEnabled(False)
+        try:
+            for row_index in range(start, stop):
+                result = queue[row_index]
+                values = [
+                    result.get("proxy"), result.get("protocol"), result.get("status"),
+                    result.get("exit_ip"), result.get("proxy_type") or (
+                        "Unverified" if result.get("risk_assessment_status") == "unrated" else "Not detected"
+                    ), result.get("country"),
+                    result.get("isp") or result.get("organization"),
+                    result.get("latency_ms"), result.get("risk_score"),
+                    f'{result.get("quality_label", "—")} ({result.get("quality_score", "—")})',
+                    result.get("quality_rank", "—"), result.get("error_code"),
+                    str(result.get("failure_category") or "—").replace("_", " ").title(),
+                    result.get("public_feed_matches", "—"),
+                ]
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(str(value) if value is not None else "—")
+                    if column == 10:
+                        attempts = result.get("endpoint_attempts") or []
+                        attempted = ", ".join(
+                            f'{entry.get("endpoint", "endpoint")}: {entry.get("error_code") or entry.get("status") or "unknown"}'
+                            for entry in attempts
+                        )
+                        details = result.get("recommendation") or ""
+                        if attempted:
+                            details = f"{details}\\nEndpoint attempts: {attempted}".strip()
+                        cell.setToolTip(details)
+                    elif column == 12:
+                        cell.setToolTip(result.get("recommendation") or "")
+                    elif column == 13:
+                        cell.setToolTip(
+                            "Count of matched public threat-intelligence records. "
+                            "The consolidated risk estimate already includes validated reputation signals."
+                        )
+                    table.setItem(row_index, column, cell)
+        finally:
+            table.setUpdatesEnabled(True)
+            table.viewport().update()
+
+        self._proxy_render_index = stop
+        if stop < len(queue):
+            table.setToolTip(
+                f"Rendering {stop:,} of {len(queue):,} filtered results…"
+            )
+            self._proxy_render_timer.start()
+        else:
+            table.setToolTip(
+                f"Showing {len(queue):,} of {len(self._proxy_results):,} results"
+            )
+            self._proxy_render_queue = []
+            self._proxy_render_index = 0
 
     def reset_proxy_filters(self) -> None:
         self.proxy_search.clear()
