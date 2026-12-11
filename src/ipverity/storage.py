@@ -472,10 +472,13 @@ def dashboard_snapshot(
             (*params, *params),
         ).fetchone()
         ip_total, proxy_total, working, failed = (int(value or 0) for value in metrics)
+        # Iterate the complete period in database order instead of materializing
+        # a capped 1,000-row snapshot. Risk totals must cover the same records as
+        # proxy_total, while the activity heap keeps memory bounded to ten items.
         proxy_rows = connection.execute(
-            f"SELECT result_json, checked_at FROM proxy_checks{where_sql} ORDER BY id DESC LIMIT 1000",
+            f"SELECT result_json, checked_at FROM proxy_checks{where_sql} ORDER BY id DESC",
             params,
-        ).fetchall()
+        )
         lookup_rows = connection.execute(
             f"SELECT result_json FROM ip_lookups{where_sql} ORDER BY id DESC LIMIT 10",
             params,

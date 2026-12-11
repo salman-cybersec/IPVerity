@@ -162,3 +162,34 @@ def test_proxy_quality_analytics_maps_risk_score_boundaries(tmp_path):
     } == {
         "clear": 1, "low": 1, "elevated": 1, "high": 1, "unrated": 0,
     }
+
+def test_dashboard_snapshot_counts_risk_across_all_proxy_records(tmp_path):
+    import json
+    import sqlite3
+    from ipverity.storage import initialize_database, dashboard_snapshot
+
+    database = tmp_path / "dashboard-over-one-thousand.sqlite3"
+    initialize_database(database)
+    rows = []
+    for index in range(1005):
+        level = "high" if index % 3 == 0 else "low"
+        rows.append((
+            f"2026-12-{(index % 9) + 1:02d}T12:00:00+00:00",
+            f"http://192.0.2.{index % 250 + 1}:8080",
+            "working",
+            json.dumps({
+                "proxy": f"http://192.0.2.{index % 250 + 1}:8080",
+                "status": "working",
+                "risk_level": level,
+            }),
+        ))
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO proxy_checks (checked_at, proxy, status, result_json) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+
+    snapshot = dashboard_snapshot(database)
+    assert snapshot["proxy_checks"] == 1005
+    assert snapshot["risk"] == {"low": 670, "medium": 0, "high": 335, "unknown": 0}
+    assert len(snapshot["recent_activity"]) == 10
