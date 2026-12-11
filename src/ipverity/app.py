@@ -1500,7 +1500,7 @@ def build_dashboard_table_render_rows(
             f'{change.get("latest_score")}/100',
             f'{delta:+d}' if isinstance(delta, int) and delta else "0",
             change.get("direction"), change.get("latest_level"),
-            str(change.get("samples", 0)), change.get("latest_checked),
+            str(change.get("samples", 0)), change.get("latest_checked"),
         ])
 
     return {
