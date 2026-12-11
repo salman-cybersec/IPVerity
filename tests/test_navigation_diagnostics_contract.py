@@ -82,7 +82,7 @@ def test_all_background_worker_entrypoints_refuse_new_work_during_shutdown():
         "_deliver_pending_support_emails": "if self._support_email_thread",
         "_start_online_support_request": 'ticket_id = getattr(self, "current_support_ticket_id", None)',
         "start_news_refresh": "if self._news_thread is not None",
-        "_start_thread": "self._thread = QThread(self)",
+        "_start_thread": "thread = QThread(self)",
     }
     for method, first_work in guarded_methods.items():
         body = source.split(f"def {method}(", 1)[1].split("\n    def ", 1)[0]
@@ -106,3 +106,34 @@ def test_location_map_worker_is_not_started_during_shutdown():
     )[0]
     assert 'getattr(self, "_is_shutting_down", False)' in location
     assert location.index('getattr(self, "_is_shutting_down", False)') < location.index("self._location_map_worker.start()")
+
+
+def test_generic_worker_registry_tracks_concurrent_tasks_independently():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    init = source.split("class MainWindow", 1)[1].split("def _check_for_updates", 1)[0]
+    start = source.split("def _start_thread", 1)[1].split(
+        "def _release_background_task", 1
+    )[0]
+    release = source.split("def _release_background_task", 1)[1].split(
+        "def _clear_worker_reference", 1
+    )[0]
+    shutdown = source.split("def _shutdown_background_workers", 1)[1].split(
+        "def _stop_background_timers_for_shutdown", 1
+    )[0]
+    assert "self._background_tasks: dict[int, tuple[QThread, QObject]] = {}" in init
+    assert "self._background_tasks[id(thread)] = (thread, worker)" in start
+    assert "self._release_background_task(task_thread, task_worker)" in start
+    assert "self._background_tasks.pop(id(thread), None)" in release
+    assert "if getattr(self, \"_thread\", None) is thread:" in release
+    assert "if getattr(self, \"_worker\", None) is worker:" in release
+    assert "thread for thread, _worker in getattr(self, \"_background_tasks\", {}).values()" in shutdown
+
+
+def test_generic_worker_startup_keeps_shutdown_guard_before_registration():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    start = source.split("def _start_thread", 1)[1].split(
+        "def _release_background_task", 1
+    )[0]
+    guard = 'if getattr(self, "_is_shutting_down", False):'
+    assert guard in start
+    assert start.index(guard) < start.index("self._background_tasks[id(thread)] = (thread, worker)")

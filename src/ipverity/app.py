@@ -2174,6 +2174,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 680)
         self._thread: QThread | None = None
         self._worker: QObject | None = None
+        # Keep every generic worker alive and discoverable. Several independent
+        # tabs can launch tasks at the same time, so a single _thread/_worker
+        # slot is not a sufficient lifecycle registry.
+        self._background_tasks: dict[int, tuple[QThread, QObject]] = {}
         self._proxy_results: list[dict[str, Any]] = []
         self._proxy_live_pending: list[dict[str, Any]] = []
         self._proxy_live_timer = QTimer(self)
@@ -2341,6 +2345,9 @@ class MainWindow(QMainWindow):
                 "Could not enumerate child background workers"
             )
         candidates.extend(getattr(self, "_news_article_workers", []))
+        candidates.extend(
+            thread for thread, _worker in getattr(self, "_background_tasks", {}).values()
+        )
         running: list[QThread] = []
         seen: set[int] = set()
         for worker in candidates:
@@ -7936,22 +7943,38 @@ class MainWindow(QMainWindow):
     def _start_thread(self, worker: QObject, on_finished, on_failed) -> None:
         if getattr(self, "_is_shutting_down", False):
             return
-        self._thread = QThread(self)
+        thread = QThread(self)
+        self._thread = thread
         self._worker = worker
-        worker.moveToThread(self._thread)
-        self._thread.started.connect(worker.run)
+        self._background_tasks[id(thread)] = (thread, worker)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
         worker.finished.connect(on_finished)
         worker.failed.connect(on_failed)
-        worker.finished.connect(self._thread.quit)
-        worker.failed.connect(self._thread.quit)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
         if hasattr(worker, "cancelled"):
-            worker.cancelled.connect(self._thread.quit)
-        self._thread.finished.connect(self._thread.deleteLater)
-        self._thread.finished.connect(worker.deleteLater)
-        self._thread.finished.connect(self._clear_worker_reference)
-        self._thread.start()
+            worker.cancelled.connect(thread.quit)
+        # Release only this task's references. A different task may have started
+        # after it, and must not be cleared when this older thread exits.
+        thread.finished.connect(
+            lambda task_thread=thread, task_worker=worker:
+                self._release_background_task(task_thread, task_worker)
+        )
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(worker.deleteLater)
+        thread.start()
+
+    def _release_background_task(self, thread: QThread, worker: QObject) -> None:
+        """Remove one completed task without disturbing concurrently running tasks."""
+        self._background_tasks.pop(id(thread), None)
+        if getattr(self, "_thread", None) is thread:
+            self._thread = None
+        if getattr(self, "_worker", None) is worker:
+            self._worker = None
 
     def _clear_worker_reference(self) -> None:
+        """Backward-compatible cleanup for legacy callers."""
         self._worker = None
         self._thread = None
 
