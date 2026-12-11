@@ -1558,6 +1558,34 @@ def test_dashboard_investigation_index_normalizes_and_sorts_saved_observations()
     assert comparison["second"]["risk_score"] == 10
 
 
+def test_dashboard_investigation_choices_are_prepared_with_constant_time_positions():
+    from ipverity.app import build_dashboard_investigation_choices, prepare_dashboard_refresh_payload
+
+    rows = [
+        {"ip": "8.8.8.8", "checked_at": "2026-12-01T10:00:00Z"},
+        {"ip": "1.1.1.1", "checked_at": "2026-12-03T10:00:00Z"},
+        {"ip": "8.8.8.8", "checked_at": "2026-12-04T10:00:00Z"},
+        {"ip": "9.9.9.9", "checked_at": "2026-12-02T10:00:00Z"},
+    ]
+
+    _period, prepared, _rows = prepare_dashboard_refresh_payload(
+        "all", {"recent_activity": [], "risk": {}}, rows,
+    )
+    choices = prepared["_dashboard_investigation_choices"]
+    positions = prepared["_dashboard_investigation_choice_positions"]
+
+    assert choices == ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
+    assert positions == {address: offset for offset, address in enumerate(choices)}
+    assert all(choices[positions[address]] == address for address in choices)
+
+    # The fallback helper must preserve the same ordering and index contract.
+    fallback_choices, fallback_positions = build_dashboard_investigation_choices(
+        prepared["_dashboard_investigation_index"]
+    )
+    assert fallback_choices == choices
+    assert fallback_positions == positions
+
+
 def test_dashboard_refresh_prepares_investigation_index_off_ui_thread():
     from ipverity.app import prepare_dashboard_refresh_payload
 
