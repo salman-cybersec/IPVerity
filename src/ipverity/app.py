@@ -9148,7 +9148,46 @@ class MainWindow(QMainWindow):
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
         controls.addWidget(self.proxy_pdf_button)
+        export_actions = (
+            self.proxy_export_button,
+            self.proxy_working_export_button,
+            self.proxy_quality_export_button,
+            self.proxy_quality_pdf_button,
+            self.proxy_output_format,
+            self.proxy_copy_working_button,
+            self.proxy_adspower_export_button,
+            self.proxy_failed_export_button,
+            self.proxy_failure_summary_button,
+            self.proxy_failed_pdf_button,
+            self.proxy_pdf_button,
+        )
+        actions_widget = QWidget()
+        actions_layout = QHBoxLayout(actions_widget)
+        actions_layout.setContentsMargins(4, 4, 4, 4)
+        actions_layout.setSpacing(8)
+        for action_widget in export_actions:
+            controls.removeWidget(action_widget)
+            actions_layout.addWidget(action_widget)
+        actions_layout.addStretch(1)
+        actions_widget.adjustSize()
+        actions_scroll = QScrollArea()
+        actions_scroll.setWidgetResizable(False)
+        actions_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        actions_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        actions_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        actions_scroll.setMaximumHeight(76)
+        actions_scroll.setWidget(actions_widget)
+        actions_panel = QFrame()
+        actions_panel.setObjectName("panel")
+        actions_panel_layout = QVBoxLayout(actions_panel)
+        actions_panel_layout.setContentsMargins(10, 6, 10, 6)
+        actions_heading = QLabel("Export & copy results")
+        actions_heading.setObjectName("muted")
+        actions_panel_layout.addWidget(actions_heading)
+        actions_panel_layout.addWidget(actions_scroll)
+
         layout.addLayout(controls)
+        layout.addWidget(actions_panel)
 
         self.proxy_status = QLabel("Ready — only test proxies you are authorized to assess.")
         self.proxy_status.setObjectName("muted")
