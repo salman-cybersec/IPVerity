@@ -2969,7 +2969,7 @@ class MainWindow(QMainWindow):
         timers.extend(
             getattr(self, name, None)
             for name in (
-                "_history_render_timer", "_dashboard_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
+                "_history_render_timer", "_proxy_analytics_render_timer", "_dashboard_render_timer", "_bulk_email_render_timer", "_timer", "_proxy_live_timer", "_proxy_filter_timer", "_proxy_render_timer",
                 "_support_email_retry_timer", "_update_check_timer",
                 "_license_check_timer", "_news_timer",
             )
@@ -6864,6 +6864,73 @@ class MainWindow(QMainWindow):
             if not getattr(self, "_is_shutting_down", False):
                 QTimer.singleShot(0, self.refresh_proxy_analytics)
 
+    def _start_proxy_analytics_table_render(
+        self, tasks: list[tuple[QTableWidget, list[list[Any]]]],
+    ) -> None:
+        """Queue large analytics tables for bounded rendering."""
+        timer = getattr(self, "_proxy_analytics_render_timer", None)
+        if timer is not None:
+            timer.stop()
+        for task in getattr(self, "_proxy_analytics_render_queue", []):
+            table = task["table"]
+            try:
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+            except RuntimeError:
+                pass
+        self._proxy_analytics_render_queue = []
+        for table, rows in tasks:
+            sorting_enabled = table.isSortingEnabled()
+            table.setSortingEnabled(False)
+            table.setUpdatesEnabled(False)
+            table.setRowCount(len(rows))
+            self._proxy_analytics_render_queue.append({
+                "table": table, "rows": rows, "index": 0,
+                "sorting_enabled": sorting_enabled,
+            })
+        self._proxy_analytics_render_task_index = 0
+        timer = timer or QTimer(self)
+        if getattr(self, "_proxy_analytics_render_timer", None) is None:
+            timer.setInterval(0)
+            timer.timeout.connect(self._render_proxy_analytics_table_chunk)
+            self._proxy_analytics_render_timer = timer
+        if self._proxy_analytics_render_queue:
+            timer.start()
+        else:
+            for table, _rows in tasks:
+                table.setUpdatesEnabled(True)
+
+    def _render_proxy_analytics_table_chunk(self) -> None:
+        """Render at most 50 analytics rows per event-loop turn."""
+        queue = getattr(self, "_proxy_analytics_render_queue", [])
+        task_index = int(getattr(self, "_proxy_analytics_render_task_index", 0))
+        remaining = 50
+        while task_index < len(queue) and remaining > 0:
+            task = queue[task_index]
+            rows = task["rows"]
+            start = task["index"]
+            stop = min(start + remaining, len(rows))
+            table = task["table"]
+            for row_index in range(start, stop):
+                for column, value in enumerate(rows[row_index]):
+                    table.setItem(
+                        row_index, column,
+                        QTableWidgetItem(str(value) if value is not None else "—"),
+                    )
+            task["index"] = stop
+            remaining -= stop - start
+            if stop >= len(rows):
+                table.setUpdatesEnabled(True)
+                table.setSortingEnabled(task["sorting_enabled"])
+                task_index += 1
+        self._proxy_analytics_render_task_index = task_index
+        if task_index >= len(queue):
+            timer = getattr(self, "_proxy_analytics_render_timer", None)
+            if timer is not None:
+                timer.stop()
+            self._proxy_analytics_render_queue = []
+            self._proxy_analytics_render_task_index = 0
+
     def _apply_proxy_analytics(self, payload: object) -> None:
         try:
             if not isinstance(payload, tuple) or len(payload) != 2:
@@ -6878,17 +6945,13 @@ class MainWindow(QMainWindow):
             )
             daily = quality["daily"]
             self.quality_trend.set_rows(daily)
-            self.quality_daily_table.setRowCount(len(daily))
-            for row_index, item in enumerate(daily):
-                values = [
-                    item["date"], item["total"], item["working"], item["failed"], item["unknown"],
-                    f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
-                    f"{item['unknown_percent']:.1f}%", f"{item['risk_clear_percent']:.1f}%",
-                    f"{item['risk_low_percent']:.1f}%", f"{item['risk_elevated_percent']:.1f}%",
-                    f"{item['risk_high_percent']:.1f}%", f"{item['risk_unrated_percent']:.1f}%",
-                ]
-                for column, value in enumerate(values):
-                    self.quality_daily_table.setItem(row_index, column, QTableWidgetItem(str(value)))
+            daily_render_rows = [[
+                item["date"], item["total"], item["working"], item["failed"], item["unknown"],
+                f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
+                f"{item['unknown_percent']:.1f}%", f"{item['risk_clear_percent']:.1f}%",
+                f"{item['risk_low_percent']:.1f}%", f"{item['risk_elevated_percent']:.1f}%",
+                f"{item['risk_high_percent']:.1f}%", f"{item['risk_unrated_percent']:.1f}%",
+            ] for item in daily]
             compare_kind = self.network_compare.currentData() if hasattr(self, "network_compare") else "combined"
             row_sources = {
                 "combined": network["networks"],
@@ -6921,20 +6984,20 @@ class MainWindow(QMainWindow):
                     f"at {best['working_percent']:.1f}% working across {best['total']} checks."
                 )
             self.network_summary.setText(summary)
-            self.network_table.setSortingEnabled(False)
-            self.network_table.setRowCount(len(rows))
-            for row_index, item in enumerate(rows):
+            network_render_rows = []
+            for item in rows:
                 sample_note = "Small sample (<5)" if item["total"] < 5 else "5+ checks"
-                values = [
+                network_render_rows.append([
                     item.get("country", "—"), item.get("asn", "—"), item.get("network", "—"), item["total"],
                     item["working"], item["failed"], item["risk_clear"], item["risk_low"],
                     item["risk_elevated"], item["risk_high"], item["risk_unrated"],
                     f"{item['working_percent']:.1f}%", f"{item['failed_percent']:.1f}%",
                     sample_note,
-                ]
-                for column, value in enumerate(values):
-                    self.network_table.setItem(row_index, column, QTableWidgetItem(str(value)))
-            self.network_table.setSortingEnabled(True)
+                ])
+            self._start_proxy_analytics_table_render([
+                (self.quality_daily_table, daily_render_rows),
+                (self.network_table, network_render_rows),
+            ])
         except Exception as exc:
             if hasattr(self, "quality_summary"):
                 self.quality_summary.setText(f"Proxy analytics unavailable: {exc}")
