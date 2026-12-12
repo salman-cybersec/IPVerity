@@ -1841,3 +1841,18 @@ def test_bulk_proxy_ui_shows_live_entry_count_and_scrollable_export_actions():
     assert "setWidgetResizable(True)" in proxy_ui
     assert "setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)" in proxy_ui
     assert "export_scroll.setWidget(actions_panel)" in proxy_ui
+
+
+def test_email_validator_uses_strict_validation_mx_checks_and_single_result_export():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class FFraudEmailWorker", 1)[1].split(
+        "class ProviderLogoWorker", 1
+    )[0]
+    page = source.split("def _build_email_validator_tab", 1)[1].split(
+        "def _build_reports_tab", 1
+    )[0]
+    assert "validate_email_address" in worker or "validate_email_address" in source
+    assert "check_email_domain" in worker
+    assert 'QPushButton("Export result CSV")' in page
+    assert "export_ffraud_email_result" in source
+    assert '"email_csv"' in source
