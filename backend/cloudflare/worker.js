@@ -149,9 +149,64 @@ tr:hover td{background:#faf9ff}
 .key{font-size:12px}
 @media(max-width:760px){main{margin:12px auto}main>.top:first-child{padding:16px;border-radius:16px}#workspace{gap:11px}#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.panel{padding:15px;border-radius:15px}.stat{min-height:90px;padding:13px}.stat strong{font-size:23px}}
 @media(max-width:420px){#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat strong{font-size:20px}}
+
+/* Integrated IPVerity owner portal — shared light, blue-accent design */
+:root{color-scheme:light;--ip-ink:#1d2b43;--ip-muted:#718096;--ip-line:#e7edf5;--ip-blue:#1676d2;--ip-blue2:#2999ec;--ip-surface:#fff}
+body{background:#f4f6f9;color:var(--ip-ink);font-family:Inter,"Segoe UI",Arial,sans-serif}
+main{width:min(1500px,100%);max-width:1500px;margin:24px auto;padding:0 clamp(14px,2.6vw,36px)}
+main>.top:first-child{padding:22px 26px;background:#fff;border:1px solid var(--ip-line);border-radius:18px;box-shadow:0 8px 28px rgba(32,53,82,.055)}
+main>.top:first-child h1{font-size:clamp(23px,2vw,30px);letter-spacing:-.8px;color:#1d2b43}
+main>.top:first-child>div>div:first-child{color:#2477d4!important;letter-spacing:1.4px!important}
+#logout{border:0;border-radius:999px;background:#edf5ff;color:#1769b5;padding:11px 20px}
+#status{padding:8px 12px;margin:12px 2px;border-radius:10px}
+.owner-nav{position:sticky;top:8px;z-index:10;display:flex;gap:7px;align-items:center;overflow-x:auto;white-space:nowrap;margin:12px 0 16px;padding:9px;background:rgba(255,255,255,.96);border:1px solid var(--ip-line);border-radius:14px;box-shadow:0 5px 18px rgba(32,53,82,.045);scrollbar-width:thin}
+.owner-nav a{display:inline-flex;align-items:center;padding:10px 14px;border-radius:9px;color:#53647a;text-decoration:none;font-size:13px;font-weight:700}
+.owner-nav a:hover,.owner-nav a:focus-visible{background:#edf5ff;color:#176fc2;outline:none}
+#workspace{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;margin-top:0}
+#workspace>.panel,#workspace>.grid{grid-column:span 12;min-width:0;margin:0}
+#workspace>.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.panel{background:#fff;border:1px solid var(--ip-line);border-radius:17px;padding:22px;box-shadow:0 7px 24px rgba(32,53,82,.045)}
+.panel h2{color:#22334c;font-size:18px;font-weight:800;letter-spacing:-.25px}
+.panel .muted{color:var(--ip-muted);line-height:1.55}
+.stat{background:linear-gradient(145deg,#fff,#f3f8ff);border:1px solid #e2edf9;border-radius:15px;padding:17px 19px;min-height:104px}
+.stat strong{font-size:28px;color:#1976c9;letter-spacing:-.8px}
+label{color:#354861;font-size:12px;font-weight:750}
+input,select{border:1px solid #dce5ef;border-radius:10px;background:#fbfcfe;padding:12px 14px;min-height:44px;color:#26384f}
+input:focus,select:focus{outline:3px solid #e0efff;border-color:#70b5ef}
+button{border:1px solid #dce5ef;border-radius:10px;padding:10px 14px;background:#fff;color:#344861;transition:background .15s,border-color .15s,transform .15s}
+button:hover{border-color:#9bc9f1;background:#f3f8ff}
+button.primary,.unlock-button{background:linear-gradient(110deg,#1875d0,#2999ec);border:0;color:#fff;box-shadow:0 6px 16px rgba(27,124,207,.18)}
+button.primary:hover,.unlock-button:hover{background:linear-gradient(110deg,#1266bb,#2388db)}
+.formgrid{gap:14px}.toolbar{align-items:center}
+.tablewrap{border:1px solid #e6edf5;border-radius:12px;background:#fff}
+table{min-width:980px}
+th{background:#f5f8fc;color:#687b91;font-weight:750;letter-spacing:.25px;text-transform:uppercase;font-size:10px}
+td{color:#344861}
+tr:hover td{background:#f8fbff}
+.pill{border-radius:999px;padding:5px 10px;font-weight:700}
+#publisherPanel{background:linear-gradient(115deg,#fff 0%,#f5faff 100%)}
+#publisherPanel>.top{align-items:flex-start}
+#publisherPanel #activeRelease{background:#eaf4ff;color:#176fc2;padding:8px 12px}
+#supportPanel,#activityPanel{background:#fff;border-color:#dce7f2}
+#supportPanel h2,#activityPanel h2{color:#22334c}
+#supportPanel .muted,#activityPanel .muted{color:#718096}
+#supportPanel .tablewrap,#activityPanel .tablewrap{background:#fff;border-color:#e6edf5}
+#supportPanel th,#activityPanel th{background:#f4f8fc;color:#687b91}
+#supportPanel td,#activityPanel td{color:#344861;border-color:#e8eef5}
+#supportPanel tr:hover td,#activityPanel tr:hover td{background:#f7fbff}
+#supportPanel button,#activityPanel button{background:#fff;border-color:#dce5ef;color:#344861}
+#supportPanel input,#supportPanel select,#activityPanel input,#activityPanel select{background:#fbfcfe;border-color:#dce5ef;color:#26384f}
+#generatePanel,#importPanel,#publisherPanel,#licensesPanel,#supportPanel,#activityPanel{scroll-margin-top:80px}
+.key{font-size:12px}
+@media(max-width:760px){main{margin:12px auto}main>.top:first-child{padding:16px;border-radius:15px}#workspace{gap:11px}.owner-nav{top:4px;border-radius:11px;padding:6px}.owner-nav a{padding:9px 11px;font-size:12px}#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.panel{padding:15px;border-radius:14px}.stat{min-height:88px;padding:12px}.stat strong{font-size:22px}}
+@media(max-width:420px){#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat strong{font-size:20px}.owner-nav{margin:9px 0 12px}}
 </style></head><body><main>
 <div class="top"><div><div style="font-size:11px;letter-spacing:2px;font-weight:850;color:#6755e8;margin-bottom:5px">DEVELOPER &amp; OWNER · CypherX Samii Company</div><h1>IPVerity Owner Control Center</h1><div class="muted">Manage activation keys, customer licenses, software releases and support from one secure workspace.</div></div><button id="logout">Sign out</button></div>
-<div id="status" class="status-message" role="status" aria-live="polite"></div>\n<div id="workspace">
+<div id="status" class="status-message" role="status" aria-live="polite"></div>
+<nav class="owner-nav" aria-label="Dashboard sections">
+<a href="#publisherPanel">Updates</a><a href="#generatePanel">Generate key</a><a href="#importPanel">Import key</a><a href="#licensesPanel">Licenses</a><a href="#supportPanel">Support</a><a href="#activityPanel">Activity history</a>
+</nav>
+<div id="workspace">
 <section class="panel" id="publisherPanel">
  <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer to the managed GitHub Releases channel. Activated IPVerity users are checked through the license-protected update service.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
  <div class="formgrid" style="margin-top:14px">
@@ -170,7 +225,7 @@ tr:hover td{background:#faf9ff}
 <div class="stat"><span class="muted">Active / bound</span><strong id="activeCount">0</strong></div>
 <div class="stat"><span class="muted">Expired / disabled</span><strong id="inactiveCount">0</strong></div>
 </div>
-<section class="panel"><h2 style="margin:0 0 4px">Generate activation key</h2><div class="muted">Add a customer name so every license is easy to identify later.</div>
+<section class="panel" id="generatePanel"><h2 style="margin:0 0 4px">Generate activation key</h2><div class="muted">Add a customer name so every license is easy to identify later.</div>
 <div class="formgrid">
 <div><label for="customer">Customer / company name</label><input id="customer" maxlength="120" placeholder="e.g. Customer name or company"></div>
 <div><label for="plan">Plan</label><select id="plan"><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Free Trial</option></select></div>
@@ -178,7 +233,7 @@ tr:hover td{background:#faf9ff}
 <div><button id="generate" class="primary">Generate key</button></div>
 </div><div id="newKeyBox" hidden style="margin-top:14px;padding:14px;background:#f0f6ff;border:1px solid #cbdcf8;border-radius:9px"><strong>New activation key</strong><div id="newKey" class="key" style="margin:10px 0;overflow-wrap:anywhere"></div><div class="actions"><button id="copyNew">Copy key</button><button id="hideNew">Hide key</button></div><div class="muted" style="margin-top:8px">This key is encrypted for owner-only reveal in this dashboard. Keep the administrator secret private.</div></div>
 </section>
-<section class="panel"><h2 style="margin:0 0 4px">Add existing activation key</h2><div class="muted">Register a key you already have. Its plan duration begins on first activation if it has not been activated yet.</div>
+<section class="panel" id="importPanel"><h2 style="margin:0 0 4px">Add existing activation key</h2><div class="muted">Register a key you already have. Its plan duration begins on first activation if it has not been activated yet.</div>
 <div class="formgrid">
 <div><label for="importCustomer">Customer / company name</label><input id="importCustomer" maxlength="120" placeholder="Customer name or company"></div>
 <div><label for="importKey">Existing activation key</label><input id="importKey" autocomplete="off" placeholder="IPV-XXXX-XXXX-…"></div>
@@ -186,7 +241,7 @@ tr:hover td{background:#faf9ff}
 <div id="importTrialBox" class="trialbox" hidden><label for="importDays">Trial days</label><input id="importDays" type="number" min="1" max="3650" value="3"></div>
 <div><button id="importLicense" class="primary">Add existing key</button></div>
 </div></section>
-<section class="panel"><div class="top"><div><h2 style="margin:0">All licenses</h2><div class="muted">Search by customer, key ending, plan or status.</div></div><button id="refresh">Refresh list</button></div>
+<section class="panel" id="licensesPanel"><div class="top"><div><h2 style="margin:0">All licenses</h2><div class="muted">Search by customer, key ending, plan or status.</div></div><button id="refresh">Refresh list</button></div>
 <div class="toolbar"><input id="search" placeholder="Search licenses…"><select id="statusFilter"><option value="">All statuses</option><option value="unused">Unused</option><option value="active">Active</option><option value="expired">Expired</option><option value="disabled">Disabled</option></select><select id="planFilter"><option value="">All plans</option><option value="1_month">1 Month</option><option value="6_months">6 Months</option><option value="1_year">1 Year</option><option value="lifetime">Lifetime</option><option value="trial">Trial</option></select></div>
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
 <section class="panel" id="supportPanel">
@@ -201,19 +256,7 @@ tr:hover td{background:#faf9ff}
  <div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Date / time</th><th>Event</th><th>Customer</th><th>Key ending</th><th>Plan</th><th>Status</th><th>Device / details</th></tr></thead><tbody id="activityRows"><tr><td colspan="7" class="muted">Loading activity…</td></tr></tbody></table></div>
  <div class="top" style="margin-top:12px"><span id="activityPageLabel" class="muted">Page 1 of 1</span><div class="actions"><button id="activityPrev" disabled>Previous</button><button id="activityNext" disabled>Next</button></div></div>
 </section>
-<section class="panel" aria-labelledby="ownerAboutTitle">
-<h2 id="ownerAboutTitle">About the Developer &amp; Owner</h2>
-<div class="muted" style="max-width:900px;line-height:1.75">
-<p><strong>Salman Afzal</strong> is the Developer &amp; Owner of IPVerity and CypherX Samii, an IT solutions and cybersecurity-focused brand serving clients in Pakistan and internationally. He is a cybersecurity-focused developer and technology professional, focused on building practical, reliable digital products and helping businesses build, secure and grow their online presence.</p>
-<p>His professional interests include cybersecurity, security operations (SIEM), Linux and Kali Linux, web application security, penetration-testing fundamentals, Burp Suite, MITRE ATT&amp;CK and the OWASP Top 10. He continues to develop his technical skills through hands-on labs and structured cybersecurity learning.</p>
-<p>Alongside cybersecurity, his work and service areas include web and app development, custom software, digital marketing, graphic design, UI/UX and AI automation. He has freelance digital-marketing experience and is developing products with a focus on usability, security and dependable performance.</p>
-<p><strong>Professional focus:</strong> Developer &amp; Owner · Cybersecurity Expert · IT Solutions · Digital Product Development</p>
-<p><strong>Company:</strong> CypherX Samii</p>
-<p><strong>Email:</strong> <a href="mailto:cypherXsamii@gmail.com">cypherXsamii@gmail.com</a></p>
-<p><strong>Telegram:</strong> @cypherxsamii</p>
-<p><strong>Facebook:</strong> CypherX Samii Solution</p>
-<p><strong>LinkedIn:</strong> <a href="https://www.linkedin.com/company/cypherx-samii" target="_blank" rel="noopener noreferrer">CypherX Samii on LinkedIn</a></p>
-</div></section>
+
 </div></main>
 <script>
 let licenses=[];
@@ -471,6 +514,30 @@ async function ensureSchema(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS license_activity (event_id INTEGER PRIMARY KEY AUTOINCREMENT, license_hash TEXT, key_hint TEXT, customer_name TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'owner', plan_before TEXT, plan_after TEXT, status TEXT, device_label TEXT, fingerprint_hint TEXT, details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_license_activity_created ON license_activity(created_at DESC,event_id DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_license_activity_license ON license_activity(license_hash,created_at DESC)").run();
+  // Backfill a truthful baseline for licenses that existed before the audit log was introduced.
+  // These are explicitly labelled legacy snapshots, not reconstructed historical actions.
+  await db.prepare(`INSERT INTO license_activity
+    (license_hash,key_hint,customer_name,action,actor,plan_after,status,details_json,created_at)
+    SELECT l.key_hash,l.key_hint,l.customer_name,'license.legacy_record','migration',l.plan,l.status,
+      '{"source":"existing_license_record"}',COALESCE(l.created_at,datetime('now'))
+    FROM licenses l
+    WHERE NOT EXISTS (
+      SELECT 1 FROM license_activity a
+      WHERE a.license_hash=l.key_hash
+        AND a.action IN ('license.created','license.imported','license.legacy_record')
+    )`).run();
+  await db.prepare(`INSERT INTO license_activity
+    (license_hash,key_hint,customer_name,action,actor,plan_after,status,fingerprint_hint,details_json,created_at)
+    SELECT l.key_hash,l.key_hint,l.customer_name,'device.legacy_activation','migration',l.plan,'active',
+      substr(COALESCE(l.bound_fingerprint,''),1,8),
+      '{"source":"existing_activation_timestamp"}',l.activated_at
+    FROM licenses l
+    WHERE l.activated_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM license_activity a
+        WHERE a.license_hash=l.key_hash
+          AND a.action IN ('device.activated','device.legacy_activation')
+      )`).run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS enrollment_daily_limits (
     day TEXT PRIMARY KEY,
     count INTEGER NOT NULL
