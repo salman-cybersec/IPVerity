@@ -61,3 +61,18 @@ def test_customer_and_owner_documentation_matches_private_updater_behavior():
     assert "one-time manual upgrade to updater-enabled version 0.1.1" in readme
     assert "Software updates" in guide
     assert "SHA-256" in guide
+
+
+
+def test_manual_update_check_is_available_when_automatic_checks_are_disabled():
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+
+    assert 'QPushButton("Check for updates now")' in app
+    assert "self.check_updates_button.clicked.connect(self.check_for_updates_manually)" in app
+    assert "def check_for_updates_manually(self)" in app
+    assert "self._check_for_updates(manual=True)" in app
+    assert "if not manual and not self.preferences.get(\"update_checks_enabled\", True):" in app
+    assert "def _manual_update_check_failed(self, message: str)" in app
+    assert "You are using the latest available version (" in app
+    assert "self.check_updates_button.setEnabled(False)" in app
+    assert "self.check_updates_button.setEnabled(True)" in app
