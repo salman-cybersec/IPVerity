@@ -90,7 +90,7 @@ IPVerity checks for updates shortly after startup and periodically while it is r
 
 ## 13. Settings
 
-Open **Settings** to review the available application preferences and activation controls. The **Activation Key** section is separate from appearance and other local preferences. Enter the IPVerity license key there to activate this PC.
+Open **Settings** to review the available application preferences and activation controls. Use **View release history** to review the latest published versions, publication dates, and release notes. Release history requires an activated device and an internet connection. The **Activation Key** section is separate from appearance and other local preferences. Enter the IPVerity license key there to activate this PC.
 
 Keep activation details private. Do not share screenshots that expose them.
 

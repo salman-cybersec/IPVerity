@@ -366,6 +366,30 @@ def check_for_update(*, device_token: str, current_version: str) -> dict:
     return {"available": False, "version": str(result.get("current_version") or current_version)}
 
 
+def fetch_update_history(*, device_token: str) -> list[dict]:
+    """Fetch a bounded, authenticated release history for the current device."""
+    if not device_token:
+        raise PrivateServiceError("Activate IPVerity before viewing software release history.")
+    result = _request("GET", "/v1/updates/releases", token=device_token, timeout=15.0)
+    releases = result.get("releases")
+    if not isinstance(releases, list) or len(releases) > 20:
+        raise PrivateServiceError("The update service returned invalid release history.")
+    clean: list[dict] = []
+    for item in releases:
+        if not isinstance(item, dict):
+            raise PrivateServiceError("The update service returned an invalid release entry.")
+        version = str(item.get("version") or "")
+        if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
+            raise PrivateServiceError("The update service returned an invalid release version.")
+        clean.append({
+            "version": version,
+            "notes": str(item.get("notes") or "")[:2000],
+            "published_at": str(item.get("published_at") or "")[:40],
+            "current": bool(item.get("current")),
+        })
+    return clean
+
+
 def download_update_installer(*, device_token: str, version: str, expected_sha256: str) -> str:
     """Download a licensed private installer and verify its SHA-256 before execution."""
     import hashlib
