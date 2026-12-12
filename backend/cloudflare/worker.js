@@ -436,6 +436,13 @@ async function ensureSchema(db) {
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_created ON support_tickets(created_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_delivery ON support_tickets(delivery_status, created_at DESC)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS contact_messages (
+    message_id TEXT PRIMARY KEY, customer_name TEXT NOT NULL, customer_email TEXT NOT NULL,
+    customer_phone TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, message TEXT NOT NULL,
+    delivery_status TEXT NOT NULL CHECK (delivery_status IN ('sending','sent','failed')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at DESC)").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS rate_limits (
     id TEXT PRIMARY KEY,
     hits INTEGER NOT NULL,
@@ -1211,6 +1218,37 @@ export default {
       }
       await ensureSchema(env.DB);
       await cleanupExpiredOperationalData(env.DB);
+      if (request.method === "POST" && path === "/v1/contact") {
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        await rateLimit(env.DB, "contact-form:" + ip, 5, 3600);
+        const payload = await bodyJson(request);
+        const name = safeText(payload.full_name, 100), email = safeText(payload.email, 254);
+        const phone = safeText(payload.phone || "", 24), subject = safeText(payload.subject, 120);
+        const message = safeMultiline(payload.message, 4000);
+        if (!name || !validSupportEmail(email) || !subject || !message.trim()) return fail(400, "Name, a valid email, subject and message are required.");
+        const messageId = "IPV-CON-" + crypto.randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase();
+        const now = new Date().toISOString();
+        await env.DB.prepare("INSERT INTO contact_messages (message_id,customer_name,customer_email,customer_phone,subject,message,delivery_status,created_at,updated_at) VALUES (?,?,?,?,?,?,'sending',?,?)").bind(messageId,name,email,phone,subject,message,now,now).run();
+        const sender = String(env.IPVERITY_SMTP_FROM || env.IPVERITY_SMTP_USERNAME || "ipverityofficial@gmail.com").trim();
+        const recipient = String(env.IPVERITY_SUPPORT_RECIPIENT || "cypherxsamii@gmail.com").trim();
+        const raw = [
+          `From: IPVerity Contact <${sender}>`, `To: ${recipient}`, `Reply-To: ${email}`,
+          `Subject: [IPVerity Contact] ${subject.replace(/[\\r\\n]/g, " ").slice(0, 120)}`,
+          "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "",
+          "New message submitted through the IPVerity in-app contact form.", "",
+          `Reference: ${messageId}`, `Name: ${name}`, `Email: ${email}`,
+          `Phone / WhatsApp: ${phone || "Not provided"}`, `Subject: ${subject}`, "", message,
+        ].join("\\r\\n");
+        try {
+          await sendSupportSmtp(raw, env);
+          const sentAt = new Date().toISOString();
+          await env.DB.prepare("UPDATE contact_messages SET delivery_status='sent',updated_at=? WHERE message_id=?").bind(sentAt,messageId).run();
+          return reply({status:"sent",reference:messageId});
+        } catch (error) {
+          await env.DB.prepare("UPDATE contact_messages SET delivery_status='failed',updated_at=? WHERE message_id=?").bind(new Date().toISOString(),messageId).run();
+          throw error;
+        }
+      }
       // Account-level Cloudflare infrastructure data is owner-only. A customer
       // device token must never authorize access to account storage or analytics.
       if (path === "/v1/usage/cloudflare") {
