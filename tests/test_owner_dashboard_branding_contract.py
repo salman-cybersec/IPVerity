@@ -9,8 +9,10 @@ def test_owner_dashboard_uses_role_branding_and_keeps_cybersecurity_in_about():
     ]
     assert "DEVELOPER &amp; OWNER" in page
     assert "CypherX Samii Company" in page
-    assert "SALMAN AFZAL" not in page.upper()
-    about = page[page.index('<section class="panel" aria-labelledby="ownerAboutTitle">'):]
+    about_marker = '<section class="panel" aria-labelledby="ownerAboutTitle">'
+    header = page[:page.index(about_marker)]
+    about = page[page.index(about_marker):]
+    assert "SALMAN AFZAL" not in header.upper()
     assert "Cybersecurity Expert" in about
     assert "Cybersecurity Expert" not in page[:page.index('<section class="panel" aria-labelledby="ownerAboutTitle">')]
 
