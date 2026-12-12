@@ -112,3 +112,15 @@ def test_verified_update_package_is_saved_atomically_and_retry_safely():
     assert "os.fsync(handle.fileno())" in download
     assert "os.replace(temporary, target)" in download
     assert "temporary.unlink(missing_ok=True)" in download
+
+
+def test_windows_update_installer_exit_and_version_are_verified_before_restart():
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    launcher = app[app.index("def _launch_downloaded_update"):app.index("def _shutdown_background_workers")]
+    assert "$setup.WaitForExit();" in launcher
+    assert "$setup.ExitCode -ne 0" in launcher
+    assert ".VersionInfo.ProductVersion" in launcher
+    assert "Installed version verification failed" in launcher
+    assert "update-install.log" in launcher
+    assert "Start-Process -FilePath " in launcher
+    assert "Installation will be verified before IPVerity restarts." in launcher
