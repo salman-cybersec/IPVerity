@@ -57,7 +57,7 @@ from ipverity.services.credentials import (
     save_private_device_token, get_private_device_token, delete_private_device_token,
     save_provider_key, get_provider_key, delete_provider_key,
 )
-from ipverity.services.ffraud import lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key
+from ipverity.services.ffraud import (\n    lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key,\n    validate_email_address, check_email_domain,\n)
 from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import (
     answer_support_question, requires_human_support, detect_support_language,
@@ -2413,8 +2413,10 @@ class FFraudEmailWorker(QObject):
 
     def run(self) -> None:
         try:
-            from ipverity.services.ffraud import lookup_email
-            self.finished.emit(lookup_email(self.email, api_key=self.api_key, timeout=10.0))
+            from ipverity.services.ffraud import lookup_email, check_email_domain
+            result = lookup_email(self.email, api_key=self.api_key, timeout=10.0)
+            result.update(check_email_domain(self.email, timeout=5.0))
+            self.finished.emit(result)
         except Exception as exc:
             self.failed.emit(str(exc)[:220])
 
@@ -7195,6 +7197,10 @@ class MainWindow(QMainWindow):
         self.ffraud_email_check_button = QPushButton("Check email intelligence")
         self.ffraud_email_check_button.clicked.connect(self.start_ffraud_email_lookup)
         panel_layout.addWidget(self.ffraud_email_check_button)
+        self.ffraud_email_export_button = QPushButton("Export result CSV")
+        self.ffraud_email_export_button.setEnabled(False)
+        self.ffraud_email_export_button.clicked.connect(self.export_ffraud_email_result)
+        panel_layout.addWidget(self.ffraud_email_export_button)
 
         self.ffraud_email_status = QLabel(
             "Available public checks run automatically. Additional intelligence may be available when a provider is connected. "
@@ -7220,9 +7226,10 @@ class MainWindow(QMainWindow):
         return page
 
     def start_ffraud_email_lookup(self) -> None:
-        email = self.ffraud_email_input.text().strip()
-        if not email or "@" not in email or email.count("@") != 1 or any(ch.isspace() for ch in email):
-            self.ffraud_email_status.setText("Enter a valid email address.")
+        try:
+            email = validate_email_address(self.ffraud_email_input.text())
+        except ValueError as exc:
+            self.ffraud_email_status.setText(str(exc))
             return
         try:
             api_key = get_ffraud_key()
@@ -7239,7 +7246,7 @@ class MainWindow(QMainWindow):
     def show_ffraud_email_result(self, result: dict[str, Any]) -> None:
         self._last_email_result = dict(result)
         self.ffraud_email_check_button.setEnabled(True)
-        self.ffraud_email_status.setText("Email intelligence check completed.")
+        self.ffraud_email_export_button.setEnabled(True)\n        self.ffraud_email_status.setText("Email intelligence and domain checks completed. DNS results may be unavailable when offline.")
         while self.ffraud_email_result_layout.count():
             item = self.ffraud_email_result_layout.takeAt(0)
             widget = item.widget()
@@ -7269,6 +7276,35 @@ class MainWindow(QMainWindow):
         source = QLabel("Source: IPVerity email intelligence")
         source.setObjectName("muted")
         self.ffraud_email_result_layout.addWidget(source)
+
+    def export_ffraud_email_result(self) -> None:
+        result = getattr(self, "_last_email_result", None)
+        if not isinstance(result, dict) or not result:
+            self.ffraud_email_status.setText("Run an email check before exporting its result.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export email validation result", "IPVerity-Email-Result.csv",
+            "CSV files (*.csv)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".csv"):
+            path += ".csv"
+        row = {
+            "email": result.get("email", self.ffraud_email_input.text().strip()),
+            "domain": result.get("email_domain", ""),
+            "status": result.get("mx_status", "Unverified"),
+            "detail": "; ".join(
+                f"{key.replace('_', ' ')}: {value}"
+                for key, value in result.items()
+                if key not in {"email", "email_domain", "provider", "status", "source_url", "success"}
+                and not isinstance(value, (dict, list, tuple))
+            )[:1000],
+        }
+        self._start_report_export(
+            "email_csv", [row], path,
+            "Email validation result exported: {count} record · {path}",
+        )
 
     def show_ffraud_email_error(self, message: str) -> None:
         self.ffraud_email_check_button.setEnabled(True)
