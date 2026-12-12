@@ -1275,7 +1275,7 @@ def test_news_listing_renders_optional_thumbnails_and_full_report_has_fixed_acti
     assert "image_data" in listing
     assert "IMAGE UNAVAILABLE" in listing
     assert "base64.b64decode(image_data, validate=True)" in listing
-    assert "KeepAspectRatioByExpanding" in listing
+    assert "Qt.AspectRatioMode.KeepAspectRatio," in listing
     assert "ThreadPoolExecutor(max_workers=4)" in worker
     assert "executor.map(fetch_image, entries)" in worker
     assert 'entry["image_data"] = image_data' in worker
