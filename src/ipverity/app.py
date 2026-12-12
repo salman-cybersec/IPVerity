@@ -3323,14 +3323,32 @@ class MainWindow(QMainWindow):
         worker = self._update_download_worker
         if worker is not None and worker.isRunning():
             return
+        self._pending_update_version = str(version)
+        self._pending_update_checksum = str(checksum)
         worker = _UpdateDownloadWorker(token, version, checksum, self)
         self._update_download_worker = worker
         worker.succeeded.connect(self._launch_downloaded_update)
-        worker.failed.connect(lambda message: QMessageBox.warning(self, "Update download failed", message))
+        worker.failed.connect(self._handle_update_download_failure)
         worker.finished.connect(lambda: setattr(self, "_update_download_worker", None))
         worker.finished.connect(worker.deleteLater)
         self.statusBar().showMessage("Downloading and verifying IPVerity " + version + "…")
         worker.start()
+
+    def _handle_update_download_failure(self, message: str) -> None:
+        """Offer a safe retry after a failed download or checksum validation."""
+        self.statusBar().showMessage("Update download failed. Your installed version has not been changed.")
+        answer = QMessageBox.question(
+            self,
+            "Update download failed",
+            str(message)[:500] + "\\n\\nNo installer was launched. Would you like to retry the download?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            version = str(getattr(self, "_pending_update_version", ""))
+            checksum = str(getattr(self, "_pending_update_checksum", ""))
+            if version and checksum:
+                self._start_update_download(version, checksum)
 
     def _launch_downloaded_update(self, installer_path: str) -> None:
         try:

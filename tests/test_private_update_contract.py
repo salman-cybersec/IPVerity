@@ -93,3 +93,22 @@ def test_customer_release_history_is_authenticated_and_bounded():
     assert "class _UpdateHistoryWorker(QThread)" in app
     assert "show_update_release_history" in app
     assert '"_update_history_worker"' in app
+
+
+
+def test_update_download_failure_offers_retry_and_preserves_installed_version():
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert "def _handle_update_download_failure(self, message: str)" in app
+    assert "Would you like to retry the download?" in app
+    assert "self._start_update_download(version, checksum)" in app
+    assert "No installer was launched." in app
+
+
+def test_verified_update_package_is_saved_atomically_and_retry_safely():
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    download = service[service.index("def download_update_installer"): ]
+    assert 'target_dir = Path(tempfile.gettempdir()) / "IPVerity" / "updates"' in download
+    assert 'temporary = target.with_name(target.name + ".part")' in download
+    assert "os.fsync(handle.fileno())" in download
+    assert "os.replace(temporary, target)" in download
+    assert "temporary.unlink(missing_ok=True)" in download
