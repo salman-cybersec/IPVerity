@@ -3170,11 +3170,17 @@ class MainWindow(QMainWindow):
         self._news_timer.start()
         self.start_news_refresh()
 
-    def _check_for_updates(self) -> None:
-        """Check for a private update at startup and periodically when online."""
+    def check_for_updates_manually(self) -> None:
+        """Run an on-demand update check even when automatic checks are disabled."""
+        self._check_for_updates(manual=True)
+
+    def _check_for_updates(self, manual: bool = False) -> None:
+        """Check the private update channel without blocking the desktop UI."""
         if not self._policy_is_accepted():
+            if manual:
+                self.settings_status.setText("Accept the current Privacy Notice and Terms before checking updates.")
             return
-        if not self.preferences.get("update_checks_enabled", True):
+        if not manual and not self.preferences.get("update_checks_enabled", True):
             return
         if getattr(self, "_is_shutting_down", False):
             return
@@ -3183,21 +3189,38 @@ class MainWindow(QMainWindow):
             return
         try:
             token = get_private_device_token()
-        except Exception:
+        except Exception as exc:
+            if manual:
+                self.settings_status.setText("Update check unavailable: " + str(exc)[:180])
             return
         if not token:
+            if manual:
+                self.settings_status.setText("Activate this PC to check for private software updates.")
             return
+        if manual:
+            self.check_updates_button.setEnabled(False)
+            self.settings_status.setText("Checking for IPVerity updates securely…")
         worker = _UpdateCheckWorker(token, self)
         self._update_check_worker = worker
-        worker.succeeded.connect(self._handle_update_check)
-        worker.failed.connect(lambda _message: None)  # Offline checks are intentionally quiet.
+        worker.succeeded.connect(lambda result, is_manual=manual: self._handle_update_check(result, manual=is_manual))
+        worker.failed.connect(lambda message, is_manual=manual: self._manual_update_check_failed(message) if is_manual else None)
         worker.finished.connect(lambda: setattr(self, "_update_check_worker", None))
+        worker.finished.connect(lambda: self.check_updates_button.setEnabled(True) if hasattr(self, "check_updates_button") else None)
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
-    def _handle_update_check(self, result: dict) -> None:
+    def _manual_update_check_failed(self, message: str) -> None:
+        if hasattr(self, "settings_status"):
+            self.settings_status.setText("Update check failed: " + str(message)[:180])
+
+    def _handle_update_check(self, result: dict, manual: bool = False) -> None:
         if not result.get("available"):
+            if manual:
+                current = str(result.get("version") or APP_VERSION)
+                self.settings_status.setText("You are using the latest available version (" + current + ").")
             return
+        if manual:
+            self.settings_status.setText("A new IPVerity release is available. Review the update prompt.")
         version = str(result.get("version") or "")
         if not version or version == self._last_update_prompted_version:
             return
@@ -8000,7 +8023,12 @@ class MainWindow(QMainWindow):
 
         self.update_checks_setting = QCheckBox("Check for updates automatically")
         self.update_checks_setting.setChecked(bool(self.preferences.get("update_checks_enabled", True)))
+        update_actions = QHBoxLayout()
+        self.check_updates_button = QPushButton("Check for updates now")
+        self.check_updates_button.clicked.connect(self.check_for_updates_manually)
+        update_actions.addWidget(self.check_updates_button)
         app_form.addRow("Software updates", self.update_checks_setting)
+        app_form.addRow("Manual check", update_actions)
         self.notifications_setting = QCheckBox("Show in-app support notifications")
         self.notifications_setting.setChecked(bool(self.preferences.get("notifications_enabled", True)))
         app_form.addRow("Notifications", self.notifications_setting)

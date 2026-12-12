@@ -13,7 +13,7 @@ def test_settings_page_exposes_application_controls_and_privacy_safe_history_cle
     assert 'Clear lookup and proxy history' in source
     assert 'License & device' in source
     assert 'device_fingerprint()' in source
-    assert 'if not self.preferences.get("update_checks_enabled", True):' in source
+    assert 'if not manual and not self.preferences.get("update_checks_enabled", True):' in source
     assert 'if not self.preferences.get("notifications_enabled", True):' in source
     assert 'if not self.preferences.get("notification_sound_enabled", True):' in source
     assert '"update_checks_enabled": True' in preferences
