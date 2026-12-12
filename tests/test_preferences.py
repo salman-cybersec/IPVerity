@@ -87,3 +87,30 @@ def test_policy_acceptance_version_is_bounded_and_unknown_fields_stay_private():
     })
     assert safe["policy_accepted_version"] == "x" * 80
     assert "activation_key" not in safe
+
+
+def test_update_and_notification_preferences_default_enabled_and_round_trip(tmp_path):
+    from ipverity.preferences import load_preferences, save_preferences
+
+    path = tmp_path / "preferences.json"
+    saved = save_preferences({
+        "update_checks_enabled": False,
+        "notifications_enabled": False,
+        "notification_sound_enabled": False,
+    }, path)
+    assert saved["update_checks_enabled"] is False
+    assert saved["notifications_enabled"] is False
+    assert saved["notification_sound_enabled"] is False
+    loaded = load_preferences(path)
+    assert loaded["update_checks_enabled"] is False
+    assert loaded["notifications_enabled"] is False
+    assert loaded["notification_sound_enabled"] is False
+
+
+def test_update_and_notification_preferences_default_to_enabled():
+    from ipverity.preferences import validate_preferences
+
+    value = validate_preferences({})
+    assert value["update_checks_enabled"] is True
+    assert value["notifications_enabled"] is True
+    assert value["notification_sound_enabled"] is True
