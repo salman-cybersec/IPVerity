@@ -7249,7 +7249,8 @@ class MainWindow(QMainWindow):
     def show_ffraud_email_result(self, result: dict[str, Any]) -> None:
         self._last_email_result = dict(result)
         self.ffraud_email_check_button.setEnabled(True)
-        self.ffraud_email_export_button.setEnabled(True)\n        self.ffraud_email_status.setText("Email intelligence and domain checks completed. DNS results may be unavailable when offline.")
+        self.ffraud_email_export_button.setEnabled(True)
+        self.ffraud_email_status.setText("Email intelligence and domain checks completed. DNS results may be unavailable when offline.")
         while self.ffraud_email_result_layout.count():
             item = self.ffraud_email_result_layout.takeAt(0)
             widget = item.widget()
