@@ -143,6 +143,28 @@ def submit_contact_message(payload: dict) -> dict:
     }, timeout=25.0)
 
 
+def register_support_ticket(ticket: dict, *, device_token: str) -> dict:
+    """Register an open support ticket without sending or storing its transcript."""
+    if not isinstance(ticket, dict) or not device_token:
+        raise ValueError("An authenticated support ticket is required.")
+    required = ("ticket_id", "full_name", "email", "opened_at")
+    if any(not isinstance(ticket.get(key), str) or not ticket[key].strip() for key in required):
+        raise ValueError("Ticket ID, customer name, email and opened time are required.")
+    if len(ticket["ticket_id"]) > 64 or len(ticket["full_name"]) > 100 or len(ticket["email"]) > 254:
+        raise ValueError("Support ticket details exceed the allowed length.")
+    return _request(
+        "POST", "/v1/support/tickets/open", token=device_token,
+        payload={
+            "ticket_id": ticket["ticket_id"].strip(),
+            "full_name": ticket["full_name"].strip(),
+            "email": ticket["email"].strip(),
+            "phone": str(ticket.get("phone") or "").strip()[:24],
+            "opened_at": ticket["opened_at"].strip(),
+        },
+        timeout=12.0,
+    )
+
+
 def send_support_email(ticket: dict, *, device_token: str) -> dict:
     """Deliver one complete support transcript for a closed ticket under the accepted Privacy & Terms policy."""
     if not isinstance(ticket, dict):
