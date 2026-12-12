@@ -9018,7 +9018,15 @@ class MainWindow(QMainWindow):
             "# Supports URI, IP:PORT, USER:PASS@HOST:PORT, HOST:PORT:USER:PASS and IPv6"
         )
         self.proxy_input.setMinimumHeight(130)
+        self.proxy_input.setAccessibleName("Authorized proxy endpoints, one per line")
         layout.addWidget(self.proxy_input)
+        self.proxy_input_summary = QLabel(
+            "0 non-empty entries detected · plan and service limits are checked before starting."
+        )
+        self.proxy_input_summary.setObjectName("muted")
+        self.proxy_input_summary.setAccessibleName("Bulk proxy input entry count")
+        layout.addWidget(self.proxy_input_summary)
+        self.proxy_input.textChanged.connect(self._update_proxy_input_summary)
 
         controls.addWidget(QLabel("Default protocol"))
         self.proxy_default_protocol = QComboBox()
@@ -9103,52 +9111,78 @@ class MainWindow(QMainWindow):
         self.proxy_export_button = QPushButton("Export CSV")
         self.proxy_export_button.setEnabled(False)
         self.proxy_export_button.clicked.connect(self.export_proxy_csv)
-        controls.addWidget(self.proxy_export_button)
+        actions_layout.addWidget(self.proxy_export_button, 0, 0)
         self.proxy_working_export_button = QPushButton("Export Working CSV")
         self.proxy_working_export_button.setEnabled(False)
         self.proxy_working_export_button.clicked.connect(self.export_working_proxy_csv)
-        controls.addWidget(self.proxy_working_export_button)
+        actions_layout.addWidget(self.proxy_working_export_button, 0, 1)
         self.proxy_quality_export_button = QPushButton("Export Good+ CSV")
         self.proxy_quality_export_button.setEnabled(False)
         self.proxy_quality_export_button.clicked.connect(self.export_quality_proxy_csv)
-        controls.addWidget(self.proxy_quality_export_button)
+        actions_layout.addWidget(self.proxy_quality_export_button, 0, 2)
         self.proxy_quality_pdf_button = QPushButton("Export Good+ PDF")
         self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_quality_pdf_button.clicked.connect(self.export_quality_proxy_pdf)
-        controls.addWidget(self.proxy_quality_pdf_button)
+        actions_layout.addWidget(self.proxy_quality_pdf_button, 1, 0)
         self.proxy_output_format = QComboBox()
         self.proxy_output_format.addItems(["Original format", "URI", "user:pass@host:port", "host:port:user:pass"])
         self.proxy_output_format.setToolTip("Choose the output format used when copying or exporting working proxies.")
-        controls.addWidget(self.proxy_output_format)
+        actions_layout.addWidget(self.proxy_output_format, 1, 1)
         self.proxy_copy_working_button = QPushButton("Copy Working Proxies")
         self.proxy_copy_working_button.setEnabled(False)
         self.proxy_copy_working_button.setToolTip("Copy only the currently filtered working proxies in the selected output format.")
         self.proxy_copy_working_button.clicked.connect(self.copy_working_proxies_to_clipboard)
-        controls.addWidget(self.proxy_copy_working_button)
+        actions_layout.addWidget(self.proxy_copy_working_button, 1, 2)
         self.proxy_adspower_export_button = QPushButton("Export Working TXT")
         self.proxy_adspower_export_button.setEnabled(False)
         self.proxy_adspower_export_button.setToolTip(
             "Export filtered working proxies in their original input format."
         )
         self.proxy_adspower_export_button.clicked.connect(self.export_working_proxies_adspower)
-        controls.addWidget(self.proxy_adspower_export_button)
+        actions_layout.addWidget(self.proxy_adspower_export_button, 2, 0)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
-        controls.addWidget(self.proxy_failed_export_button)
+        actions_layout.addWidget(self.proxy_failed_export_button, 2, 1)
         self.proxy_failure_summary_button = QPushButton("Export Failure Summary CSV")
         self.proxy_failure_summary_button.setEnabled(False)
         self.proxy_failure_summary_button.clicked.connect(self.export_proxy_failure_summary_csv)
-        controls.addWidget(self.proxy_failure_summary_button)
+        actions_layout.addWidget(self.proxy_failure_summary_button, 2, 2)
         self.proxy_failed_pdf_button = QPushButton("Export Failed PDF")
         self.proxy_failed_pdf_button.setEnabled(False)
         self.proxy_failed_pdf_button.clicked.connect(self.export_failed_proxy_pdf)
-        controls.addWidget(self.proxy_failed_pdf_button)
+        actions_layout.addWidget(self.proxy_failed_pdf_button, 3, 0)
+        actions_widget = QWidget()
+        actions_layout = QGridLayout(actions_widget)
+        actions_layout.setContentsMargins(4, 4, 4, 4)
+        actions_layout.setHorizontalSpacing(8)
+        actions_layout.setVerticalSpacing(8)
+
         self.proxy_pdf_button = QPushButton("Export PDF")
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
-        controls.addWidget(self.proxy_pdf_button)
+        actions_layout.addWidget(self.proxy_pdf_button, 3, 1)
+
+        actions_panel = QFrame()
+        actions_panel.setObjectName("panel")
+        actions_panel_layout = QVBoxLayout(actions_panel)
+        actions_panel_layout.setContentsMargins(10, 6, 10, 6)
+        actions_heading = QLabel("Export & copy results")
+        actions_heading.setObjectName("muted")
+        actions_panel_layout.addWidget(actions_heading)
+        actions_panel_layout.addWidget(actions_widget)
+
+        export_scroll = QScrollArea()
+        export_scroll.setObjectName("proxyExportScrollArea")
+        export_scroll.setAccessibleName("Scrollable bulk proxy export and copy controls")
+        export_scroll.setWidgetResizable(True)
+        export_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        export_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        export_scroll.setMaximumHeight(190)
+        export_scroll.setWidget(actions_panel)
+
         layout.addLayout(controls)
+        layout.addWidget(export_scroll)
 
         self.proxy_status = QLabel("Ready — only test proxies you are authorized to assess.")
         self.proxy_status.setObjectName("muted")
@@ -10805,6 +10839,15 @@ class MainWindow(QMainWindow):
         self.auth_proxy_password.clear()
         self.auth_proxy_status.setText(
             "Authenticated endpoint added to this workspace. It was not added to Bulk Proxy Checker."
+        )
+
+    def _update_proxy_input_summary(self, *_args: Any) -> None:
+        """Refresh the visible count without starting proxy checks or network work."""
+        raw = self.proxy_input.toPlainText()
+        count = count_proxy_batch_entries(raw)
+        self.proxy_input_summary.setText(
+            f"{count:,} non-empty entries detected · hard maximum 5,000; "
+            "plan and service limits are checked before starting."
         )
 
     def start_proxy_check(self, resume: bool = False) -> None:
