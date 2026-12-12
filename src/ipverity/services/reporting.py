@@ -962,6 +962,89 @@ def export_ip_lookup_history_csv(results: list[dict[str, Any]], path: str | Path
     return count
 
 
+
+
+def export_ip_lookup_history_pdf(results: list[dict[str, Any]], path: str | Path) -> int:
+    """Write a branded, credential-safe PDF summary for filtered IP lookup history."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import Paragraph as _ReportParagraph
+    from xml.sax.saxutils import escape
+
+    safe_rows = [_safe_ip_lookup_report(item) for item in results if isinstance(item, dict)]
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    document = SimpleDocTemplate(
+        str(destination), pagesize=landscape(A4), rightMargin=12 * mm,
+        leftMargin=12 * mm, topMargin=14 * mm, bottomMargin=14 * mm,
+        title="IPVerity Lookup History Report", author="CypherX Samii",
+        pageCompression=0,
+    )
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="HistoryCell", parent=styles["BodyText"], fontSize=7, leading=8))
+    styles.add(ParagraphStyle(name="HistorySmall", parent=styles["BodyText"], fontSize=8, leading=10))
+    def cell(value: Any) -> Any:
+        text_value = pdf_compatible_text(value if value not in (None, "") else "—")
+        return _ReportParagraph(escape(text_value), styles["HistoryCell"])
+
+    scores = []
+    for item in safe_rows:
+        try:
+            score = int(item.get("risk_score"))
+            if 0 <= score <= 100:
+                scores.append(score)
+        except (TypeError, ValueError):
+            pass
+    levels: dict[str, int] = {}
+    for item in safe_rows:
+        level = str(item.get("risk_level") or "Unrated")
+        levels[level] = levels.get(level, 0) + 1
+    story = [
+        _ReportParagraph("<b>IPVerity</b>  |  <font color='#64748b'>CypherX Samii</font>", styles["Title"]),
+        _ReportParagraph("Detailed IP lookup history and risk analysis", styles["Heading2"]),
+        _ReportParagraph(
+            f"Records: {len(safe_rows)}  |  Average risk: "
+            f"{round(sum(scores) / len(scores)) if scores else 'Not rated'}  |  "
+            f"Risk levels: {escape(', '.join(f'{key}: {value}' for key, value in sorted(levels.items())) or 'None')}",
+            styles["HistorySmall"],
+        ),
+        Spacer(1, 5 * mm),
+    ]
+    data = [[cell("Checked at"), cell("IP"), cell("Location"), cell("ISP / Organization"),
+             cell("Risk"), cell("Risk summary / analysis")]]
+    for item in safe_rows:
+        location = ", ".join(str(item.get(key)) for key in ("city", "region", "country") if item.get(key))
+        risk_details = " | ".join(
+            str(item.get(key)) for key in ("risk_summary", "risk_reasons", "risk_evidence_notes")
+            if item.get(key)
+        ) or "No additional risk analysis recorded"
+        data.append([
+            cell(item.get("checked_at")), cell(item.get("ip")), cell(location),
+            cell(item.get("isp") or item.get("organization")),
+            cell(f"{item.get('risk_score') or '—'} / {item.get('risk_level') or 'Unrated'}"),
+            cell(risk_details[:1600]),
+        ])
+    table = Table(data, repeatRows=1, colWidths=[30*mm, 25*mm, 38*mm, 42*mm, 25*mm, 105*mm])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#111827")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(table)
+    document.build(story)
+    validate_pdf_file(destination)
+    return len(safe_rows)
+
+
 PROXY_ANALYTICS_FIELDS = (
     "record_type", "date", "country", "asn", "network", "total",
     "working", "failed", "unknown", "working_percent", "failed_percent",
