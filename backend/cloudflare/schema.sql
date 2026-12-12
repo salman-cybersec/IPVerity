@@ -89,3 +89,12 @@ CREATE TABLE IF NOT EXISTS app_releases (
   is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1))
 );
 CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active, published_at DESC);
+
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+  message_id TEXT PRIMARY KEY, customer_name TEXT NOT NULL, customer_email TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, message TEXT NOT NULL,
+  delivery_status TEXT NOT NULL CHECK (delivery_status IN ('sending','sent','failed')),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at DESC);
