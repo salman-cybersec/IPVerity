@@ -98,8 +98,59 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
 .toolbar input{flex:1 1 220px;min-width:0}.toolbar select{flex:1 1 140px;min-width:0}
 @media(max-width:760px){main{margin:14px auto;padding:0 12px}.top{align-items:center}.top h1{font-size:22px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.stat{padding:12px}.stat strong{font-size:21px}.panel{padding:16px;margin:12px 0;border-radius:12px}.formgrid{grid-template-columns:1fr;gap:8px}.formgrid button{min-height:46px}.toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px}.toolbar input{grid-column:1/-1;max-width:none;width:100%}.toolbar select{max-width:none;width:100%}.toolbar button{min-height:42px}.top #logout{min-height:42px;padding:10px 13px}}
 @media(max-width:420px){main{padding:0 10px}.top{align-items:flex-start}.top h1{font-size:20px}.top .muted{font-size:12px}.grid{gap:7px}.stat{padding:10px}.stat strong{font-size:19px}.panel{padding:13px}.toolbar{grid-template-columns:1fr}.toolbar input{grid-column:auto}.tablewrap table{min-width:940px}.actions button{min-height:36px}.key{font-size:11px}}
+
+/* Owner dashboard visual refresh — presentation only; existing API and controls stay intact. */
+:root{color-scheme:light;--ink:#17172b;--muted:#77798d;--line:#e8e8f2;--purple:#5b45ed;--purple2:#8272ff;--surface:#fff;--navy:#17172d}
+body{background:linear-gradient(135deg,#f4f3ff 0%,#f8f9ff 48%,#f1f4fb 100%);color:var(--ink);font-family:Inter,"Segoe UI",Arial,sans-serif}
+main{width:min(1480px,100%);max-width:1480px;margin:22px auto;padding:0 clamp(14px,2.5vw,34px)}
+main>.top:first-child{background:rgba(255,255,255,.9);border:1px solid #ecebf6;border-radius:22px;padding:20px 24px;box-shadow:0 12px 38px #30256a0c;position:relative}
+main>.top:first-child h1{font-size:clamp(22px,2.1vw,30px);font-weight:800;letter-spacing:-.7px;color:#17172d}
+main>.top:first-child .muted{font-size:13px;color:#77798d}
+#logout{border:0;border-radius:999px;background:#f1efff;color:#5140d7;padding:11px 18px}
+#status{margin:12px 4px;padding:8px 12px;border-radius:10px}
+#workspace{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;margin-top:12px}
+#workspace>.panel,#workspace>.grid{grid-column:span 12;margin:0;min-width:0}
+#workspace>.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.panel{background:rgba(255,255,255,.96);border:1px solid #e9e8f2;border-radius:20px;padding:22px;box-shadow:0 8px 28px #24204a0a}
+.panel h2{font-size:18px;font-weight:800;letter-spacing:-.25px;color:#20203a}
+.panel .muted{color:#77798d;line-height:1.55}
+.stat{background:linear-gradient(145deg,#fff 0%,#f6f4ff 100%);border:1px solid #e8e5ff;border-radius:18px;padding:18px 20px;min-height:106px}
+.stat strong{font-size:29px;color:#5946e9;letter-spacing:-1px}
+label{color:#37364f;font-size:12px;font-weight:750}
+input,select{border:1px solid #e0e1ed;border-radius:11px;background:#fbfbfe;padding:12px 14px;min-height:44px;color:#24243c}
+input:focus,select:focus{outline:3px solid #e9e5ff;border-color:#8879f7}
+button{border:1px solid #e1e1ee;border-radius:11px;padding:10px 14px;background:#fff;color:#37364f;transition:background .15s,border-color .15s,transform .15s}
+button:hover{border-color:#a79cff;background:#f7f5ff}
+button.primary,.unlock-button{background:linear-gradient(110deg,#5742e8,#8068ff);border:0;color:#fff;box-shadow:0 7px 18px #624ce52b}
+button.primary:hover,.unlock-button:hover{background:linear-gradient(110deg,#4935d5,#7159f4)}
+.formgrid{gap:14px}
+.toolbar{align-items:center}
+.tablewrap{border:1px solid #e9e8f2;border-radius:14px;background:#fff}
+table{min-width:980px}
+th{background:#f7f6fc;color:#68677d;font-weight:750;letter-spacing:.2px;text-transform:uppercase;font-size:10px}
+td{color:#39394f}
+tr:hover td{background:#faf9ff}
+.pill{border-radius:999px;padding:5px 10px;font-weight:700}
+#publisherPanel{background:linear-gradient(120deg,#fff 0%,#f8f7ff 100%)}
+#publisherPanel>.top{align-items:flex-start}
+#publisherPanel #activeRelease{background:#eeebff;color:#5742df;padding:8px 12px}
+#supportPanel,#activityPanel{background:#19192f;color:#fff;border-color:#272747}
+#supportPanel h2,#activityPanel h2{color:#fff}
+#supportPanel .muted,#activityPanel .muted{color:#b7b6cb}
+#supportPanel .tablewrap,#activityPanel .tablewrap{background:#20203b;border-color:#383854}
+#supportPanel th,#activityPanel th{background:#292946;color:#d4d2e8}
+#supportPanel td,#activityPanel td{color:#f0effb;border-color:#383854}
+#supportPanel tr:hover td,#activityPanel tr:hover td{background:#292946}
+#supportPanel button,#activityPanel button{background:#30304e;border-color:#48486a;color:#fff}
+#supportPanel .pill.active,#activityPanel .pill.active{background:#d8f7e5;color:#17643b}
+#supportPanel .pill.unused,#activityPanel .pill.unused{background:#e8e4ff;color:#4f3bc9}
+#supportPanel .pill.expired,#activityPanel .pill.expired{background:#ffe4e4;color:#a22b2b}
+#supportPanel input,#supportPanel select,#activityPanel input,#activityPanel select{background:#252541;border-color:#454563;color:#fff}
+.key{font-size:12px}
+@media(max-width:760px){main{margin:12px auto}main>.top:first-child{padding:16px;border-radius:16px}#workspace{gap:11px}#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.panel{padding:15px;border-radius:15px}.stat{min-height:90px;padding:13px}.stat strong{font-size:23px}}
+@media(max-width:420px){#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat strong{font-size:20px}}
 </style></head><body><main>
-<div class="top"><div><h1>IPVerity License &amp; Publisher Dashboard</h1><div class="muted">CypherX Samii Company · Owner control center · licenses, releases and updates</div></div><button id="logout">Sign out</button></div>
+<div class="top"><div><div style="font-size:11px;letter-spacing:2px;font-weight:850;color:#6755e8;margin-bottom:5px">DEVELOPER &amp; OWNER · CypherX Samii Company</div><h1>IPVerity Owner Control Center</h1><div class="muted">Manage activation keys, customer licenses, software releases and support from one secure workspace.</div></div><button id="logout">Sign out</button></div>
 <div id="status" class="status-message" role="status" aria-live="polite"></div>\n<div id="workspace">
 <section class="panel" id="publisherPanel">
  <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer to the managed GitHub Releases channel. Activated IPVerity users are checked through the license-protected update service.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
@@ -150,6 +201,19 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
  <div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Date / time</th><th>Event</th><th>Customer</th><th>Key ending</th><th>Plan</th><th>Status</th><th>Device / details</th></tr></thead><tbody id="activityRows"><tr><td colspan="7" class="muted">Loading activity…</td></tr></tbody></table></div>
  <div class="top" style="margin-top:12px"><span id="activityPageLabel" class="muted">Page 1 of 1</span><div class="actions"><button id="activityPrev" disabled>Previous</button><button id="activityNext" disabled>Next</button></div></div>
 </section>
+<section class="panel" aria-labelledby="ownerAboutTitle">
+<h2 id="ownerAboutTitle">About the Developer &amp; Owner</h2>
+<div class="muted" style="max-width:900px;line-height:1.75">
+<p><strong>Salman Afzal</strong> is the Developer &amp; Owner of IPVerity and CypherX Samii, an IT solutions and cybersecurity-focused brand serving clients in Pakistan and internationally. He is a cybersecurity-focused developer and technology professional, focused on building practical, reliable digital products and helping businesses build, secure and grow their online presence.</p>
+<p>His professional interests include cybersecurity, security operations (SIEM), Linux and Kali Linux, web application security, penetration-testing fundamentals, Burp Suite, MITRE ATT&amp;CK and the OWASP Top 10. He continues to develop his technical skills through hands-on labs and structured cybersecurity learning.</p>
+<p>Alongside cybersecurity, his work and service areas include web and app development, custom software, digital marketing, graphic design, UI/UX and AI automation. He has freelance digital-marketing experience and is developing products with a focus on usability, security and dependable performance.</p>
+<p><strong>Professional focus:</strong> Developer &amp; Owner · Cybersecurity Expert · IT Solutions · Digital Product Development</p>
+<p><strong>Company:</strong> CypherX Samii</p>
+<p><strong>Email:</strong> <a href="mailto:cypherXsamii@gmail.com">cypherXsamii@gmail.com</a></p>
+<p><strong>Telegram:</strong> @cypherxsamii</p>
+<p><strong>Facebook:</strong> CypherX Samii Solution</p>
+<p><strong>LinkedIn:</strong> <a href="https://www.linkedin.com/company/cypherx-samii" target="_blank" rel="noopener noreferrer">CypherX Samii on LinkedIn</a></p>
+</div></section>
 </div></main>
 <script>
 let licenses=[];
