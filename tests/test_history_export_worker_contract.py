@@ -47,3 +47,12 @@ def test_history_export_worker_is_parented_and_prevents_duplicate_exports():
     assert "end_date, path, self" in starter
     assert "worker.start()" in starter
     assert "worker.finished.connect" in starter
+
+
+def test_lookup_history_pdf_export_is_run_by_history_worker():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    worker = source.split("class _HistoryExportWorker", 1)[1].split(
+        "def _write_custom_report_file", 1
+    )[0]
+    assert 'self.export_kind == "lookup_pdf"' in worker
+    assert "export_ip_lookup_history_pdf(rows, self.path)" in worker

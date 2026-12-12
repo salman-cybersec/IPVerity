@@ -610,3 +610,25 @@ def test_atomic_pdf_path_does_not_replace_existing_file_on_invalid_output(tmp_pa
         with atomic_pdf_path(destination) as temporary:
             temporary.write_bytes(b"not-a-pdf")
     assert destination.read_bytes() == b"existing-valid-file"
+
+
+def test_ip_lookup_history_pdf_contains_branded_risk_summary_without_secrets(tmp_path):
+    from ipverity.services.reporting import export_ip_lookup_history_pdf
+
+    path = tmp_path / "lookup-history.pdf"
+    records = [
+        {
+            "ip": "8.8.8.8", "country": "United States", "city": "Mountain View",
+            "isp": "Example ISP", "risk_score": 18, "risk_level": "low",
+            "risk_summary": "Low observed risk", "risk_reasons": ["No proxy indicators"],
+            "checked_at": "2026-12-12T10:00:00Z",
+            "api_key": "must-never-appear", "raw_payload": {"secret": "must-never-appear"},
+        },
+        {"ip": "1.1.1.1", "country": "Australia", "risk_score": 72,
+         "risk_level": "high", "risk_summary": "Elevated indicators"},
+    ]
+    assert export_ip_lookup_history_pdf(records, path) == 2
+    content = path.read_bytes()
+    assert content.startswith(b"%PDF-")
+    assert b"must-never-appear" not in content
+    assert b"CypherX Samii" in content
