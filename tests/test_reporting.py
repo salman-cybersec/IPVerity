@@ -632,3 +632,19 @@ def test_ip_lookup_history_pdf_contains_branded_risk_summary_without_secrets(tmp
     assert content.startswith(b"%PDF-")
     assert b"must-never-appear" not in content
     assert b"CypherX Samii" in content
+
+
+def test_lookup_history_pdf_embeds_company_logo_asset(tmp_path):
+    from pathlib import Path
+    from ipverity.services.reporting import export_ip_lookup_history_pdf
+
+    asset = Path("src/ipverity/assets/cypherx-samii-logo.jpg.b64")
+    assert asset.is_file()
+    destination = tmp_path / "branded-history.pdf"
+    assert export_ip_lookup_history_pdf(
+        [{"ip": "8.8.8.8", "checked_at": "2026-12-12T10:00:00Z", "risk_score": 10}],
+        destination,
+    ) == 1
+    content = destination.read_bytes()
+    assert b"/Subtype /Image" in content
+    assert b"CypherX Samii" in content
