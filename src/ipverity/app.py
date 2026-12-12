@@ -4902,7 +4902,7 @@ class MainWindow(QMainWindow):
         heading = QLabel("Contact CypherX Samii Support")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        note = QLabel("Send a message directly to the support team. Do not include passwords, activation keys or API credentials.")
+        note = QLabel("Send a message directly to the support team. You can also email cypherxsamii@gmail.com. Do not include passwords, activation keys or API credentials.")
         note.setWordWrap(True)
         note.setObjectName("muted")
         layout.addWidget(note)
