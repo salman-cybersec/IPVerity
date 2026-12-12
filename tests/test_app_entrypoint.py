@@ -1832,10 +1832,11 @@ def test_bulk_proxy_ui_shows_live_entry_count_and_scrollable_export_actions():
     assert "count_proxy_batch_entries(raw)" in summary
     assert "hard maximum 5,000" in summary
     assert "plan and service limits are checked before starting" in summary
-    assert "export_actions = (" in proxy_ui
-    assert "controls.removeWidget(action_widget)" in proxy_ui
-    assert "QGridLayout(actions_widget)" in proxy_ui
-    assert "index // 3, index % 3" in proxy_ui
+    assert "actions_widget = QWidget()" in proxy_ui
+    assert "actions_layout = QGridLayout(actions_widget)" in proxy_ui
+    assert "controls.removeWidget(action_widget)" not in proxy_ui
+    assert "actions_layout.addWidget(self.proxy_export_button, 0, 0)" in proxy_ui
+    assert "actions_layout.addWidget(self.proxy_pdf_button, 3, 1)" in proxy_ui
     assert "export_scroll = QScrollArea()" in proxy_ui
     assert "setWidgetResizable(True)" in proxy_ui
     assert "setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)" in proxy_ui
