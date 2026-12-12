@@ -178,3 +178,12 @@ def test_human_contact_reply_contains_direct_contact_and_keeps_ticket_open():
     assert "+923393817860" in answer
     assert "cypherXSamii@gmail.com" in answer
     assert "ticket open" in answer
+
+def test_bare_yes_no_or_acknowledgement_never_marks_ticket_resolved():
+    for message in ("yes", "no", "ok", "okay", "haan", "nahi", "theek"):
+        assert customer_says_issue_resolved(message) is False
+
+
+def test_explicit_resolution_statement_still_marks_ticket_resolved():
+    for message in ("It is fixed now", "The issue is resolved", "Ab theek ho gaya"):
+        assert customer_says_issue_resolved(message) is True

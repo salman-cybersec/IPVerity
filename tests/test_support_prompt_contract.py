@@ -13,3 +13,6 @@ def test_online_support_keeps_messages_in_current_ticket_without_repeated_confir
     assert "Only a customer action on the explicit Start new support ticket button creates a new ticket." in prompt
     assert "Never treat a bare Yes or No as a request to create/close a ticket." in prompt
     assert "Do not repeatedly ask whether the issue is resolved after every answer." in prompt
+    assert "Never append a routine \"Was this helpful?\"" in prompt
+    assert "Do not present Yes/No choices or buttons as a standard ending." in prompt
+    assert "a bare \"yes\", \"no\", \"ok\", or similar short reply is never proof of resolution" in prompt
