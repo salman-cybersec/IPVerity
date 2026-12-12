@@ -728,15 +728,27 @@ async function ffraudRequest(url, apiKey, payload) {
   if (!data || typeof data !== "object" || data.success === false) throw new Error("FFraud returned an unusable response.");
   return data;
 }
-async function sendGmailSmtp(rawMessage, env) {
-  const host = env.IPVERITY_SMTP_HOST || "smtp.gmail.com";
-  const username = String(env.IPVERITY_SMTP_USERNAME || "").trim().toLowerCase();
+function validSupportEmail(value) {
+  const email = String(value || "").trim();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+async function sendSupportSmtp(rawMessage, env) {
+  const host = String(env.IPVERITY_SMTP_HOST || "smtp.gmail.com").trim();
+  const username = String(env.IPVERITY_SMTP_USERNAME || "").trim();
+  const sender = String(env.IPVERITY_SMTP_FROM || username).trim();
+  const recipient = String(env.IPVERITY_SUPPORT_RECIPIENT || "cypherxsamii@gmail.com").trim();
   const password = String(env.IPVERITY_SMTP_APP_PASSWORD || "").replace(/\s/g, "");
-  if (username !== "ipverityofficial@gmail.com") {
-    throw new Error("Gmail SMTP username must be ipverityofficial@gmail.com.");
+  const port = Number(env.IPVERITY_SMTP_PORT || 465);
+  if (!/^[A-Za-z0-9.-]{1,253}$/.test(host) || host.startsWith(".") || host.endsWith(".")) {
+    throw new Error("Support SMTP host is invalid. Set IPVERITY_SMTP_HOST to a hostname only.");
   }
-  if (!password) throw new Error("Gmail SMTP app password is not configured.");
-  const socket = connect({ hostname: host, port: 465 }, { secureTransport: "on" });
+  if (port !== 465) throw new Error("Support SMTP currently requires implicit TLS on port 465.");
+  if (!validSupportEmail(username) || !validSupportEmail(sender) || sender.toLowerCase() !== username.toLowerCase()) {
+    throw new Error("Support SMTP username and sender must be the same valid email address.");
+  }
+  if (!validSupportEmail(recipient)) throw new Error("Support notification recipient is not a valid email address.");
+  if (!password) throw new Error("Support SMTP app password is not configured.");
+  const socket = connect({ hostname: host, port }, { secureTransport: "on" });
   const reader = socket.readable.getReader();
   const writer = socket.writable.getWriter();
   const decoder = new TextDecoder();
@@ -752,13 +764,13 @@ async function sendGmailSmtp(rawMessage, env) {
         continue;
       }
       const chunk = await reader.read();
-      if (chunk.done) throw new Error("Gmail SMTP connection closed unexpectedly.");
+      if (chunk.done) throw new Error("Support SMTP connection closed unexpectedly.");
       buffer += decoder.decode(chunk.value, { stream: true });
     }
   }
   async function expect(codes) {
     const line = await readReply();
-    if (!codes.includes(Number(line.slice(0, 3)))) throw new Error("Gmail SMTP rejected the support email.");
+    if (!codes.includes(Number(line.slice(0, 3)))) throw new Error("Support SMTP server rejected the message. Verify SMTP credentials and account permissions.");
   }
   async function command(value, codes) {
     await writer.write(encoder.encode(value + "\r\n"));
@@ -795,7 +807,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
   const required = ["ticket_id", "full_name", "email", "phone", "opened_at", "closed_at", "close_reason"];
   for (const field of required) if (!safeText(payload[field], 300)) throw new Error(`Missing required ticket field: ${field}`);
   if (!/^[A-Za-z0-9-]{10,64}$/.test(payload.ticket_id)) throw new Error("Invalid ticket ID.");
-  if (!/^[^\s@]+@gmail\.com$/i.test(payload.email)) throw new Error("A valid Gmail address is required.");
+  if (!validSupportEmail(payload.email)) throw new Error("A valid customer email address is required.");
   if (!["ai_resolved", "human_required", "customer_inactive", "customer_closed"].includes(payload.close_reason)) throw new Error("Invalid ticket close reason.");
   if (!Array.isArray(payload.messages) || payload.messages.length > 500) throw new Error("Invalid support transcript.");
   const total = payload.messages.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
@@ -846,8 +858,8 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
     return `[${safeText(item?.created_at, 64) || "time unavailable"}] ${role}:\n${safeMultiline(item?.content, 4000)}`;
   }).join("\n\n") || "(No chat messages were recorded.)";
-  const sender = "ipverityofficial@gmail.com";
-  const recipient = "cypherxsamii@gmail.com";
+  const sender = String(env.IPVERITY_SMTP_FROM || env.IPVERITY_SMTP_USERNAME || "ipverityofficial@gmail.com").trim();
+  const recipient = String(env.IPVERITY_SUPPORT_RECIPIENT || "cypherxsamii@gmail.com").trim();
   const subject = `[IPVerity Support] Ticket ${ticketId}`;
   const textBody =
     "A customer closed an IPVerity support ticket and explicitly consented to this complete transcript email.\n\n" +
@@ -868,7 +880,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
     normalizedBody,
   ].join("\r\n");
   try {
-    await sendGmailSmtp(raw, env);
+    await sendSupportSmtp(raw, env);
     const sentAt = new Date().toISOString();
     await env.DB.prepare(
       "UPDATE support_email_deliveries SET status='sent', sent_at=? WHERE ticket_id=? AND device_hash=?"
