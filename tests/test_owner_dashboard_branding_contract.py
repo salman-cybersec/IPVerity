@@ -13,3 +13,11 @@ def test_owner_dashboard_uses_role_branding_and_keeps_cybersecurity_in_about():
     about = page[page.index('<section class="panel" aria-labelledby="ownerAboutTitle">'):]
     assert "Cybersecurity Expert" in about
     assert "Cybersecurity Expert" not in page[:page.index('<section class="panel" aria-labelledby="ownerAboutTitle">')]
+
+
+def test_owner_about_contains_bio_and_social_profiles():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    page = worker[worker.index("function ownerLicensePage"):worker.index("async function adminAuthorized")]
+    about = page[page.index('<section class="panel" aria-labelledby="ownerAboutTitle">'):]
+    for item in ("Salman Afzal", "Cybersecurity Expert", "CypherX Samii", "cypherXsamii@gmail.com", "@cypherxsamii", "CypherX Samii Solution", "LinkedIn"):
+        assert item in about
