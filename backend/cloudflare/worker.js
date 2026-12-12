@@ -803,9 +803,7 @@ async function sendSupportTranscript(payload, deviceHash, env) {
   const ticketId = payload.ticket_id;
   const deliveryStartedAt = new Date().toISOString();
   await env.DB.prepare(
-    "INSERT INTO support_tickets (ticket_id,device_hash,customer_name,customer_email,customer_phone,opened_at,closed_at,close_reason,delivery_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) " +
-    "ON CONFLICT(ticket_id) DO UPDATE SET customer_name=excluded.customer_name,customer_email=excluded.customer_email,customer_phone=excluded.customer_phone,closed_at=excluded.closed_at,close_reason=excluded.close_reason,updated_at=excluded.updated_at " +
-    "WHERE support_tickets.device_hash=excluded.device_hash"
+    "INSERT OR IGNORE INTO support_tickets (ticket_id,device_hash,customer_name,customer_email,customer_phone,opened_at,closed_at,close_reason,delivery_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
   ).bind(ticketId,deviceHash,safeText(payload.full_name,100),safeText(payload.email,254),safeText(payload.phone,24),safeText(payload.opened_at,64),safeText(payload.closed_at,64),payload.close_reason,"sending",deliveryStartedAt,deliveryStartedAt).run();
   const existing = await env.DB.prepare(
     "SELECT device_hash, status, created_at FROM support_email_deliveries WHERE ticket_id=?"
@@ -840,6 +838,9 @@ async function sendSupportTranscript(payload, deviceHash, env) {
       throw new Error("This ticket email is already being processed by another worker.");
     }
   }
+  await env.DB.prepare(
+    "UPDATE support_tickets SET delivery_status='sending',updated_at=? WHERE ticket_id=? AND device_hash=?"
+  ).bind(deliveryStartedAt,ticketId,deviceHash).run();
 
   const transcript = payload.messages.map((item) => {
     const role = ["user", "assistant", "system"].includes(item?.role) ? item.role.toUpperCase() : "UNKNOWN";
