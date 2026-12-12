@@ -3394,12 +3394,32 @@ class MainWindow(QMainWindow):
                 return "'" + str(value).replace("'", "''") + "'"
             installer = ps_quote(installer_path)
             application = ps_quote(sys.executable)
+            expected_version = ps_quote(str(getattr(self, "_pending_update_version", "")))
             command = (
                 "$ErrorActionPreference='Stop'; "
+                "$logDir=Join-Path $env:LOCALAPPDATA 'IPVerity'; "
+                "New-Item -ItemType Directory -Force -Path $logDir | Out-Null; "
+                "$log=Join-Path $logDir 'update-install.log'; "
+                "$expected=" + expected_version + "; "
+                "try { "
+                "Start-Sleep -Seconds 2; "
                 "$setup=Start-Process -FilePath " + installer +
                 " -ArgumentList @('/SILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru; "
                 "$setup.WaitForExit(); "
-                "Start-Sleep -Seconds 2; Start-Process -FilePath " + application
+                "if ($setup.ExitCode -ne 0) { throw ('Installer exited with code ' + $setup.ExitCode) }; "
+                "if (-not (Test-Path -LiteralPath " + application + ")) { throw 'Installed application executable was not found' }; "
+                "$actual=(Get-Item -LiteralPath " + application + ").VersionInfo.ProductVersion; "
+                "if (($actual -ne $expected) -and ($actual -ne ($expected + '.0'))) { "
+                "throw ('Installed version verification failed. Expected ' + $expected + ', found ' + $actual) "
+                "}; "
+                "Add-Content -LiteralPath $log -Value ((Get-Date -Format o) + ' SUCCESS expected=' + $expected + ' actual=' + $actual); "
+                "Start-Process -FilePath " + application + " "
+                "} catch { "
+                "$message=$_.Exception.Message; "
+                "Add-Content -LiteralPath $log -Value ((Get-Date -Format o) + ' FAILED expected=' + $expected + ' error=' + $message); "
+                "Add-Type -AssemblyName PresentationFramework; "
+                "[System.Windows.MessageBox]::Show(('IPVerity update failed. ' + $message + [Environment]::NewLine + 'Diagnostic log: ' + $log), 'IPVerity Update Failed', 'OK', 'Warning') | Out-Null; "
+                "}"
             )
             subprocess.Popen(
                 ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", command],
