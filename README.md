@@ -31,7 +31,9 @@ IPVerity supports Windows 10 and Windows 11.
 Two Windows package types are built and published together for each validated `ipverity-vX.Y.Z` version tag:
 
 - **Installer:** guided per-user setup, Start Menu shortcut, optional Desktop shortcut, and a standard uninstaller.
-- **Portable:** extract the ZIP to a writable folder and launch \`IPVerity.exe\`; no installation wizard is required.
+- **Portable:** `IPVerity-Windows-Portable-x64.zip`; extract it to a writable folder and launch `IPVerity.exe`; no installation wizard is required.
+
+The Windows release workflow builds both packages from the tagged source, runs the Windows test suite and packaged-startup smoke test, verifies the CypherX Samii Company publisher metadata, tests fresh installation, in-place upgrade, shortcuts, and data-preserving uninstall, then attaches both verified packages to the matching GitHub Release. A release tag must match the version in `pyproject.toml`.
 
 Application history and preferences are stored separately from the program files so they can be preserved across supported upgrades and uninstall/reinstall. Removing local data is a separate action.
 
