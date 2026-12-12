@@ -91,3 +91,58 @@ def test_ip_response_does_not_overwrite_canonical_fields_with_aliases(monkeypatc
     }))
     result = ffraud.lookup_ip("8.8.8.8")
     assert result["is_proxy"] is False
+
+
+def test_email_validation_rejects_malformed_addresses():
+    for value in ("", "missing-at.example.com", "two@@example.com",
+                  ".leading@example.com", "a..b@example.com", "user@-bad.example",
+                  "user@localhost", "user name@example.com"):
+        with pytest.raises(ValueError):
+            ffraud.validate_email_address(value)
+
+
+def test_email_validation_normalizes_idna_domain():
+    assert ffraud.validate_email_address(" User@Exämple.org ") == "User@xn--exmple-cua.org"
+
+
+def test_email_domain_check_reports_mx_and_disposable_status(monkeypatch):
+    class DNSResponse(FakeResponse):
+        def raise_for_status(self):
+            return None
+
+    def fake_get(url, **kwargs):
+        assert url == "https://cloudflare-dns.com/dns-query"
+        assert kwargs["params"]["type"] == "MX"
+        return DNSResponse({
+            "Status": 0,
+            "Answer": [{"name": "example.com", "type": 15, "TTL": 300, "data": "10 mx.example.com"}],
+        })
+
+    monkeypatch.setattr(ffraud.httpx, "get", fake_get)
+    result = ffraud.check_email_domain("user@mailinator.com")
+    assert result["email_domain"] == "mailinator.com"
+    assert result["is_disposable_domain"] is True
+    assert result["mx_status"] == "available"
+    assert result["mx_record_count"] == 1
+
+
+def test_email_domain_check_reports_null_mx(monkeypatch):
+    class DNSResponse(FakeResponse):
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(ffraud.httpx, "get", lambda *a, **k: DNSResponse({
+        "Status": 0,
+        "Answer": [{"name": "example.org", "type": 15, "TTL": 300, "data": "0 ."}],
+    }))
+    result = ffraud.check_email_domain("user@example.org")
+    assert result["mx_status"] == "null_mx"
+
+
+def test_email_domain_dns_failure_is_unknown_not_invalid(monkeypatch):
+    def fail(*args, **kwargs):
+        raise ffraud.httpx.ConnectError("offline")
+    monkeypatch.setattr(ffraud.httpx, "get", fail)
+    result = ffraud.check_email_domain("user@example.org")
+    assert result["mx_status"] == "dns_unavailable"
+    assert result["is_disposable_domain"] is False
