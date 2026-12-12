@@ -36,7 +36,7 @@ from ipverity.services.ip_lookup import IPLookupError, lookup_ip
 from ipverity.services.multi_source_lookup import lookup_ip_multi_source
 from ipverity.services.reporting import (
     export_csv as write_proxy_csv, export_pdf as write_proxy_pdf,
-    export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv,
+    export_ip_lookup_csv, export_ip_lookup_pdf, export_ip_lookup_history_csv, export_ip_lookup_history_pdf,
     export_proxy_quality_analytics_csv, export_proxy_quality_analytics_pdf,
     export_dashboard_investigation_csv, export_dashboard_investigation_pdf,
     atomic_pdf_path, pdf_compatible_text,
@@ -310,7 +310,10 @@ class _HistoryExportWorker(QThread):
                 if not rows:
                     self.empty.emit(self.export_kind)
                     return
-                count = export_ip_lookup_history_csv(rows, self.path)
+                if self.export_kind == "lookup_pdf":
+                    count = export_ip_lookup_history_pdf(rows, self.path)
+                else:
+                    count = export_ip_lookup_history_csv(rows, self.path)
             elif self.export_kind == "proxy":
                 rows = all_proxy_history(
                     query=self.query, start_date=self.start_date,
@@ -8946,6 +8949,9 @@ class MainWindow(QMainWindow):
         export_history = QPushButton("Export history CSV")
         export_history.clicked.connect(self.export_lookup_history_csv)
         history_controls.addWidget(export_history)
+        export_history_pdf = QPushButton("Export detailed PDF")
+        export_history_pdf.clicked.connect(self.export_lookup_history_pdf)
+        history_controls.addWidget(export_history_pdf)
         refresh_history_button = QPushButton("Refresh")
         refresh_history_button.clicked.connect(self.refresh_history)
         history_controls.addWidget(refresh_history_button)
@@ -10806,6 +10812,24 @@ class MainWindow(QMainWindow):
             path += ".csv"
         self._start_history_export("lookup", query, start_date, end_date, path)
 
+    def export_lookup_history_pdf(self) -> None:
+        query = self.lookup_history_search.text().strip()
+        start_date = end_date = None
+        if self.lookup_history_date_filter.isChecked():
+            start_date = self.lookup_history_start_date.date().toString("yyyy-MM-dd")
+            end_date = self.lookup_history_end_date.date().toString("yyyy-MM-dd")
+            if start_date > end_date:
+                QMessageBox.warning(self, "Invalid date range", "Choose a start date on or before the end date.")
+                return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export detailed lookup report", "ipverity-lookup-report.pdf", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".pdf"):
+            path += ".pdf"
+        self._start_history_export("lookup_pdf", query, start_date, end_date, path)
+
     def export_proxy_history_csv(self) -> None:
         query = self.proxy_history_search.text().strip()
         start_date = end_date = None
@@ -10854,22 +10878,23 @@ class MainWindow(QMainWindow):
             self._history_export_worker = None
 
     def _history_export_succeeded(self, export_kind: str, count: int) -> None:
-        label = "lookup" if export_kind == "lookup" else "proxy"
+        label = "lookup" if export_kind in {"lookup", "lookup_pdf"} else "proxy"
+        format_label = "PDF report" if export_kind == "lookup_pdf" else "CSV"
         self.history_label.setText(
-            f"Exported all {count:,} matching credential-safe {label} history records."
+            f"Exported {count:,} matching credential-safe {label} history records to {format_label}."
         )
 
     def _history_export_empty(self, export_kind: str) -> None:
         message = (
             "There are no matching IP lookups to export."
-            if export_kind == "lookup"
+            if export_kind in {"lookup", "lookup_pdf"}
             else "There are no matching proxy checks to export."
         )
         QMessageBox.information(self, "No history", message)
         self.history_label.setText(message)
 
     def _history_export_failed(self, export_kind: str, message: str) -> None:
-        title = "History export failed" if export_kind == "lookup" else "Proxy history export failed"
+        title = "History export failed" if export_kind in {"lookup", "lookup_pdf"} else "Proxy history export failed"
         QMessageBox.critical(self, title, str(message))
         self.history_label.setText(title + ": " + str(message)[:180])
 
