@@ -3390,8 +3390,10 @@ class MainWindow(QMainWindow):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(installer_path))
                 self.statusBar().showMessage("Update installer opened. Install it to update this development build.")
                 return
+
             def ps_quote(value: str) -> str:
                 return "'" + str(value).replace("'", "''") + "'"
+
             installer = ps_quote(installer_path)
             application = ps_quote(sys.executable)
             expected_version = ps_quote(str(getattr(self, "_pending_update_version", "")))
@@ -3408,7 +3410,27 @@ class MainWindow(QMainWindow):
                 "if ($setup.ExitCode -ne 0) { throw ('Installer exited with code ' + $setup.ExitCode) }; "
                 "if (-not (Test-Path -LiteralPath " + application + ")) { throw 'Installed application executable was not found' }; "
                 "$actual=(Get-Item -LiteralPath " + application + ").VersionInfo.ProductVersion; "
-                "if ($actual -notmatch ('^' + [regex]::Escape($expected) + '(?:\\.0)?
+                "if (($actual -ne $expected) -and ($actual -ne ($expected + '.0'))) { "
+                "throw ('Installed version verification failed. Expected ' + $expected + ', found ' + $actual) "
+                "}; "
+                "Add-Content -LiteralPath $log -Value ((Get-Date -Format o) + ' SUCCESS expected=' + $expected + ' actual=' + $actual); "
+                "Start-Process -FilePath " + application + " "
+                "} catch { "
+                "$message=$_.Exception.Message; "
+                "Add-Content -LiteralPath $log -Value ((Get-Date -Format o) + ' FAILED expected=' + $expected + ' error=' + $message); "
+                "Add-Type -AssemblyName PresentationFramework; "
+                "[System.Windows.MessageBox]::Show(('IPVerity update could not be completed.' + [Environment]::NewLine + [Environment]::NewLine + $message + [Environment]::NewLine + 'Diagnostic log: ' + $log), 'IPVerity Update Failed', 'OK', 'Warning') | Out-Null; "
+                "}"
+            )
+            subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", command],
+                close_fds=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self.statusBar().showMessage("Update installer started. Installation will be verified before IPVerity restarts.")
+            QTimer.singleShot(700, QApplication.quit)
+        except OSError as exc:
+            QMessageBox.warning(self, "Update installer could not start", str(exc))
 
     def _shutdown_background_workers(self) -> list[QThread]:
         """Return every known live QThread owned by the window, without duplicates."""
