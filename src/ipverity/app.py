@@ -488,8 +488,8 @@ class _ReportExportWorker(QThread):
                     writer.writerows(self.payload)
                 count = sum(int(row.get("count", 0)) for row in self.payload)
             elif self.export_kind == "proxy_txt":
-                with open(self.path, "w", encoding="utf-8", newline="\\n") as output:
-                    output.write("\\n".join(self.payload) + "\\n")
+                with open(self.path, "w", encoding="utf-8", newline="\n") as output:
+                    output.write("\n".join(self.payload) + "\n")
                 count = len(self.payload)
             elif self.export_kind == "investigation_csv":
                 case = (
@@ -3263,12 +3263,12 @@ class MainWindow(QMainWindow):
             published = str(release.get("published_at") or "Publication date unavailable")
             if published != "Publication date unavailable":
                 try:
-                    published = datetime.fromisoformat(published.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M UTC")
+                    published = datetime.fromisoformat(published.replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
                 except (ValueError, TypeError):
                     pass
             current = "  [CURRENT]" if release.get("current") else ""
-            notes = str(release.get("notes") or "No release notes provided.")
-            lines.append("IPVerity " + version + current + "\\n" + published + "\\n" + notes)
+            notes = str(release.get("notes") or "No release notes provided.")[:600]
+            lines.append("IPVerity " + version + current + "\n" + published + "\n" + notes)
         QMessageBox.information(self, "IPVerity Release History", "\\n\\n".join(lines))
 
     def _manual_update_check_failed(self, message: str) -> None:
@@ -3301,7 +3301,7 @@ class MainWindow(QMainWindow):
             self, "IPVerity Update Available",
             "<h3>IPVerity " + html.escape(version) + " is available</h3>"
             "<p>Current version: " + html.escape(APP_VERSION) + "</p>"
-            "<p>" + html.escape(notes).replace("\\n", "<br>") + "</p>"
+            "<p>" + html.escape(notes).replace("\n", "<br>") + "</p>"
             "<p>Download and install this update now? Your lookup history, settings and license will be kept.</p>",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
