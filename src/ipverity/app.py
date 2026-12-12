@@ -302,7 +302,7 @@ class _HistoryExportWorker(QThread):
 
     def run(self) -> None:
         try:
-            if self.export_kind == "lookup":
+            if self.export_kind in {"lookup", "lookup_pdf"}:
                 rows = all_lookup_history(
                     query=self.query, start_date=self.start_date,
                     end_date=self.end_date,
