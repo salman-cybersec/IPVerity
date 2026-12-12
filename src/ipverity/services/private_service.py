@@ -379,7 +379,7 @@ def fetch_update_history(*, device_token: str) -> list[dict]:
         if not isinstance(item, dict):
             raise PrivateServiceError("The update service returned an invalid release entry.")
         version = str(item.get("version") or "")
-        if not re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?", version):
+        if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
             raise PrivateServiceError("The update service returned an invalid release version.")
         clean.append({
             "version": version,
