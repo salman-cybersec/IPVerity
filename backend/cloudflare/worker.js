@@ -140,8 +140,8 @@ main{width:min(1180px,100%);padding-left:clamp(12px,3vw,22px);padding-right:clam
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Activation key</th><th>Plan</th><th>Status</th><th>Created</th><th>Activated</th><th>Expires</th><th>Device</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="9" class="muted">Unlock the dashboard to load licenses.</td></tr></tbody></table></div></section>
 <section class="panel" id="supportPanel">
  <div class="top"><div><h2 style="margin:0">Support Tickets</h2><div class="muted">Owner-only ticket register. Customer contact details and email delivery status are shown; transcripts remain in the consented support email inbox.</div></div><button id="supportRefresh">Refresh tickets</button></div>
- <div class="toolbar"><input id="supportSearch" placeholder="Search ticket, customer, email or phone…"><select id="supportStatus"><option value="">All email statuses</option><option value="sent">Email sent</option><option value="failed">Delivery failed</option><option value="sending">Sending</option><option value="pending">Pending</option></select></div>
- <div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Ticket</th><th>Customer</th><th>Email</th><th>Phone</th><th>Opened</th><th>Closed</th><th>Close reason</th><th>Email status</th></tr></thead><tbody id="supportRows"><tr><td colspan="8" class="muted">Loading support tickets…</td></tr></tbody></table></div>
+ <div class="toolbar"><input id="supportSearch" placeholder="Search ticket, customer, email or phone…"><select id="supportLifecycle"><option value="">All ticket statuses</option><option value="open">Open</option><option value="closed">Closed</option></select><select id="supportStatus"><option value="">All email statuses</option><option value="sent">Email sent</option><option value="failed">Delivery failed</option><option value="sending">Sending</option><option value="pending">Pending</option></select></div>
+ <div class="tablewrap"><table style="min-width:1050px"><thead><tr><th>Ticket</th><th>Ticket status</th><th>Customer</th><th>Email</th><th>Phone</th><th>Opened</th><th>Closed</th><th>Close reason</th><th>Email status</th><th>Action</th></tr></thead><tbody id="supportRows"><tr><td colspan="10" class="muted">Loading support tickets…</td></tr></tbody></table></div>
  <div class="muted" id="supportCount" style="margin-top:10px">0 tickets</div>
 </section>
 <section class="panel" id="activityPanel">
@@ -188,7 +188,7 @@ function renderActivity(events){
 }
 async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/licenses/activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
 let supportTickets=[];
-function renderSupportTickets(){const q=el('supportSearch').value.trim().toLowerCase(),status=el('supportStatus').value;const rows=supportTickets.filter(x=>(!status||x.delivery_status===status)&&(!q||[x.ticket_id,x.customer_name,x.customer_email,x.customer_phone].join(' ').toLowerCase().includes(q)));el('supportRows').innerHTML=rows.length?rows.map(x=>'<tr><td class="key">'+escapeHtml(x.ticket_id)+'</td><td>'+escapeHtml(x.customer_name)+'</td><td>'+escapeHtml(x.customer_email)+'</td><td>'+escapeHtml(x.customer_phone)+'</td><td>'+date(x.opened_at)+'</td><td>'+date(x.closed_at)+'</td><td>'+escapeHtml(x.close_reason.replaceAll('_',' '))+'</td><td><span class="pill '+(x.delivery_status==='sent'?'active':x.delivery_status==='failed'?'expired':'unused')+'">'+escapeHtml(x.delivery_status)+'</span></td></tr>').join(''):'<tr><td colspan="8" class="muted">No matching support tickets.</td></tr>';el('supportCount').textContent=rows.length+' of '+supportTickets.length+' tickets'}
+function renderSupportTickets(){const q=el('supportSearch').value.trim().toLowerCase(),status=el('supportStatus').value,lifecycle=el('supportLifecycle').value;const rows=supportTickets.filter(x=>(!status||x.delivery_status===status)&&(!lifecycle||(x.ticket_status||'closed')===lifecycle)&&(!q||[x.ticket_id,x.customer_name,x.customer_email,x.customer_phone].join(' ').toLowerCase().includes(q)));el('supportRows').innerHTML=rows.length?rows.map(x=>{const state=x.ticket_status||'closed';const action=state==='open'?'<button data-support-close="'+escapeHtml(x.ticket_id)+'">Close ticket</button>':'—';return '<tr><td class="key">'+escapeHtml(x.ticket_id)+'</td><td><span class="pill '+(state==='open'?'active':'unused')+'">'+(state==='open'?'Open':'Closed')+'</span></td><td>'+escapeHtml(x.customer_name)+'</td><td>'+escapeHtml(x.customer_email)+'</td><td>'+escapeHtml(x.customer_phone)+'</td><td>'+date(x.opened_at)+'</td><td>'+date(x.closed_at)+'</td><td>'+escapeHtml((x.close_reason||'').replaceAll('_',' '))+'</td><td><span class="pill '+(x.delivery_status==='sent'?'active':x.delivery_status==='failed'?'expired':'unused')+'">'+escapeHtml(x.delivery_status)+'</span></td><td>'+action+'</td></tr>'}).join(''):'<tr><td colspan="10" class="muted">No matching support tickets.</td></tr>';el('supportCount').textContent=rows.length+' of '+supportTickets.length+' tickets'}
 async function loadSupportTickets(){const d=await api('/v1/admin/support/tickets');supportTickets=d.tickets||[];renderSupportTickets()}
  function csvCell(value){let s=String(value??'');const first=s.charCodeAt(0);if(s[0]==='='||s[0]==='+'||s[0]==='-'||s[0]==='@'||first===9||first===13)s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 async function exportActivityCsv(){
@@ -221,7 +221,8 @@ el('logout').addEventListener('click',async()=>{const button=el('logout');button
 el('refresh').onclick=async()=>{try{await loadList();say('License list refreshed.')}catch(e){say(e.message,true)}};
 el('activityRefresh').onclick=async()=>{try{await loadActivity();say('Activity history refreshed.')}catch(e){say(e.message,true)}};
 el('supportRefresh').onclick=async()=>{try{await loadSupportTickets();say('Support tickets refreshed.')}catch(e){say(e.message,true)}};
-el('supportSearch').oninput=renderSupportTickets;el('supportStatus').onchange=renderSupportTickets;
+el('supportSearch').oninput=renderSupportTickets;el('supportStatus').onchange=renderSupportTickets;el('supportLifecycle').onchange=renderSupportTickets;
+el('supportRows').addEventListener('click',async event=>{const button=event.target.closest('[data-support-close]');if(!button)return;const ticketId=button.dataset.supportClose;if(!confirm('Close support ticket '+ticketId+'? This changes its lifecycle status to Closed.'))return;button.disabled=true;button.textContent='Closing…';try{await api('/v1/admin/support/tickets/status',{ticket_id:ticketId,status:'closed'},'POST');await loadSupportTickets();say('Ticket '+ticketId+' closed. Email delivery status was not changed.')}catch(error){button.disabled=false;button.textContent='Close ticket';say('Could not close ticket: '+error.message,true)}});
 el('activityExport').onclick=exportActivityCsv;
 async function loadReleases(){
  const data=await api('/v1/admin/updates'),rows=data.releases||[],active=rows.find(x=>x.is_active===1);
@@ -436,6 +437,11 @@ async function ensureSchema(db) {
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_created ON support_tickets(created_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_delivery ON support_tickets(delivery_status, created_at DESC)").run();
+  const supportTicketColumns = await db.prepare("PRAGMA table_info(support_tickets)").all();
+  if (!(supportTicketColumns.results || []).some((column) => column.name === "ticket_status")) {
+    await db.prepare("ALTER TABLE support_tickets ADD COLUMN ticket_status TEXT NOT NULL DEFAULT 'closed' CHECK (ticket_status IN ('open','closed'))").run();
+  }
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_status ON support_tickets(ticket_status, created_at DESC)").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS contact_messages (
     message_id TEXT PRIMARY KEY, customer_name TEXT NOT NULL, customer_email TEXT NOT NULL,
     customer_phone TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, message TEXT NOT NULL,
@@ -824,6 +830,9 @@ async function sendSupportTranscript(payload, deviceHash, env) {
   await env.DB.prepare(
     "INSERT OR IGNORE INTO support_tickets (ticket_id,device_hash,customer_name,customer_email,customer_phone,opened_at,closed_at,close_reason,delivery_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
   ).bind(ticketId,deviceHash,safeText(payload.full_name,100),safeText(payload.email,254),safeText(payload.phone,24),safeText(payload.opened_at,64),safeText(payload.closed_at,64),payload.close_reason,"sending",deliveryStartedAt,deliveryStartedAt).run();
+  await env.DB.prepare(
+    "UPDATE support_tickets SET ticket_status='closed',closed_at=?,close_reason=?,delivery_status='sending',updated_at=? WHERE ticket_id=? AND device_hash=?"
+  ).bind(safeText(payload.closed_at,64),payload.close_reason,deliveryStartedAt,ticketId,deviceHash).run();
   const existing = await env.DB.prepare(
     "SELECT device_hash, status, created_at FROM support_email_deliveries WHERE ticket_id=?"
   ).bind(ticketId).first();
@@ -1354,15 +1363,30 @@ export default {
       if (path.startsWith("/v1/admin/support") && !(await adminAuthorized(request, env))) {
         return fail(403, "Owner authorization is required to view support tickets.");
       }
+      if (request.method === "POST" && path === "/v1/admin/support/tickets/status") {
+        const payload = await bodyJson(request);
+        const ticketId = safeText(payload.ticket_id, 64);
+        if (!/^[A-Za-z0-9-]{10,64}$/.test(ticketId) || payload.status !== "closed") {
+          return fail(400, "A valid ticket ID and closed status are required.");
+        }
+        const ticket = await env.DB.prepare("SELECT ticket_id,ticket_status FROM support_tickets WHERE ticket_id=?").bind(ticketId).first();
+        if (!ticket) return fail(404, "Support ticket not found.");
+        if (ticket.ticket_status === "closed") return reply({status:"closed",ticket_id:ticketId});
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE support_tickets SET ticket_status='closed',closed_at=?,close_reason='owner_closed',updated_at=? WHERE ticket_id=? AND ticket_status='open'"
+        ).bind(now,now,ticketId).run();
+        return reply({status:"closed",ticket_id:ticketId});
+      }
       if (request.method === "GET" && path === "/v1/admin/support/tickets") {
         const rows = await env.DB.prepare(
-          "SELECT ticket_id,customer_name,customer_email,customer_phone,opened_at,closed_at,close_reason,delivery_status,created_at,updated_at FROM support_tickets ORDER BY created_at DESC LIMIT 500"
+          "SELECT ticket_id,customer_name,customer_email,customer_phone,opened_at,closed_at,close_reason,ticket_status,delivery_status,created_at,updated_at FROM support_tickets ORDER BY created_at DESC LIMIT 500"
         ).all();
         return reply({ tickets: (rows.results || []).map(row => ({
           ticket_id:safeText(row.ticket_id,64), customer_name:safeText(row.customer_name,100),
           customer_email:safeText(row.customer_email,254), customer_phone:safeText(row.customer_phone,24),
           opened_at:row.opened_at,closed_at:row.closed_at,close_reason:safeText(row.close_reason,40),
-          delivery_status:safeText(row.delivery_status,20),created_at:row.created_at,updated_at:row.updated_at
+          ticket_status:safeText(row.ticket_status,20),delivery_status:safeText(row.delivery_status,20),created_at:row.created_at,updated_at:row.updated_at
         })) });
       }
       if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
@@ -1609,6 +1633,27 @@ export default {
       if (request.method === "POST" && path === "/v1/news/chat") {
         const payload = await bodyJson(request);
         return await answerNewsChat(payload, env, deviceHash);
+      }
+      if (request.method === "POST" && path === "/v1/support/tickets/open") {
+        const deviceHash = await authenticate(request, env);
+        if (!deviceHash) return fail(401, "An active IPVerity license is required to register a support ticket.");
+        await rateLimit(env.DB, `support-open:${deviceHash}`, 30, 3600);
+        const payload = await bodyJson(request);
+        const ticketId = safeText(payload.ticket_id, 64);
+        const name = safeText(payload.full_name, 100);
+        const email = safeText(payload.email, 254);
+        const phone = safeText(payload.phone || "", 24);
+        const openedAt = safeText(payload.opened_at, 64);
+        if (!/^[A-Za-z0-9-]{10,64}$/.test(ticketId) || !name || !validSupportEmail(email) || !openedAt) {
+          return fail(400, "Valid ticket ID, customer details and opened time are required.");
+        }
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO support_tickets (ticket_id,device_hash,customer_name,customer_email,customer_phone,opened_at,closed_at,close_reason,delivery_status,created_at,updated_at,ticket_status) VALUES (?,?,?,?,?,?, '', '', 'pending',?,?, 'open')"
+        ).bind(ticketId,deviceHash,name,email,phone,openedAt,now,now).run();
+        const saved = await env.DB.prepare("SELECT device_hash,ticket_status FROM support_tickets WHERE ticket_id=?").bind(ticketId).first();
+        if (!saved || saved.device_hash !== deviceHash) return fail(409, "This support ticket ID is already registered to another device.");
+        return reply({status:saved.ticket_status,ticket_id:ticketId});
       }
       if (request.method === "POST" && path === "/v1/support/chat") {
         const payload = await bodyJson(request);

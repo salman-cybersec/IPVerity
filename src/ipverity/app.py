@@ -77,7 +77,7 @@ from ipverity.services.support_history import (
 from ipverity.services.private_service import (
     send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
-    ask_news_assistant, fetch_cloudflare_usage, submit_contact_message,
+    ask_news_assistant, fetch_cloudflare_usage, submit_contact_message, register_support_ticket,
     activate_license as activate_private_license,
     fetch_license_status as fetch_private_license_status,
     deactivate_license as deactivate_private_license,
@@ -688,6 +688,23 @@ class _SupportChatWorker(QThread):
         except Exception as exc:
             self.failed.emit(str(exc))
 
+
+
+class _SupportTicketRegisterWorker(QThread):
+    """Register ticket metadata in the private owner dashboard off the UI thread."""
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, ticket: dict[str, str], device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.ticket = dict(ticket)
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(register_support_ticket(self.ticket, device_token=self.device_token))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
 
 
 class _ContactFormWorker(QThread):
@@ -5252,6 +5269,37 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.statusBar().showMessage(f"Could not provide human support details: {exc}", 9000)
 
+    def _register_support_ticket_remote(self, ticket_id: str) -> None:
+        """Register ticket lifecycle metadata asynchronously; never block support chat."""
+        current = getattr(self, "_support_ticket_register_worker", None)
+        if current is not None and current.isRunning():
+            return
+        try:
+            profile = get_support_customer()
+            ticket = get_local_support_ticket(ticket_id)
+            token = get_private_device_token()
+            if not profile or not ticket or not token:
+                return
+            payload = {
+                "ticket_id": ticket_id,
+                "full_name": str(profile.get("full_name") or ""),
+                "email": str(profile.get("email") or ""),
+                "phone": str(profile.get("phone") or ""),
+                "opened_at": str(ticket.get("opened_at") or ""),
+            }
+            worker = _SupportTicketRegisterWorker(payload, token, self)
+            self._support_ticket_register_worker = worker
+            worker.failed.connect(
+                lambda message: self.statusBar().showMessage(
+                    "Support ticket will sync when the private service is available: " + message, 7000
+                )
+            )
+            worker.finished.connect(worker.deleteLater)
+            worker.finished.connect(lambda: setattr(self, "_support_ticket_register_worker", None))
+            worker.start()
+        except (OSError, sqlite3.Error, CredentialStoreError, ValueError) as exc:
+            self.statusBar().showMessage(f"Support ticket remains saved locally: {exc}", 7000)
+
     def send_support_message(self) -> None:
         question = self.support_input.text().strip()
         if not question:
@@ -5271,6 +5319,7 @@ class MainWindow(QMainWindow):
                 self.support_close_ticket_button.show()
                 self.support_new_ticket_button.hide()
                 self._refresh_support_ticket_history(ticket_id)
+            self._register_support_ticket_remote(ticket_id)
             self._reset_support_idle_timers()
             save_support_message("user", question, ticket_id=ticket_id)
             self._append_support_message("user", question)

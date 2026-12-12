@@ -61,8 +61,10 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   close_reason TEXT NOT NULL,
   delivery_status TEXT NOT NULL DEFAULT 'pending' CHECK (delivery_status IN ('pending','sending','sent','failed')),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  ticket_status TEXT NOT NULL DEFAULT 'closed' CHECK (ticket_status IN ('open','closed'))
 );
+CREATE INDEX IF NOT EXISTS idx_support_tickets_status ON support_tickets(ticket_status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_support_tickets_created ON support_tickets(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_support_tickets_delivery ON support_tickets(delivery_status, created_at DESC);
 
