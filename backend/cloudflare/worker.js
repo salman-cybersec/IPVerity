@@ -200,7 +200,6 @@ tr:hover td{background:#f8fbff}
 .key{font-size:12px}
 @media(max-width:760px){main{margin:12px auto}main>.top:first-child{padding:16px;border-radius:15px}#workspace{gap:11px}.owner-nav{top:4px;border-radius:11px;padding:6px}.owner-nav a{padding:9px 11px;font-size:12px}#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.panel{padding:15px;border-radius:14px}.stat{min-height:88px;padding:12px}.stat strong{font-size:22px}}
 @media(max-width:420px){#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat strong{font-size:20px}.owner-nav{margin:9px 0 12px}}
-</style>
 /* Owner control-panel layout — aligned with the IPVerity login experience. */
 .dashboard-layout{display:grid;grid-template-columns:238px minmax(0,1fr);gap:22px;align-items:start;margin-top:18px}
 .owner-nav{position:sticky;top:16px;display:flex;flex-direction:column;align-items:stretch;gap:5px;overflow:visible;white-space:normal;margin:0;padding:16px 12px;background:#fff;border:1px solid #e7edf5;border-radius:20px;box-shadow:0 10px 30px rgba(32,53,82,.06);min-height:calc(100vh - 150px)}
@@ -241,6 +240,7 @@ tr:hover td{background:#f8fbff}
 @media(max-width:1050px){.dashboard-layout{grid-template-columns:190px minmax(0,1fr);gap:14px}.overview-grid{grid-template-columns:1fr}.overview-bottom{grid-template-columns:1fr}}
 @media(max-width:760px){.dashboard-layout{grid-template-columns:1fr;gap:12px}.owner-nav{position:sticky;top:5px;z-index:20;min-height:0;flex-direction:row;align-items:center;overflow-x:auto;white-space:nowrap;padding:8px;border-radius:13px}.owner-nav:before,.owner-nav:after{display:none}.owner-nav a{flex:none;padding:10px 12px;font-size:12px}.owner-nav a:before{display:none}.dashboard-main{min-width:0}.overview-head{flex-direction:column}.overview-grid,.overview-bottom{grid-template-columns:1fr}#overviewPanel{padding:16px}.chart-card{padding:13px}}
 @media(prefers-reduced-motion:reduce){.owner-nav a{transition:none}}
+</style>
 </head><body><main>
 <div class="top"><div><div style="font-size:11px;letter-spacing:2px;font-weight:850;color:#6755e8;margin-bottom:5px">DEVELOPER &amp; OWNER · CypherX Samii Company</div><h1>IPVerity Owner Control Center</h1><div class="muted">Manage activation keys, customer licenses, software releases and support from one secure workspace.</div></div><button id="logout">Sign out</button></div>
 <div id="status" class="status-message" role="status" aria-live="polite"></div>
