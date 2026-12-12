@@ -4,9 +4,9 @@ from ipverity.storage import clear_history, dashboard_snapshot, recent_lookups, 
 
 def test_preferences_default_and_round_trip(tmp_path):
     path = tmp_path / "preferences.json"
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": "", "update_checks_enabled": True, "notifications_enabled": True, "notification_sound_enabled": True}
     saved = save_preferences({"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer"}, path)
-    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
+    assert saved == {"lookup_timeout": 25, "proxy_concurrency": 45, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": "", "update_checks_enabled": True, "notifications_enabled": True, "notification_sound_enabled": True}
     assert load_preferences(path) == saved
 
 
@@ -15,7 +15,7 @@ def test_preferences_are_bounded_and_ignore_unknown_fields():
         "lookup_timeout": 999,
         "proxy_concurrency": 0,
         "api_key": "must-not-persist",
-    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
+    }) == {"lookup_timeout": 60, "proxy_concurrency": 1, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": "", "update_checks_enabled": True, "notifications_enabled": True, "notification_sound_enabled": True}
 
 
 def test_proxy_concurrency_can_use_full_checker_limit():
@@ -26,7 +26,7 @@ def test_proxy_concurrency_can_use_full_checker_limit():
 def test_corrupt_preferences_fall_back_to_defaults(tmp_path):
     path = tmp_path / "preferences.json"
     path.write_text("{broken", encoding="utf-8")
-    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": ""}
+    assert load_preferences(path) == {"lookup_timeout": 8, "proxy_concurrency": 150, "theme": "Light", "private_service_url": "", "support_email_consent": False, "custom_provider_name": "", "custom_provider_url": "", "custom_provider_auth": "Bearer", "policy_accepted_version": "", "update_checks_enabled": True, "notifications_enabled": True, "notification_sound_enabled": True}
 
 
 def test_clear_history_preserves_empty_dashboard(tmp_path):
