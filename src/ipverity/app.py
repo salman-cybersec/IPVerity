@@ -81,6 +81,7 @@ from ipverity.services.private_service import (
     fetch_license_status as fetch_private_license_status,
     deactivate_license as deactivate_private_license,
     check_for_update as check_private_update,
+    fetch_update_history,
     download_update_installer,
 )
 from ipverity.services.proxycheck import lookup_ip as lookup_proxycheck_ip, verify_api_key as verify_proxycheck_api_key
@@ -787,6 +788,23 @@ class _UpdateCheckWorker(QThread):
     def run(self) -> None:
         try:
             self.succeeded.emit(check_private_update(device_token=self.device_token, current_version=APP_VERSION))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
+class _UpdateHistoryWorker(QThread):
+    """Fetch authenticated release history away from the UI thread."""
+
+    succeeded = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, device_token: str, parent=None) -> None:
+        super().__init__(parent)
+        self.device_token = device_token
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(fetch_update_history(device_token=self.device_token))
         except Exception as exc:
             self.failed.emit(str(exc)[:240])
 
@@ -3209,6 +3227,50 @@ class MainWindow(QMainWindow):
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
+    def show_update_release_history(self) -> None:
+        """Load the authenticated release history without blocking the Settings page."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        try:
+            token = get_private_device_token()
+        except Exception as exc:
+            QMessageBox.warning(self, "Release history unavailable", str(exc)[:240])
+            return
+        if not token:
+            QMessageBox.information(self, "Release history", "Activate this PC to view private software release history.")
+            return
+        worker = getattr(self, "_update_history_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        self.update_history_button.setEnabled(False)
+        self.settings_status.setText("Loading IPVerity release history…")
+        worker = _UpdateHistoryWorker(token, self)
+        self._update_history_worker = worker
+        worker.succeeded.connect(self._show_update_release_history)
+        worker.failed.connect(lambda message: QMessageBox.warning(self, "Release history unavailable", message))
+        worker.finished.connect(lambda: setattr(self, "_update_history_worker", None))
+        worker.finished.connect(lambda: self.update_history_button.setEnabled(True) if hasattr(self, "update_history_button") else None)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _show_update_release_history(self, releases: list) -> None:
+        if not releases:
+            QMessageBox.information(self, "IPVerity Release History", "No published releases are available yet.")
+            return
+        lines = []
+        for release in releases[:20]:
+            version = str(release.get("version") or "Unknown")
+            published = str(release.get("published_at") or "Publication date unavailable")
+            if published != "Publication date unavailable":
+                try:
+                    published = datetime.fromisoformat(published.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M UTC")
+                except (ValueError, TypeError):
+                    pass
+            current = "  [CURRENT]" if release.get("current") else ""
+            notes = str(release.get("notes") or "No release notes provided.")
+            lines.append("IPVerity " + version + current + "\\n" + published + "\\n" + notes)
+        QMessageBox.information(self, "IPVerity Release History", "\\n\\n".join(lines))
+
     def _manual_update_check_failed(self, message: str) -> None:
         if hasattr(self, "settings_status"):
             self.settings_status.setText("Update check failed: " + str(message)[:180])
@@ -3305,7 +3367,7 @@ class MainWindow(QMainWindow):
                 "_support_email_thread", "_news_thread", "_thread",
                 "_dashboard_refresh_worker", "_proxy_analytics_worker", "_history_refresh_worker",
                 "_provider_logo_worker", "_update_check_worker",
-                "_update_download_worker", "_license_status_worker",
+                "_update_history_worker", "_update_download_worker", "_license_status_worker",
                 "_support_chat_worker", "_cloudflare_usage_worker",
                 "_location_map_worker", "_lookup_worker", "_proxy_worker",
                 "_proxy_thread", "_bulk_email_worker", "_ffraud_email_worker",
@@ -8029,6 +8091,9 @@ class MainWindow(QMainWindow):
         update_actions.addWidget(self.check_updates_button)
         app_form.addRow("Software updates", self.update_checks_setting)
         app_form.addRow("Manual check", update_actions)
+        self.update_history_button = QPushButton("View release history")
+        self.update_history_button.clicked.connect(self.show_update_release_history)
+        app_form.addRow("Release notes", self.update_history_button)
         self.notifications_setting = QCheckBox("Show in-app support notifications")
         self.notifications_setting.setChecked(bool(self.preferences.get("notifications_enabled", True)))
         app_form.addRow("Notifications", self.notifications_setting)
