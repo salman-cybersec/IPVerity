@@ -5319,7 +5319,7 @@ class MainWindow(QMainWindow):
                 self.support_close_ticket_button.show()
                 self.support_new_ticket_button.hide()
                 self._refresh_support_ticket_history(ticket_id)
-                self._register_support_ticket_remote(ticket_id)
+            self._register_support_ticket_remote(ticket_id)
             self._reset_support_idle_timers()
             save_support_message("user", question, ticket_id=ticket_id)
             self._append_support_message("user", question)
