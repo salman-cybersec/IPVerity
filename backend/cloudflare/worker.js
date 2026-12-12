@@ -1412,6 +1412,19 @@ export default {
         await recordLicenseActivity(env.DB,{license_hash:keyHash,key_hint:keyHint,customer_name:customerName,action:"license.created",actor:"owner",plan_after:plan,status:"unused",details:{trial_days:plan==="trial"?trialDays:null}});
         return reply({license_key:licenseKey,customer_name:customerName,plan,trial_days:plan==="trial"?trialDays:null,expires_at:expiresAt,status:"created",message:"Key generated and stored encrypted for owner-only reveal."},201);
       }
+      if (request.method === "GET" && path === "/v1/updates/releases") {
+        const deviceHash = await authenticate(request, env);
+        if (!deviceHash) return fail(401, "An active IPVerity license is required to view release history.");
+        const rows = await env.DB.prepare(
+          "SELECT version,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 20"
+        ).all();
+        return reply({ releases: (rows.results || []).map((row) => ({
+          version: safeText(row.version, 40),
+          notes: safeText(row.notes || "", 2000),
+          published_at: safeText(row.published_at || "", 40),
+          current: Number(row.is_active) === 1,
+        })) });
+      }
       if (request.method === "GET" && path === "/v1/updates/latest") {
         const deviceHash = await authenticate(request, env);
         if (!deviceHash) return fail(401, "An active IPVerity license is required to check for updates.");
