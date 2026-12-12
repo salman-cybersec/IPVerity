@@ -200,12 +200,66 @@ tr:hover td{background:#f8fbff}
 .key{font-size:12px}
 @media(max-width:760px){main{margin:12px auto}main>.top:first-child{padding:16px;border-radius:15px}#workspace{gap:11px}.owner-nav{top:4px;border-radius:11px;padding:6px}.owner-nav a{padding:9px 11px;font-size:12px}#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.panel{padding:15px;border-radius:14px}.stat{min-height:88px;padding:12px}.stat strong{font-size:22px}}
 @media(max-width:420px){#workspace>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat strong{font-size:20px}.owner-nav{margin:9px 0 12px}}
-</style></head><body><main>
+</style>
+/* Owner control-panel layout — aligned with the IPVerity login experience. */
+.dashboard-layout{display:grid;grid-template-columns:238px minmax(0,1fr);gap:22px;align-items:start;margin-top:18px}
+.owner-nav{position:sticky;top:16px;display:flex;flex-direction:column;align-items:stretch;gap:5px;overflow:visible;white-space:normal;margin:0;padding:16px 12px;background:#fff;border:1px solid #e7edf5;border-radius:20px;box-shadow:0 10px 30px rgba(32,53,82,.06);min-height:calc(100vh - 150px)}
+.owner-nav:before{content:"IPVerity";display:block;padding:7px 12px 18px;font-size:21px;font-weight:850;letter-spacing:-.8px;color:#263247}
+.owner-nav:after{content:"OWNER WORKSPACE";display:block;order:2;padding:18px 12px 5px;color:#9aa5b4;font-size:9px;font-weight:850;letter-spacing:1.5px}
+.owner-nav a{display:flex;align-items:center;gap:11px;padding:12px 13px;border-radius:11px;color:#68788d;text-decoration:none;font-size:13px;font-weight:700;transition:background .15s,color .15s}
+.owner-nav a:before{content:"";width:7px;height:7px;border:2px solid currentColor;border-radius:3px;opacity:.65;flex:none}
+.owner-nav a:hover,.owner-nav a:focus-visible,.owner-nav a[href="#overviewPanel"]{background:#edf5ff;color:#176fc2;outline:none}
+.dashboard-main{min-width:0}
+#workspace{margin-top:16px}
+#overviewPanel{margin:0 0 16px;padding:23px;background:linear-gradient(135deg,#fff 0%,#f7fbff 100%)}
+.overview-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px}
+.overview-head h2{margin:0 0 5px;font-size:21px}
+.overview-head .muted{font-size:12px}
+.overview-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(260px,1fr);gap:14px}
+.chart-card{min-width:0;padding:17px;border:1px solid #e7edf5;border-radius:15px;background:#fff}
+.chart-title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;color:#2b3d55;font-size:13px;font-weight:800}
+.chart-subtitle{color:#8996a8;font-size:11px;font-weight:500}
+.chart-bars{display:flex;align-items:flex-end;gap:12px;height:160px;padding:12px 4px 0;border-bottom:1px solid #e9eef5}
+.chart-bar-col{display:flex;flex:1;min-width:0;height:100%;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px}
+.chart-bar{width:min(34px,72%);min-height:3px;border-radius:7px 7px 2px 2px;background:linear-gradient(180deg,#4ba4f2,#1976d2);position:relative}
+.chart-bar-value{font-size:10px;color:#53647a;font-weight:750}
+.chart-bar-label{font-size:10px;color:#8b97a8;white-space:nowrap}
+.plan-rows{display:grid;gap:13px}
+.plan-row{display:grid;grid-template-columns:76px minmax(0,1fr) 26px;gap:9px;align-items:center;font-size:11px;color:#66768b}
+.plan-track{height:8px;border-radius:20px;background:#edf2f8;overflow:hidden}
+.plan-fill{height:100%;border-radius:20px;background:linear-gradient(90deg,#2678ec,#62b2f4)}
+.overview-bottom{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.status-list{display:grid;gap:12px}
+.status-item{display:flex;justify-content:space-between;align-items:center;color:#66768b;font-size:12px}
+.status-item strong{color:#263b55;font-size:13px}
+.recent-table{width:100%;min-width:0;border-collapse:collapse}
+.recent-table th,.recent-table td{padding:10px 8px;font-size:11px}
+.recent-table th{background:#f6f9fd;text-transform:uppercase;color:#8592a4;letter-spacing:.35px}
+.recent-table td{border-bottom:1px solid #eef2f7;color:#52647a}
+.overview-empty{padding:28px 8px;text-align:center;color:#8b97a8;font-size:12px}
+#overviewPanel .chart-card .muted{font-size:11px}
+@media(max-width:1050px){.dashboard-layout{grid-template-columns:190px minmax(0,1fr);gap:14px}.overview-grid{grid-template-columns:1fr}.overview-bottom{grid-template-columns:1fr}}
+@media(max-width:760px){.dashboard-layout{grid-template-columns:1fr;gap:12px}.owner-nav{position:sticky;top:5px;z-index:20;min-height:0;flex-direction:row;align-items:center;overflow-x:auto;white-space:nowrap;padding:8px;border-radius:13px}.owner-nav:before,.owner-nav:after{display:none}.owner-nav a{flex:none;padding:10px 12px;font-size:12px}.owner-nav a:before{display:none}.dashboard-main{min-width:0}.overview-head{flex-direction:column}.overview-grid,.overview-bottom{grid-template-columns:1fr}#overviewPanel{padding:16px}.chart-card{padding:13px}}
+@media(prefers-reduced-motion:reduce){.owner-nav a{transition:none}}
+</head><body><main>
 <div class="top"><div><div style="font-size:11px;letter-spacing:2px;font-weight:850;color:#6755e8;margin-bottom:5px">DEVELOPER &amp; OWNER · CypherX Samii Company</div><h1>IPVerity Owner Control Center</h1><div class="muted">Manage activation keys, customer licenses, software releases and support from one secure workspace.</div></div><button id="logout">Sign out</button></div>
 <div id="status" class="status-message" role="status" aria-live="polite"></div>
+<div class="dashboard-layout">
 <nav class="owner-nav" aria-label="Dashboard sections">
-<a href="#publisherPanel">Updates</a><a href="#generatePanel">Generate key</a><a href="#importPanel">Import key</a><a href="#licensesPanel">Licenses</a><a href="#supportPanel">Support</a><a href="#activityPanel">Activity history</a>
+<a href="#overviewPanel">Overview</a><a href="#publisherPanel">Software updates</a><a href="#generatePanel">Generate key</a><a href="#importPanel">Import key</a><a href="#licensesPanel">Licenses</a><a href="#supportPanel">Support tickets</a><a href="#activityPanel">Activity history</a>
 </nav>
+<div class="dashboard-main">
+<section class="panel" id="overviewPanel">
+ <div class="overview-head"><div><h2>Dashboard overview</h2><div class="muted">A live snapshot of your IPVerity license operations and customer activity.</div></div><span class="pill active">Owner workspace</span></div>
+ <div class="overview-grid">
+  <div class="chart-card"><div class="chart-title">License creation trend <span class="chart-subtitle">Last 6 months</span></div><div id="trendChart" class="chart-bars"><div class="overview-empty">Loading chart data…</div></div></div>
+  <div class="chart-card"><div class="chart-title">License plans <span class="chart-subtitle">Current records</span></div><div id="planChart" class="plan-rows"><div class="overview-empty">Loading chart data…</div></div></div>
+ </div>
+ <div class="overview-bottom">
+  <div class="chart-card"><div class="chart-title">License status</div><div id="statusBreakdown" class="status-list"><div class="overview-empty">Loading status…</div></div></div>
+  <div class="chart-card"><div class="chart-title">Recent activity <span class="chart-subtitle">Latest events loaded</span></div><div class="tablewrap" style="border:0"><table class="recent-table"><thead><tr><th>Event</th><th>Customer</th><th>Date</th></tr></thead><tbody id="recentActivityRows"><tr><td colspan="3" class="overview-empty">Loading activity…</td></tr></tbody></table></div></div>
+ </div>
+</section>
 <div id="workspace">
 <section class="panel" id="publisherPanel">
  <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer to the managed GitHub Releases channel. Activated IPVerity users are checked through the license-protected update service.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
@@ -257,14 +311,31 @@ tr:hover td{background:#f8fbff}
  <div class="top" style="margin-top:12px"><span id="activityPageLabel" class="muted">Page 1 of 1</span><div class="actions"><button id="activityPrev" disabled>Previous</button><button id="activityNext" disabled>Next</button></div></div>
 </section>
 
-</div></main>
+</div></div></div></main>
 <script>
 let licenses=[];
+let activityCache=[];
 const el=id=>document.getElementById(id);
 function say(message,error=false){el('status').textContent=message;el('status').className='status-message'+(error?' error':'')}
 function date(value){if(!value)return '—';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString()}
 function planName(value,days){return value==='trial'?'Trial ('+(days||'?')+' days)':({'1_month':'1 Month','6_months':'6 Months','1_year':'1 Year',lifetime:'Lifetime'}[value]||value)}
 async function api(path,body,method){let response;const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);try{response=await fetch(path,{method:method||'GET',cache:'no-store',credentials:'same-origin',signal:controller.signal,headers:{...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(error){if(error&&error.name==='AbortError')throw new Error('Server request timed out after 20 seconds. Use Refresh to retry; other dashboard sections remain available.');throw new Error('Unable to connect to the server. Check your internet connection and try again.')}finally{clearTimeout(timeout)}let data;try{data=await response.json()}catch{throw new Error('The server returned an unreadable response ('+response.status+'). Refresh the page and sign in again.')}if(!response.ok)throw new Error(data.detail||('Request failed ('+response.status+')'));return data}
+function renderOverview(){
+ const total=licenses.length,counts={unused:0,active:0,expired:0,disabled:0},plans={};
+ licenses.forEach(x=>{const s=x.display_status||x.status||'unused';if(Object.hasOwn(counts,s))counts[s]++;const p=x.plan||'Other';plans[p]=(plans[p]||0)+1;});
+ const months=[];const now=new Date();
+ for(let i=5;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push({key:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),label:d.toLocaleString(undefined,{month:'short'}),count:0});}
+ licenses.forEach(x=>{const d=new Date(x.created_at||'');if(!Number.isNaN(d.getTime())){const key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),m=months.find(v=>v.key===key);if(m)m.count++;}});
+ const max=Math.max(1,...months.map(x=>x.count));
+ el('trendChart').innerHTML=months.map(m=>'<div class="chart-bar-col"><span class="chart-bar-value">'+m.count+'</span><div class="chart-bar" style="height:'+Math.max(3,Math.round(m.count/max*112))+'px" title="'+m.count+' licenses"></div><span class="chart-bar-label">'+m.label+'</span></div>').join('');
+ const planLabels={'1_month':'1 Month','6_months':'6 Months','1_year':'1 Year','lifetime':'Lifetime','trial':'Trial'};
+ const entries=Object.entries(plans).sort((a,b)=>b[1]-a[1]);
+ el('planChart').innerHTML=entries.length?entries.map(([p,n])=>'<div class="plan-row"><span>'+escapeHtml(planLabels[p]||p)+'</span><div class="plan-track"><div class="plan-fill" style="width:'+Math.round(n/Math.max(1,total)*100)+'%"></div></div><strong>'+n+'</strong></div>').join(''):'<div class="overview-empty">No license records yet.</div>';
+ const labels=[['Active / bound',counts.active],['Unused',counts.unused],['Expired',counts.expired],['Disabled',counts.disabled]];
+ el('statusBreakdown').innerHTML=labels.map(([name,n])=>'<div class="status-item"><span>'+name+'</span><strong>'+n+'</strong></div>').join('')+'<div class="status-item" style="padding-top:9px;border-top:1px solid #edf1f6"><span>Total records</span><strong>'+total+'</strong></div>';
+ const recent=activityCache.slice(0,5);
+ el('recentActivityRows').innerHTML=recent.length?recent.map(x=>'<tr><td>'+escapeHtml(String(x.action||'Activity').replaceAll('.',' ').replaceAll('_',' '))+'</td><td>'+escapeHtml(x.customer_name||'—')+'</td><td>'+escapeHtml(x.created_at?new Date(x.created_at).toLocaleDateString():'—')+'</td></tr>').join(''):'<tr><td colspan="3" class="overview-empty">No activity records available yet.</td></tr>';
+}
 function render(){
  const q=el('search').value.trim().toLowerCase(),sf=el('statusFilter').value,pf=el('planFilter').value;
  const filtered=licenses.filter(x=>(!q||[x.customer_name,x.key_hint,x.plan,x.status].join(' ').toLowerCase().includes(q))&&(!sf||x.display_status===sf)&&(!pf||x.plan===pf));
@@ -278,10 +349,12 @@ function render(){
  const device=x.bound_fingerprint?'<strong>'+(x.device_label?escapeHtml(x.device_label):'IPVerity Desktop')+'</strong><br><span class="muted">'+(x.device_revoked===1?'Disconnected':'Connected')+' · '+x.bound_fingerprint.slice(0,8)+'…</span>':'Not activated';
  return '<tr><td><strong>'+escapeHtml(x.customer_name||'Unnamed customer')+'</strong></td><td class="key">'+masked+'</td><td>'+escapeHtml(planName(x.plan,x.duration_days))+'</td><td><span class="pill '+status+'">'+label+'</span></td><td>'+date(x.created_at)+'</td><td>'+date(x.activated_at)+'</td><td>'+date(x.expires_at)+'</td><td>'+device+'</td><td><div class="actions">'+(x.has_recoverable_key?'<button data-reveal="'+x.key_hash+'">Show key</button>':'<button disabled title="Created before secure key vault was added">Unavailable</button>')+'<button data-rename="'+x.key_hash+'" data-current-name="'+escapeHtml(x.customer_name||'')+'">Edit name</button>'+'<button data-upgrade="'+x.key_hash+'">Upgrade plan</button>'+(x.status==='active'?'<button class="danger" data-disable="'+x.key_hash+'">Disable</button>':'')+'</div></td></tr>';
  }).join(''):'<tr><td colspan="9" class="muted">No matching licenses.</td></tr>';
+ renderOverview();
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 let activityPage=1,activityTotal=0;
 function renderActivity(events){
+ activityCache=events||[];
  const rows=events.map(x=>{
   let label=String(x.action||'').replace('license.','').replace('device.','').replaceAll('_',' ').replaceAll('.',' ');
   label=label.split(' ').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
@@ -292,11 +365,12 @@ function renderActivity(events){
  el('activityRows').innerHTML=rows||'<tr><td colspan="7" class="muted">No activity records found.</td></tr>';
  el('activityCount').textContent=activityTotal+' events';el('activityPageLabel').textContent='Page '+activityPage+' of '+Math.max(1,Math.ceil(activityTotal/50));
  el('activityPrev').disabled=activityPage<=1;el('activityNext').disabled=activityPage>=Math.max(1,Math.ceil(activityTotal/50));
+ renderOverview();
 }
 async function loadActivity(){const p=new URLSearchParams({page:String(activityPage)}),q=el('activitySearch').value.trim(),a=el('activityAction').value;if(q)p.set('q',q);if(a)p.set('action',a);const d=await api('/v1/admin/licenses/activity?'+p.toString());activityTotal=d.total||0;renderActivity(d.events||[])}
 let supportTickets=[];
 function renderSupportTickets(){const q=el('supportSearch').value.trim().toLowerCase(),status=el('supportStatus').value,lifecycle=el('supportLifecycle').value;const rows=supportTickets.filter(x=>(!status||x.delivery_status===status)&&(!lifecycle||(x.ticket_status||'closed')===lifecycle)&&(!q||[x.ticket_id,x.customer_name,x.customer_email,x.customer_phone].join(' ').toLowerCase().includes(q)));el('supportRows').innerHTML=rows.length?rows.map(x=>{const state=x.ticket_status||'closed';const action=state==='open'?'<button data-support-close="'+escapeHtml(x.ticket_id)+'">Close ticket</button>':'—';return '<tr><td class="key">'+escapeHtml(x.ticket_id)+'</td><td><span class="pill '+(state==='open'?'active':'unused')+'">'+(state==='open'?'Open':'Closed')+'</span></td><td>'+escapeHtml(x.customer_name)+'</td><td>'+escapeHtml(x.customer_email)+'</td><td>'+escapeHtml(x.customer_phone)+'</td><td>'+date(x.opened_at)+'</td><td>'+date(x.closed_at)+'</td><td>'+escapeHtml((x.close_reason||'').replaceAll('_',' '))+'</td><td><span class="pill '+(x.delivery_status==='sent'?'active':x.delivery_status==='failed'?'expired':'unused')+'">'+escapeHtml(x.delivery_status)+'</span></td><td>'+action+'</td></tr>'}).join(''):'<tr><td colspan="10" class="muted">No matching support tickets.</td></tr>';el('supportCount').textContent=rows.length+' of '+supportTickets.length+' tickets'}
-async function loadSupportTickets(){const d=await api('/v1/admin/support/tickets');supportTickets=d.tickets||[];renderSupportTickets()}
+async function loadSupportTickets(){const d=await api('/v1/admin/support/tickets');supportTickets=d.tickets||[];renderSupportTickets();const count=el('supportCount');if(count)count.textContent=supportTickets.length+' tickets';}
  function csvCell(value){let s=String(value??'');const first=s.charCodeAt(0);if(s[0]==='='||s[0]==='+'||s[0]==='-'||s[0]==='@'||first===9||first===13)s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 async function exportActivityCsv(){
  const button=el('activityExport'),q=el('activitySearch').value.trim(),action=el('activityAction').value;
