@@ -28,7 +28,7 @@ Risk estimates are indicators, not proof of malicious activity. Location is appr
 
 IPVerity supports Windows 10 and Windows 11.
 
-Two Windows package types are provided when a build is published:
+Two Windows package types are built and published together for each validated `ipverity-vX.Y.Z` version tag:
 
 - **Installer:** guided per-user setup, Start Menu shortcut, optional Desktop shortcut, and a standard uninstaller.
 - **Portable:** extract the ZIP to a writable folder and launch \`IPVerity.exe\`; no installation wizard is required.
