@@ -76,3 +76,20 @@ def test_manual_update_check_is_available_when_automatic_checks_are_disabled():
     assert "You are using the latest available version (" in app
     assert "self.check_updates_button.setEnabled(False)" in app
     assert "self.check_updates_button.setEnabled(True)" in app
+
+
+
+def test_customer_release_history_is_authenticated_and_bounded():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    assert 'path === "/v1/updates/releases"' in worker
+    history = worker[worker.index('path === "/v1/updates/releases"'):worker.index('path === "/v1/updates/latest"')]
+    assert "authenticate(request, env)" in history
+    assert "LIMIT 20" in history
+    assert "fetch_update_history" in service
+    assert "len(releases) > 20" in service
+    assert 'QPushButton("View release history")' in app
+    assert "class _UpdateHistoryWorker(QThread)" in app
+    assert "show_update_release_history" in app
+    assert '"_update_history_worker"' in app
