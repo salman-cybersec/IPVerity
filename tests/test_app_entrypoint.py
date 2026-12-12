@@ -1813,7 +1813,7 @@ def test_bulk_proxy_entry_count_ignores_blank_and_comment_lines():
     from ipverity.services.plan_limits import count_proxy_batch_entries
 
     assert count_proxy_batch_entries(
-        "192.0.2.1:8080\\n\\n  # sample comment\\n192.0.2.2:8080\\n"
+        "192.0.2.1:8080\n\n  # sample comment\n192.0.2.2:8080\n"
     ) == 2
 
 
