@@ -74,3 +74,17 @@ def test_legacy_license_history_is_backfilled_without_fabricating_owner_actions(
     assert "existing_license_record" in schema
     assert "existing_activation_timestamp" in schema
     assert "NOT EXISTS" in schema
+
+
+def test_owner_login_uses_the_supplied_real_workspace_photo_not_cartoon_svg():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    page = worker[
+        worker.index("function ownerLoginPage"):
+        worker.index("async function licenseVaultKey")
+    ]
+    assert "Owner Login" in page
+    assert "IPVerity" in page
+    assert "scene-photo" in page
+    assert "nordwood-themes-kRNZiGKtz48-unsplash.jpg" in page
+    assert 'class=\\\"scene\\\"' not in page
+    assert "owner/session" in page
