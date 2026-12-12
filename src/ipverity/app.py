@@ -3174,6 +3174,8 @@ class MainWindow(QMainWindow):
         """Check for a private update at startup and periodically when online."""
         if not self._policy_is_accepted():
             return
+        if not self.preferences.get("update_checks_enabled", True):
+            return
         if getattr(self, "_is_shutting_down", False):
             return
         worker = self._update_check_worker
@@ -3801,6 +3803,8 @@ class MainWindow(QMainWindow):
 
     def _play_support_sound(self, received: bool = False) -> None:
         """Play a native, non-intrusive operating-system notification sound."""
+        if not self.preferences.get("notification_sound_enabled", True):
+            return
         try:
             if sys.platform == "win32":
                 import winsound
@@ -3837,6 +3841,8 @@ class MainWindow(QMainWindow):
 
     def _show_support_toast(self, message: str, *, ticket_id: str | None = None) -> None:
         """Show a dismissible in-app notification tied to the originating ticket."""
+        if not self.preferences.get("notifications_enabled", True):
+            return
         dialog = getattr(self, "support_dialog", None)
         if dialog is not None and dialog.isVisible() and not dialog.isMinimized() and dialog.isActiveWindow():
             return
@@ -7923,6 +7929,52 @@ class MainWindow(QMainWindow):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setSpacing(12)
+
+        app_group = QGroupBox("Application Settings")
+        app_form = QFormLayout(app_group)
+        self.settings_theme_selector = QComboBox()
+        self.settings_theme_selector.addItems(["Light", "Dark"])
+        self.settings_theme_selector.setCurrentText(self.preferences.get("theme", "Light"))
+        self.settings_theme_selector.currentTextChanged.connect(self.theme_selector.setCurrentText)
+        app_form.addRow("Appearance", self.settings_theme_selector)
+
+        self.update_checks_setting = QCheckBox("Check for updates automatically")
+        self.update_checks_setting.setChecked(bool(self.preferences.get("update_checks_enabled", True)))
+        app_form.addRow("Software updates", self.update_checks_setting)
+        self.notifications_setting = QCheckBox("Show in-app support notifications")
+        self.notifications_setting.setChecked(bool(self.preferences.get("notifications_enabled", True)))
+        app_form.addRow("Notifications", self.notifications_setting)
+        self.notification_sound_setting = QCheckBox("Play notification sound")
+        self.notification_sound_setting.setChecked(bool(self.preferences.get("notification_sound_enabled", True)))
+        app_form.addRow("Notification sound", self.notification_sound_setting)
+
+        self.device_license_info = QLabel()
+        self.device_license_info.setWordWrap(True)
+        self.device_license_info.setObjectName("muted")
+        self._refresh_settings_license_info()
+        app_form.addRow("License & device", self.device_license_info)
+
+        policy_buttons = QHBoxLayout()
+        privacy_button = QPushButton("Privacy Notice")
+        privacy_button.clicked.connect(self.show_policy_notice)
+        terms_button = QPushButton("Terms of Use")
+        terms_button.clicked.connect(self.show_policy_notice)
+        policy_buttons.addWidget(privacy_button)
+        policy_buttons.addWidget(terms_button)
+        app_form.addRow("Legal", policy_buttons)
+
+        self.settings_status = QLabel("Preferences are stored locally on this PC.")
+        self.settings_status.setObjectName("muted")
+        app_form.addRow("Status", self.settings_status)
+        save_settings_button = QPushButton("Save application settings")
+        save_settings_button.clicked.connect(self.save_app_preferences)
+        app_form.addRow("", save_settings_button)
+        clear_history_button = QPushButton("Clear lookup and proxy history")
+        clear_history_button.setToolTip("Deletes saved lookup and proxy history. License and API credentials are kept.")
+        clear_history_button.clicked.connect(self.confirm_clear_history)
+        app_form.addRow("Local data", clear_history_button)
+        layout.addWidget(app_group)
+
         heading = QLabel("API Integrations")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
@@ -8555,12 +8607,31 @@ class MainWindow(QMainWindow):
         self.optional_provider_inputs[provider_id].clear()
         self.optional_provider_status[provider_id].setText("Key removed from this PC's OS credential manager.")
 
+    def _refresh_settings_license_info(self) -> None:
+        if not hasattr(self, "device_license_info"):
+            return
+        try:
+            fingerprint = device_fingerprint()
+            short_device = fingerprint[:16]
+        except Exception:
+            short_device = "Unavailable"
+        license_info = getattr(self, "_license_info", {}) or {}
+        status = "Active" if getattr(self, "_license_active", False) else "Not activated"
+        plan = str(license_info.get("plan") or license_info.get("tier") or "—")
+        expiry = str(license_info.get("expires_at") or license_info.get("expiry") or "—")
+        self.device_license_info.setText(
+            f"Status: {status} · Plan: {plan} · Expiry: {expiry} · Device ID: {short_device}"
+        )
+
     def save_app_preferences(self) -> None:
         self.preferences = {
             **self.preferences,
             "lookup_timeout": self.lookup_timeout_setting.value(),
             "proxy_concurrency": self.concurrency_setting.value(),
             "theme": self.theme_selector.currentText(),
+            "update_checks_enabled": self.update_checks_setting.isChecked(),
+            "notifications_enabled": self.notifications_setting.isChecked(),
+            "notification_sound_enabled": self.notification_sound_setting.isChecked(),
         }
         try:
             save_preferences(self.preferences)
@@ -8568,6 +8639,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Settings could not be saved", str(exc))
             return
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
+        self.settings_theme_selector.setCurrentText(self.preferences["theme"])
         self.settings_status.setText("Preferences saved locally.")
 
     def save_provider_key(self) -> None:
