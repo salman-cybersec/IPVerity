@@ -432,6 +432,20 @@ def download_update_installer(*, device_token: str, version: str, expected_sha25
     actual = hashlib.sha256(content).hexdigest()
     if actual != digest:
         raise PrivateServiceError("Update security check failed: package checksum does not match. The installer was not launched.")
-    target = Path(tempfile.gettempdir()) / ("IPVerity-Update-" + version + ".exe")
-    target.write_bytes(content)
+    target_dir = Path(tempfile.gettempdir()) / "IPVerity" / "updates"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / ("IPVerity-Update-" + version + ".exe")
+    temporary = target.with_name(target.name + ".part")
+    try:
+        with temporary.open("wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except OSError as exc:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise PrivateServiceError("The verified update could not be saved. Check available disk space and permissions, then retry.") from exc
     return str(target)
