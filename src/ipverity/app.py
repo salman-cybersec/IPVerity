@@ -46,7 +46,7 @@ from ipverity.services.proxy_tuning import recommend_proxy_settings
 from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
-from ipverity.preferences import load_preferences, save_preferences
+from ipverity.preferences import DEFAULT_PREFERENCES, load_preferences, save_preferences
 from ipverity.build_config import APP_VERSION, DEFAULT_PRIVATE_SERVICE_URL
 from ipverity.services.license_identity import device_fingerprint
 from ipverity.services.credentials import (
@@ -3545,8 +3545,8 @@ class MainWindow(QMainWindow):
             link.clicked.connect(callback)
             utility_row.addWidget(link)
         utility_link("&About", self.show_about)
-        utility_link("&Privacy", self.show_policy_notice)
-        utility_link("&Terms", self.show_policy_notice)
+        utility_link("&Privacy", self.show_privacy_notice)
+        utility_link("&Terms", self.show_terms_of_use)
         utility_link("&Contact", self.show_contact_dialog)
         utility_link("&User Guide", self._show_user_guide_dialog)
         utility_row.addStretch(1)
@@ -3975,19 +3975,75 @@ class MainWindow(QMainWindow):
         """Compatibility handler for the legacy consent control."""
         self._show_first_run_policy()
 
-    def show_policy_notice(self) -> None:
+    def _show_legal_document(self, title: str, content: str) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle("IPVerity Privacy Notice & Terms of Service")
+        dialog.setWindowTitle(title)
         dialog.resize(1080, 780)
         layout = QVBoxLayout(dialog)
         document = QTextEdit()
         document.setReadOnly(True)
-        document.setHtml(self._policy_html())
+        document.setHtml(content)
         layout.addWidget(document, 1)
         close_button = QPushButton("Close")
         close_button.clicked.connect(dialog.accept)
         layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
         dialog.exec()
+
+    def show_privacy_notice(self) -> None:
+        self._show_legal_document(
+            "IPVerity Privacy Notice",
+            "<h1>IPVerity — Privacy Notice</h1>"
+            "<p><b>Publisher:</b> CypherX Samii Company · <b>Effective:</b> 9 December 2026</p>"
+            "<h2>Information stored on this device</h2>"
+            "<p>Application preferences, lookup and proxy-check history, and support ticket history "
+            "are stored locally under your Windows user profile. Optional provider credentials are "
+            "stored in the operating system credential manager where supported.</p>"
+            "<h2>Information sent to online services</h2>"
+            "<p>IP lookups may send submitted IP addresses to the selected intelligence sources. "
+            "Proxy checks send endpoints and required connection data to check services. Email "
+            "validation sends the submitted address to its validation service. News refresh requests "
+            "public news content. Each external provider applies its own privacy and retention terms.</p>"
+            "<h2>Support and licensing</h2>"
+            "<p>Support messages may include recent conversation context and are sent over HTTPS to "
+            "the IPVerity private service. Ticket information may be emailed to the support address "
+            "when a ticket is closed or escalated. License validation sends the activation token and "
+            "device fingerprint to the licensing service. Never submit passwords, API keys or device tokens in support chat.</p>"
+            "<h2>Retention and your controls</h2>"
+            "<p>You can clear local lookup and proxy history or reset application preferences in "
+            "Settings. These actions do not remove activation or provider credentials. Back up records "
+            "you need to retain before clearing history.</p>"
+            "<h2>Contact</h2><p>cypherXSamii@gmail.com · +92 339 3817860</p>",
+        )
+
+    def show_terms_of_use(self) -> None:
+        self._show_legal_document(
+            "IPVerity Terms of Use",
+            "<h1>IPVerity — Terms of Use</h1>"
+            "<p><b>Publisher:</b> CypherX Samii Company · <b>Effective:</b> 9 December 2026</p>"
+            "<h2>Authorized use</h2>"
+            "<p>Use IPVerity only for lawful purposes and only assess IP addresses, proxy endpoints, "
+            "email addresses, networks and systems that you own or are explicitly authorized to test. "
+            "You are responsible for the data you submit and for complying with applicable laws and provider terms.</p>"
+            "<h2>License and device restrictions</h2>"
+            "<p>Licensed features require a valid activation. A license may be limited to one enrolled "
+            "PC and to the plan and expiry assigned to its key. Do not share, resell, bypass or attempt "
+            "to evade activation or device restrictions.</p>"
+            "<h2>Accuracy and external services</h2>"
+            "<p>Geolocation is approximate. Risk, VPN, proxy, Tor and hosting indicators are signals, "
+            "not proof of wrongdoing. Missing data is not a zero-risk result. Third-party services "
+            "may change, rate-limit or become unavailable.</p>"
+            "<h2>Disclaimer</h2>"
+            "<p>Do not make consequential decisions solely from automated scores or approximate "
+            "geolocation. To the extent permitted by law, CypherX Samii Company is not responsible "
+            "for decisions made solely on those outputs.</p>"
+            "<h2>Contact</h2><p>cypherXSamii@gmail.com · +92 339 3817860</p>",
+        )
+
+    def show_policy_notice(self) -> None:
+        self._show_legal_document(
+            "IPVerity Privacy Notice & Terms of Service",
+            self._policy_html(),
+        )
 
     def show_about(self) -> None:
         QMessageBox.about(
@@ -4808,12 +4864,14 @@ class MainWindow(QMainWindow):
         if hasattr(self, "activation_remove_button"):
             self.activation_remove_button.setEnabled(self._license_active)
         self._apply_access_gate()
+        self._refresh_settings_license_info()
 
     def _license_status_failed(self, message: str) -> None:
         self._license_active = False
         self._license_info = {}
         self.activation_status_label.setText("Not activated — " + str(message)[:180])
         self._apply_access_gate()
+        self._refresh_settings_license_info()
 
     def _license_status_finished(self) -> None:
         self._license_status_worker = None
@@ -4855,6 +4913,7 @@ class MainWindow(QMainWindow):
         )
         self.activation_remove_button.setEnabled(self._license_active)
         self._apply_access_gate()
+        self._refresh_settings_license_info()
         self.statusBar().showMessage(
             "IPVerity activated successfully. All software features are now unlocked.", 7000
         )
@@ -4864,6 +4923,7 @@ class MainWindow(QMainWindow):
         self._license_active = False
         self.activation_status_label.setText("Activation failed: " + str(message)[:200])
         self._apply_access_gate()
+        self._refresh_settings_license_info()
 
     def _activation_worker_finished(self) -> None:
         """Release the completed activation worker on the GUI thread."""
@@ -7956,9 +8016,9 @@ class MainWindow(QMainWindow):
 
         policy_buttons = QHBoxLayout()
         privacy_button = QPushButton("Privacy Notice")
-        privacy_button.clicked.connect(self.show_policy_notice)
+        privacy_button.clicked.connect(self.show_privacy_notice)
         terms_button = QPushButton("Terms of Use")
-        terms_button.clicked.connect(self.show_policy_notice)
+        terms_button.clicked.connect(self.show_terms_of_use)
         policy_buttons.addWidget(privacy_button)
         policy_buttons.addWidget(terms_button)
         app_form.addRow("Legal", policy_buttons)
@@ -7973,6 +8033,13 @@ class MainWindow(QMainWindow):
         clear_history_button.setToolTip("Deletes saved lookup and proxy history. License and API credentials are kept.")
         clear_history_button.clicked.connect(self.confirm_clear_history)
         app_form.addRow("Local data", clear_history_button)
+        reset_preferences_button = QPushButton("Reset application preferences")
+        reset_preferences_button.setToolTip(
+            "Restore appearance and application preferences to defaults. "
+            "Lookup history, activation, license and API credentials are preserved."
+        )
+        reset_preferences_button.clicked.connect(self.confirm_reset_app_preferences)
+        app_form.addRow("Preferences", reset_preferences_button)
         layout.addWidget(app_group)
 
         heading = QLabel("API Integrations")
@@ -8641,6 +8708,41 @@ class MainWindow(QMainWindow):
         self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
         self.settings_theme_selector.setCurrentText(self.preferences["theme"])
         self.settings_status.setText("Preferences saved locally.")
+
+    def confirm_reset_app_preferences(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Reset application preferences",
+            "Restore application preferences to their defaults? "
+            "Lookup history, activation, license and API credentials will be preserved.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        policy_version = self.preferences.get("policy_accepted_version", "")
+        reset_values = DEFAULT_PREFERENCES.copy()
+        reset_values["policy_accepted_version"] = policy_version
+        try:
+            self.preferences = save_preferences(reset_values)
+        except OSError as exc:
+            QMessageBox.critical(self, "Preferences could not be reset", str(exc))
+            return
+        if hasattr(self, "lookup_timeout_setting"):
+            self.lookup_timeout_setting.setValue(self.preferences["lookup_timeout"])
+        if hasattr(self, "concurrency_setting"):
+            self.concurrency_setting.setValue(self.preferences["proxy_concurrency"])
+        if hasattr(self, "proxy_concurrency"):
+            self.proxy_concurrency.setValue(self.preferences["proxy_concurrency"])
+        self.theme_selector.setCurrentText(self.preferences["theme"])
+        self.settings_theme_selector.setCurrentText(self.preferences["theme"])
+        self.update_checks_setting.setChecked(self.preferences["update_checks_enabled"])
+        self.notifications_setting.setChecked(self.preferences["notifications_enabled"])
+        self.notification_sound_setting.setChecked(self.preferences["notification_sound_enabled"])
+        self.apply_theme(self.preferences["theme"])
+        self.settings_status.setText(
+            "Application preferences reset. History, activation and API credentials were preserved."
+        )
 
     def save_provider_key(self) -> None:
         try:
