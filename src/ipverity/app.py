@@ -11,6 +11,7 @@ import logging
 import logging.handlers
 import math
 import os
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -76,7 +77,7 @@ from ipverity.services.support_history import (
 from ipverity.services.private_service import (
     send_support_email as deliver_support_email,
     lookup_central_ffraud, fetch_central_security_news, chat_with_support_assistant,
-    ask_news_assistant, fetch_cloudflare_usage,
+    ask_news_assistant, fetch_cloudflare_usage, submit_contact_message,
     activate_license as activate_private_license,
     fetch_license_status as fetch_private_license_status,
     deactivate_license as deactivate_private_license,
@@ -687,6 +688,22 @@ class _SupportChatWorker(QThread):
         except Exception as exc:
             self.failed.emit(str(exc))
 
+
+
+class _ContactFormWorker(QThread):
+    """Deliver an in-app contact form submission away from the Qt UI thread."""
+    succeeded = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, payload: dict[str, str], parent=None) -> None:
+        super().__init__(parent)
+        self.payload = dict(payload)
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(submit_contact_message(self.payload))
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
 
 
 class _CloudflareUsageWorker(QThread):
@@ -4021,7 +4038,7 @@ class MainWindow(QMainWindow):
             "<p><b>Publisher:</b> CypherX Samii · <b>Effective:</b> 9 December 2026</p>"
             "<h2>Local data</h2><p>Preferences, lookup history, proxy-check history and support ticket history are stored locally under your Windows user profile. Optional provider credentials are stored using Windows Credential Manager where supported. Local data is designed to remain through upgrades and uninstall; back up important records.</p>"
             "<h2>Online requests</h2><p>IP lookup sends submitted IP addresses to relevant intelligence sources. Proxy checks send endpoints and required connection data to check services. Email validation sends the submitted address to its validation service. News refresh requests public news content. Third-party services apply their own privacy policies, terms, retention and availability.</p>"
-            "<h2>AI support and support email</h2><p>When you send a support message, recent conversation context is sent over HTTPS to the IPVerity private service and Cloudflare Workers AI. Support history is also stored locally. When a ticket closes or is escalated, collected contact details, ticket metadata and transcript may be emailed to cypherXSamii@gmail.com. Never enter passwords, activation keys, API keys, proxy passwords or device tokens into support chat.</p>"
+            "<h2>AI support and contact form</h2><p>When you send a support message, recent conversation context is sent over HTTPS to the IPVerity private service and Cloudflare Workers AI. Support history is also stored locally. When a ticket closes or is escalated, collected contact details, ticket metadata and transcript may be emailed to the configured support recipient. Contact form submissions (name, email, optional phone, subject and message) are sent over HTTPS to the IPVerity private service, stored in its private support database with delivery status, and emailed to the configured support recipient. Your email address is used as Reply-To. Never enter passwords, activation keys, API keys, proxy passwords or device tokens into support chat or the contact form.</p>"
             "<h2>License and device activation</h2><p>Licensed features require a valid activation key. The licensing service validates the key and associates it with a device fingerprint to enforce the one-PC rule. Plan and expiry details are checked online. Security News and Help remain available without activation.</p>"
             "<h2>Accuracy and authorized use</h2><p>Geolocation is approximate. Risk, VPN, proxy, Tor and hosting indicators are signals, not proof. Missing data is not a zero-risk result. Only assess IP addresses, proxy endpoints, email addresses, networks and systems that you own or are explicitly authorized to test.</p>"
             "<h2>Terms of Service</h2><p>Use of licensed features is subject to the plan assigned to your activation key. Do not share, resell or bypass device restrictions. External services and networks may be unavailable. You are responsible for submitted data and decisions made using results. To the extent permitted by law, CypherX Samii is not responsible for decisions based solely on automated scores or approximate geolocation.</p>"
@@ -4876,17 +4893,82 @@ class MainWindow(QMainWindow):
         self.activation_key_visibility_button.setText("Hide" if visible else "Show")
 
     def show_contact_dialog(self) -> None:
-        """Show publisher contact details inside IPVerity instead of launching a browser."""
-        QMessageBox.information(
-            self,
-            "Contact IPVerity Support",
-            "<div style='font-family:Segoe UI; min-width:360px;'>"
-            "<h2 style='color:#111827;'>IPVerity Support</h2>"
-            "<p><b>Email</b><br><a href='mailto:cypherxsamii@gmail.com'>cypherxsamii@gmail.com</a></p>"
-            "<p><b>WhatsApp</b><br>+92 339 3817860</p>"
-            "<p>Use the in-app Assistant or the contact details above.</p>"
-            "</div>",
-        )
+        """Open the in-app contact form and deliver it without blocking the UI."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Contact IPVerity Support")
+        dialog.setWindowIcon(self.windowIcon())
+        dialog.setMinimumWidth(440)
+        layout = QVBoxLayout(dialog)
+        heading = QLabel("Contact CypherX Samii Support")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        note = QLabel("Send a message directly to the support team. You can also email cypherxsamii@gmail.com. Do not include passwords, activation keys or API credentials.")
+        note.setWordWrap(True)
+        note.setObjectName("muted")
+        layout.addWidget(note)
+        form = QFormLayout()
+        name_input, email_input, phone_input, subject_input = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
+        name_input.setMaxLength(100)
+        email_input.setMaxLength(254)
+        phone_input.setMaxLength(24)
+        subject_input.setMaxLength(120)
+        name_input.setPlaceholderText("Your full name")
+        email_input.setPlaceholderText("you@example.com")
+        phone_input.setPlaceholderText("+92 3xx xxxxxxx (optional)")
+        subject_input.setPlaceholderText("How can we help?")
+        message_input = QTextEdit()
+        message_input.setPlaceholderText("Write your message…")
+        message_input.setMaximumHeight(150)
+        form.addRow("Full name", name_input)
+        form.addRow("Email", email_input)
+        form.addRow("Phone / WhatsApp", phone_input)
+        form.addRow("Subject", subject_input)
+        form.addRow("Message", message_input)
+        layout.addLayout(form)
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        cancel_button, send_button = QPushButton("Cancel"), QPushButton("Send message")
+        send_button.setDefault(True)
+        actions.addWidget(cancel_button)
+        actions.addWidget(send_button)
+        layout.addLayout(actions)
+        cancel_button.clicked.connect(dialog.reject)
+
+        def submit() -> None:
+            payload = {"full_name": name_input.text().strip(), "email": email_input.text().strip(),
+                       "phone": phone_input.text().strip(), "subject": subject_input.text().strip(),
+                       "message": message_input.toPlainText().strip()}
+            if not all(payload[key] for key in ("full_name", "email", "subject", "message")):
+                QMessageBox.warning(dialog, "Contact form", "Please complete your name, email, subject and message.")
+                return
+            if len(payload["message"]) > 4000 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", payload["email"]):
+                QMessageBox.warning(dialog, "Contact form", "Enter a valid email and a message of 4,000 characters or fewer.")
+                return
+            current = getattr(self, "_contact_form_worker", None)
+            if current is not None and current.isRunning():
+                return
+            send_button.setEnabled(False)
+            send_button.setText("Sending…")
+            worker = _ContactFormWorker(payload, self)
+            self._contact_form_worker = worker
+
+            def succeeded(result: dict) -> None:
+                QMessageBox.information(dialog, "Message sent", "Your message was delivered to IPVerity Support. Reference: " + str(result.get("reference") or ""))
+                dialog.accept()
+
+            def failed(error: str) -> None:
+                QMessageBox.warning(dialog, "Message not sent", "Your message could not be delivered. Please retry later.\\n\\n" + error)
+                send_button.setEnabled(True)
+                send_button.setText("Send message")
+
+            worker.succeeded.connect(succeeded)
+            worker.failed.connect(failed)
+            worker.finished.connect(worker.deleteLater)
+            worker.finished.connect(lambda: setattr(self, "_contact_form_worker", None))
+            worker.start()
+
+        send_button.clicked.connect(submit)
+        dialog.exec()
 
     def _schedule_daily_license_check(self) -> None:
         """Schedule the next revalidation exactly for the next 00:00 UTC boundary."""

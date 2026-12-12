@@ -125,6 +125,24 @@ def chat_with_support_assistant(messages: list[dict], *, device_token: str) -> d
 
 
 
+def submit_contact_message(payload: dict) -> dict:
+    """Submit a bounded in-app contact form message to the private service."""
+    if not isinstance(payload, dict):
+        raise ValueError("Contact form details are required.")
+    for key in ("full_name", "email", "subject", "message"):
+        if not isinstance(payload.get(key), str) or not payload[key].strip():
+            raise ValueError("Name, email, subject and message are required.")
+    if len(payload["full_name"].strip()) > 100 or len(payload["email"].strip()) > 254:
+        raise ValueError("Name or email is too long.")
+    if len(payload["subject"].strip()) > 120 or len(payload["message"].strip()) > 4000:
+        raise ValueError("Subject or message is too long.")
+    return _request("POST", "/v1/contact", payload={
+        "full_name": payload["full_name"].strip(), "email": payload["email"].strip(),
+        "phone": str(payload.get("phone") or "").strip()[:24],
+        "subject": payload["subject"].strip(), "message": payload["message"].strip(),
+    }, timeout=25.0)
+
+
 def send_support_email(ticket: dict, *, device_token: str) -> dict:
     """Deliver one complete support transcript for a closed ticket under the accepted Privacy & Terms policy."""
     if not isinstance(ticket, dict):
