@@ -50,6 +50,22 @@ CREATE TABLE IF NOT EXISTS support_email_deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_support_delivery_device ON support_email_deliveries(device_hash);
 
+CREATE TABLE IF NOT EXISTS support_tickets (
+  ticket_id TEXT PRIMARY KEY,
+  device_hash TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_email TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  opened_at TEXT NOT NULL,
+  closed_at TEXT NOT NULL,
+  close_reason TEXT NOT NULL,
+  delivery_status TEXT NOT NULL DEFAULT 'pending' CHECK (delivery_status IN ('pending','sending','sent','failed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_created ON support_tickets(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_delivery ON support_tickets(delivery_status, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS rate_limits (
   id TEXT PRIMARY KEY,
   hits INTEGER NOT NULL
