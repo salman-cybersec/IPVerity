@@ -138,10 +138,103 @@ def lookup_ip_batch(values: list[str], *, api_key: str, timeout: float = 12.0) -
     return output
 
 
-def lookup_email(value: str, *, api_key: str | None = None, timeout: float = 8.0) -> dict[str, Any]:
+_DISPOSABLE_EMAIL_DOMAINS = frozenset({
+    "10minutemail.com", "dispostable.com", "fakeinbox.com", "getnada.com",
+    "guerrillamail.com", "maildrop.cc", "mailinator.com", "mintemail.com",
+    "sharklasers.com", "spam4.me", "temp-mail.org", "tempmail.com",
+    "throwawaymail.com", "trashmail.com", "yopmail.com",
+})
+
+
+def validate_email_address(value: str) -> str:
+    """Validate and normalize a conventional email address without network access."""
+    if not isinstance(value, str):
+        raise ValueError("Enter an email address as text.")
     email = value.strip()
-    if "@" not in email or email.count("@") != 1 or any(ch.isspace() for ch in email):
-        raise ValueError("Enter a valid email address.")
+    if not email or len(email) > 254 or email.count("@") != 1 or any(ch.isspace() for ch in email):
+        raise ValueError("Enter a valid email address (maximum 254 characters).")
+    local, raw_domain = email.rsplit("@", 1)
+    if (not local or len(local) > 64 or local.startswith(".") or local.endswith(".")
+            or ".." in local or not all(ch.isalnum() or ch in ".!#$%&'*+/=?^_`{|}~-" for ch in local)):
+        raise ValueError("The email address has an invalid local part.")
+    try:
+        domain = raw_domain.rstrip(".").encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError("The email domain is not valid IDNA text.") from exc
+    labels = domain.split(".")
+    if (len(domain) > 253 or len(labels) < 2
+            or any(not label or len(label) > 63 or label.startswith("-")
+                   or label.endswith("-") or not all(ch.isalnum() or ch == "-" for ch in label)
+                   for label in labels)):
+        raise ValueError("Enter a valid email domain, such as example.com.")
+    return f"{local}@{domain}"
+
+
+def check_email_domain(value: str, *, timeout: float = 5.0) -> dict[str, Any]:
+    """Check MX routing through DNS-over-HTTPS; DNS failures remain explicitly unknown."""
+    email = validate_email_address(value)
+    domain = email.rsplit("@", 1)[1]
+    disposable = domain in _DISPOSABLE_EMAIL_DOMAINS
+    result: dict[str, Any] = {
+        "email_domain": domain,
+        "is_disposable_domain": disposable,
+        "disposable_check_source": "IPVerity curated domain list",
+        "mx_status": "unknown",
+        "mx_record_count": 0,
+    }
+    try:
+        response = httpx.get(
+            "https://cloudflare-dns.com/dns-query",
+            params={"name": domain, "type": "MX"},
+            headers={"accept": "application/dns-json", "User-Agent": "IPVerity/0.2.0"},
+            timeout=timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid DNS response")
+        dns_status = payload.get("Status")
+        answers = payload.get("Answer") or []
+        mx_records = [
+            row for row in answers
+            if isinstance(row, dict) and row.get("type") == 15 and isinstance(row.get("data"), str)
+        ]
+        if dns_status == 3:
+            result["mx_status"] = "domain_not_found"
+            return result
+        if dns_status not in (0, None):
+            result["mx_status"] = "dns_unavailable"
+            return result
+        if mx_records:
+            if any(row["data"].strip().split()[-1:] == ["."] for row in mx_records):
+                result["mx_status"] = "null_mx"
+            else:
+                result["mx_status"] = "available"
+                result["mx_record_count"] = len(mx_records)
+            return result
+        # RFC fallback: when MX is absent, a domain with address records may still receive mail.
+        for record_type in ("A", "AAAA"):
+            fallback = httpx.get(
+                "https://cloudflare-dns.com/dns-query",
+                params={"name": domain, "type": record_type},
+                headers={"accept": "application/dns-json", "User-Agent": "IPVerity/0.2.0"},
+                timeout=timeout,
+                follow_redirects=False,
+            )
+            fallback.raise_for_status()
+            fallback_payload = fallback.json()
+            if isinstance(fallback_payload, dict) and fallback_payload.get("Status") == 0 and fallback_payload.get("Answer"):
+                result["mx_status"] = "address_record_fallback"
+                return result
+        result["mx_status"] = "no_mx_or_address_record"
+    except (httpx.HTTPError, ValueError, TypeError):
+        result["mx_status"] = "dns_unavailable"
+    return result
+
+
+def lookup_email(value: str, *, api_key: str | None = None, timeout: float = 8.0) -> dict[str, Any]:
+    email = validate_email_address(value)
     endpoint = "/v1/email/check" if api_key and api_key.strip() else "/public/email/check"
     payload = _request("POST", endpoint, api_key=api_key,
                        json={"email": email}, timeout=timeout)
