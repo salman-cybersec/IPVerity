@@ -5228,7 +5228,12 @@ class MainWindow(QMainWindow):
         self.news_category_selector.currentTextChanged.connect(self._filter_security_news)
         category_row.addWidget(category_label)
         category_row.addWidget(self.news_category_selector)
-        category_row.addStretch()
+        self.news_search_input = QLineEdit()
+        self.news_search_input.setPlaceholderText("Search headlines, publishers, or summaries…")
+        self.news_search_input.setClearButtonEnabled(True)
+        self.news_search_input.setMinimumWidth(240)
+        self.news_search_input.textChanged.connect(self._filter_security_news)
+        category_row.addWidget(self.news_search_input, 1)
         layout.addLayout(category_row)
 
         controls = QHBoxLayout()
@@ -5283,6 +5288,7 @@ class MainWindow(QMainWindow):
             if isinstance(entry, dict)
         ]
         self._news_sources = payload.get("sources", []) if isinstance(payload, dict) else []
+        self._news_checked_at = str(payload.get("checked_at", "")) if isinstance(payload, dict) else ""
         self._render_security_news()
 
     def _filter_security_news(self, _category: str) -> None:
@@ -5303,17 +5309,26 @@ class MainWindow(QMainWindow):
             if selected == "Breaking":
                 items = [entry for entry in items if entry.get("breaking")]
             elif selected == "Hacking & Breaches":
-                items = [entry for entry in items if entry.get("category") in {"Security", "Hacking & Breaches"}]
+                items = [entry for entry in items if str(entry.get("category", "")).casefold() in {"security", "hacking & breaches"}]
             else:
-                items = [entry for entry in items if entry.get("category") == selected]
+                items = [entry for entry in items if str(entry.get("category", "")).casefold() == selected.casefold()]
+        all_item_count = len(items)
+        search_term = self.news_search_input.text().strip().casefold() if hasattr(self, "news_search_input") else ""
+        if search_term:
+            items = [entry for entry in items if search_term in " ".join(
+                str(entry.get(field, "")) for field in ("title", "summary", "source", "category")
+            ).casefold()]
         sources = payload.get("sources") if isinstance(payload, dict) else []
         available = sum(source.get("status") == "available" for source in sources if isinstance(source, dict))
         self.news_status.setText(
-            f"{len(items)} headlines · {available}/{len(sources)} feeds available · "
-            f"Updated {str(payload.get('checked_at', '')).replace('T', ' ')[:19]} UTC"
+            f"{len(items)} of {all_item_count} headlines shown · {available}/{len(sources)} feeds available · "
+            f"Updated {str(payload.get('checked_at', '')).replace('T', ' ')[:19] or 'not available'} UTC"
         )
         if not items:
-            empty = QLabel("No headlines were returned. Use Refresh news to try again later.")
+            empty_message = ("No headlines match this search and category. Clear the search or choose All News."
+                             if search_term or selected != "All News"
+                             else "No headlines were returned. Use Refresh news to try again later.")
+            empty = QLabel(empty_message)
             empty.setObjectName("muted")
             self.news_cards_layout.addWidget(empty)
         for entry in items:
@@ -5338,13 +5353,14 @@ class MainWindow(QMainWindow):
             )
             image_data = str(entry.get("image_data", "")).strip()
             image_loaded = False
-            if image_data:
+            # Reject oversized encoded payloads before allocating decoded image memory.
+            if image_data and len(image_data) <= 2_666_668:
                 try:
                     thumbnail = QPixmap()
                     if thumbnail.loadFromData(base64.b64decode(image_data, validate=True)):
                         image_label.setPixmap(thumbnail.scaled(
                             image_label.size(),
-                            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                            Qt.AspectRatioMode.KeepAspectRatio,
                             Qt.TransformationMode.SmoothTransformation,
                         ))
                         image_loaded = True
