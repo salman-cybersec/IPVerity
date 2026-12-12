@@ -39,7 +39,10 @@ def validate_preferences(value: dict[str, Any] | None) -> dict[str, Any]:
         "custom_provider_url": str(source.get("custom_provider_url", "")).strip()[:500],
         "custom_provider_auth": source.get("custom_provider_auth") if source.get("custom_provider_auth") in {"Bearer", "x-api-key", "Key", "Query parameter"} else "Bearer",
         # Consent is not a secret, but it must survive validation and round trips.
-        "policy_accepted_version": str(source.get("policy_accepted_version", "")).strip()[:80],\n        "update_checks_enabled": bool(source.get("update_checks_enabled", True)),\n        "notifications_enabled": bool(source.get("notifications_enabled", True)),\n        "notification_sound_enabled": bool(source.get("notification_sound_enabled", True)),
+        "policy_accepted_version": str(source.get("policy_accepted_version", "")).strip()[:80],
+        "update_checks_enabled": bool(source.get("update_checks_enabled", True)),
+        "notifications_enabled": bool(source.get("notifications_enabled", True)),
+        "notification_sound_enabled": bool(source.get("notification_sound_enabled", True)),
     }
 
 
