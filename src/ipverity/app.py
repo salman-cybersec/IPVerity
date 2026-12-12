@@ -4941,7 +4941,7 @@ class MainWindow(QMainWindow):
             if not all(payload[key] for key in ("full_name", "email", "subject", "message")):
                 QMessageBox.warning(dialog, "Contact form", "Please complete your name, email, subject and message.")
                 return
-            if len(payload["message"]) > 4000 or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", payload["email"]):
+            if len(payload["message"]) > 4000 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", payload["email"]):
                 QMessageBox.warning(dialog, "Contact form", "Enter a valid email and a message of 4,000 characters or fewer.")
                 return
             current = getattr(self, "_contact_form_worker", None)
