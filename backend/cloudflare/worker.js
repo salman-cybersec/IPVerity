@@ -350,7 +350,7 @@ function ownerLoginPage() {
 <p><strong>Email:</strong> <a href="mailto:cypherXsamii@gmail.com">cypherXsamii@gmail.com</a></p>
 <p><strong>Telegram:</strong> @cypherxsamii</p>
 <p><strong>Facebook:</strong> CypherX Samii Solution</p>
-<p><strong>LinkedIn:</strong> Personal professional profile</p>
+<p><strong>LinkedIn:</strong> <a href="https://www.linkedin.com/company/cypherx-samii" target="_blank" rel="noopener noreferrer">CypherX Samii on LinkedIn</a></p>
 </div></section></main><script>
  const f=document.getElementById('login'),s=document.getElementById('secret'),b=document.getElementById('submit'),m=document.getElementById('msg');document.getElementById('show').onclick=()=>{s.type=s.type==='password'?'text':'password';document.getElementById('show').textContent=s.type==='password'?'Show':'Hide';};f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;b.textContent='Verifying…';m.textContent='';try{const r=await fetch('/owner/session',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({secret:s.value})});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Access denied.');location.replace('/owner/licenses');}catch(err){m.textContent=err.message||'Sign in failed.';s.focus();}finally{b.disabled=false;b.textContent='Sign in';}};
  </script></body></html>`,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
