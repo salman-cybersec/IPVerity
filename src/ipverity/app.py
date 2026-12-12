@@ -57,7 +57,10 @@ from ipverity.services.credentials import (
     save_private_device_token, get_private_device_token, delete_private_device_token,
     save_provider_key, get_provider_key, delete_provider_key,
 )
-from ipverity.services.ffraud import (\n    lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key,\n    validate_email_address, check_email_domain,\n)
+from ipverity.services.ffraud import (
+    lookup_ip as lookup_ffraud_ip, verify_api_key as verify_ffraud_api_key,
+    validate_email_address, check_email_domain,
+)
 from ipverity.services.news_feed import fetch_security_news
 from ipverity.services.support_assistant import (
     answer_support_question, requires_human_support, detect_support_language,
