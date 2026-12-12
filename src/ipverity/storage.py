@@ -135,18 +135,33 @@ def search_lookup_history(
             f"SELECT COUNT(*) FROM ip_lookups WHERE {where}", parameters,
         ).fetchone()[0]
         rows = connection.execute(
-            f"SELECT result_json FROM ip_lookups WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+            f"SELECT id, result_json FROM ip_lookups WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
             (*parameters, bounded_limit, bounded_offset),
         ).fetchall() if bounded_limit else []
     results: list[dict[str, Any]] = []
-    for (raw_json,) in rows:
+    for history_id, raw_json in rows:
         try:
             item = json.loads(raw_json)
         except (TypeError, json.JSONDecodeError):
             continue
         if isinstance(item, dict):
+            item["history_id"] = int(history_id)
             results.append(item)
     return results, int(total)
+
+
+def delete_lookup_history_record(history_id: int, path: Path | None = None) -> bool:
+    """Delete exactly one saved IP lookup by its SQLite history ID."""
+    try:
+        record_id = int(history_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("History record ID must be an integer.") from exc
+    if record_id <= 0:
+        raise ValueError("History record ID must be positive.")
+    target = initialize_database(path)
+    with sqlite3.connect(target) as connection:
+        cursor = connection.execute("DELETE FROM ip_lookups WHERE id = ?", (record_id,))
+        return cursor.rowcount == 1
 
 
 def all_lookup_history(

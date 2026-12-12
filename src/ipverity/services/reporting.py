@@ -1,7 +1,9 @@
 """Credential-safe CSV and PDF exports for proxy assessment results."""
 from __future__ import annotations
 
+import base64
 import csv
+import io
 import os
 import tempfile
 import unicodedata
@@ -971,6 +973,7 @@ def export_ip_lookup_history_pdf(results: list[dict[str, Any]], path: str | Path
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import Image as _ReportImage
     from reportlab.platypus import Paragraph as _ReportParagraph
     from xml.sax.saxutils import escape
 
@@ -1002,7 +1005,19 @@ def export_ip_lookup_history_pdf(results: list[dict[str, Any]], path: str | Path
     for item in safe_rows:
         level = str(item.get("risk_level") or "Unrated")
         levels[level] = levels.get(level, 0) + 1
-    story = [
+    story = []
+    logo_path = Path(__file__).resolve().parents[1] / "assets" / "cypherx-samii-logo.jpg.b64"
+    if logo_path.is_file():
+        try:
+            logo_bytes = base64.b64decode(logo_path.read_text(encoding="ascii").strip(), validate=True)
+            story.extend([
+                _ReportImage(io.BytesIO(logo_bytes), width=70 * mm, height=17 * mm),
+                Spacer(1, 2 * mm),
+            ])
+        except (OSError, ValueError):
+            # Preserve report availability if an optional branding asset is damaged.
+            pass
+    story.extend([
         _ReportParagraph("<b>IPVerity</b>  |  <font color='#64748b'>CypherX Samii</font>", styles["Title"]),
         _ReportParagraph("Detailed IP lookup history and risk analysis", styles["Heading2"]),
         _ReportParagraph(
@@ -1012,7 +1027,7 @@ def export_ip_lookup_history_pdf(results: list[dict[str, Any]], path: str | Path
             styles["HistorySmall"],
         ),
         Spacer(1, 5 * mm),
-    ]
+    ])
     data = [[cell("Checked at"), cell("IP"), cell("Location"), cell("ISP / Organization"),
              cell("Risk"), cell("Risk summary / analysis")]]
     for item in safe_rows:

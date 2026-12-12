@@ -92,7 +92,7 @@ from ipverity.services.public_reputation import lookup_public_reputation
 from ipverity.services.vpn_sources import lookup_vpn_proxy_evidence_batch
 from ipverity.services.iplogs import lookup_iplogs
 from ipverity.storage import (
-    clear_history, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
+    clear_history, delete_lookup_history_record, dashboard_snapshot, get_investigation_case, proxy_quality_analytics,
     all_lookup_history, all_proxy_history, recent_lookups, recent_proxy_checks, search_lookup_history, search_proxy_history,
     save_investigation_case, save_lookup, save_proxy_checks,
 )
@@ -562,6 +562,25 @@ class _ClearHistoryWorker(QObject):
         try:
             clear_history()
             self.finished.emit()
+        except Exception as exc:
+            self.failed.emit(str(exc)[:240])
+
+
+class _DeleteLookupHistoryWorker(QThread):
+    """Delete one selected lookup record without blocking the Qt UI thread."""
+
+    succeeded = Signal(int)
+    failed = Signal(str)
+
+    def __init__(self, history_id: int, parent=None) -> None:
+        super().__init__(parent)
+        self.history_id = history_id
+
+    def run(self) -> None:
+        try:
+            if not delete_lookup_history_record(self.history_id):
+                raise ValueError("The selected history record no longer exists.")
+            self.succeeded.emit(self.history_id)
         except Exception as exc:
             self.failed.emit(str(exc)[:240])
 
@@ -8955,13 +8974,19 @@ class MainWindow(QMainWindow):
         refresh_history_button = QPushButton("Refresh")
         refresh_history_button.clicked.connect(self.refresh_history)
         history_controls.addWidget(refresh_history_button)
+        delete_lookup_button = QPushButton("Delete selected")
+        delete_lookup_button.setToolTip("Permanently delete only the selected IP lookup record.")
+        delete_lookup_button.clicked.connect(self.delete_selected_lookup_history)
+        self.lookup_history_delete_button = delete_lookup_button
+        history_controls.addWidget(delete_lookup_button)
         layout.addLayout(history_controls)
         self.lookup_history_page = 0
         self.lookup_history_page_size = 25
-        self.lookup_history_table = QTableWidget(0, 6)
+        self.lookup_history_table = QTableWidget(0, 7)
         self.lookup_history_table.setHorizontalHeaderLabels([
-            "Checked at", "IP address", "Source", "ISP / Organization", "Risk", "Reputation",
+            "Checked at", "IP address", "Source", "ISP / Organization", "Risk", "Reputation", "Record ID",
         ])
+        self.lookup_history_table.setColumnHidden(6, True)
         self.lookup_history_table.setAlternatingRowColors(True)
         self.lookup_history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.lookup_history_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -10719,6 +10744,7 @@ class MainWindow(QMainWindow):
                 lookup_render_rows.append([
                     result.get("checked_at"), result.get("ip"), result.get("source"),
                     result.get("isp") or result.get("organization"), risk_text, reputation_text,
+                    result.get("history_id"),
                 ])
 
             trend_table = self.lookup_risk_trend_table
@@ -10775,6 +10801,50 @@ class MainWindow(QMainWindow):
         if getattr(self, "_lookup_history_has_next", False):
             self.lookup_history_page += 1
             self.refresh_history()
+
+    def delete_selected_lookup_history(self) -> None:
+        table = self.lookup_history_table
+        row = table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Select a record", "Select one lookup history row to delete.")
+            return
+        id_item = table.item(row, 6)
+        if id_item is None:
+            QMessageBox.warning(self, "Record unavailable", "The selected history record ID is unavailable. Refresh and try again.")
+            return
+        try:
+            history_id = int(id_item.text())
+        except (TypeError, ValueError):
+            QMessageBox.warning(self, "Record unavailable", "The selected history record ID is invalid. Refresh and try again.")
+            return
+        answer = QMessageBox.question(
+            self, "Delete lookup record",
+            "Permanently delete only this selected IP lookup record?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.lookup_history_delete_button = getattr(self, "lookup_history_delete_button", None)
+        if self.lookup_history_delete_button is not None:
+            self.lookup_history_delete_button.setEnabled(False)
+        self._start_thread(
+            _DeleteLookupHistoryWorker(history_id, self),
+            self._lookup_history_delete_succeeded,
+            self._lookup_history_delete_failed,
+        )
+
+    def _lookup_history_delete_succeeded(self, history_id: int) -> None:
+        if getattr(self, "lookup_history_delete_button", None) is not None:
+            self.lookup_history_delete_button.setEnabled(True)
+        self.history_label.setText(f"Deleted lookup history record #{history_id}.")
+        self.refresh_history()
+
+    def _lookup_history_delete_failed(self, message: str) -> None:
+        if getattr(self, "lookup_history_delete_button", None) is not None:
+            self.lookup_history_delete_button.setEnabled(True)
+        QMessageBox.warning(self, "History record not deleted", str(message))
+        self.refresh_history()
 
     def _reset_proxy_history_page(self, *_args: Any) -> None:
         self.proxy_history_page = 0

@@ -2,7 +2,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from ipverity.storage import all_proxy_history, initialize_database, recent_lookups, recent_proxy_checks, reserve_provider_daily_queries, save_lookup, save_proxy_checks, search_proxy_history
+from ipverity.storage import all_proxy_history, delete_lookup_history_record, initialize_database, recent_lookups, recent_proxy_checks, reserve_provider_daily_queries, save_lookup, save_proxy_checks, search_lookup_history, search_proxy_history
 
 
 def test_lookup_history_is_persisted_locally(tmp_path):
@@ -518,3 +518,34 @@ def test_dashboard_recent_activity_keeps_only_newest_ten_in_stable_order(tmp_pat
     assert snapshot["recent_activity"][2]["target"] == "198.51.100.1"
     assert snapshot["risk"]["low"] == 12
 
+
+
+def test_lookup_history_search_exposes_stable_id_and_deletes_only_selected_record(tmp_path):
+    db = tmp_path / "lookup-delete.sqlite3"
+    save_lookup({
+        "ip": "192.0.2.10", "checked_at": "2026-12-10T10:00:00+00:00", "source": "first",
+    }, db)
+    save_lookup({
+        "ip": "192.0.2.11", "checked_at": "2026-12-11T10:00:00+00:00", "source": "second",
+    }, db)
+
+    rows, total = search_lookup_history(path=db, limit=10)
+    assert total == 2
+    assert all(isinstance(row.get("history_id"), int) and row["history_id"] > 0 for row in rows)
+    selected_id = next(row["history_id"] for row in rows if row["ip"] == "192.0.2.10")
+
+    assert delete_lookup_history_record(selected_id, db) is True
+    remaining, remaining_total = search_lookup_history(path=db, limit=10)
+    assert remaining_total == 1
+    assert [row["ip"] for row in remaining] == ["192.0.2.11"]
+    assert delete_lookup_history_record(selected_id, db) is False
+
+
+def test_lookup_history_delete_rejects_invalid_record_ids(tmp_path):
+    import pytest
+    from ipverity.storage import delete_lookup_history_record
+
+    with pytest.raises(ValueError):
+        delete_lookup_history_record(0, tmp_path / "invalid-delete.sqlite3")
+    with pytest.raises(ValueError):
+        delete_lookup_history_record("not-an-id", tmp_path / "invalid-delete.sqlite3")
