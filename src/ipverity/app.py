@@ -9111,73 +9111,57 @@ class MainWindow(QMainWindow):
         self.proxy_export_button = QPushButton("Export CSV")
         self.proxy_export_button.setEnabled(False)
         self.proxy_export_button.clicked.connect(self.export_proxy_csv)
-        controls.addWidget(self.proxy_export_button)
+        actions_layout.addWidget(self.proxy_export_button, 0, 0)
         self.proxy_working_export_button = QPushButton("Export Working CSV")
         self.proxy_working_export_button.setEnabled(False)
         self.proxy_working_export_button.clicked.connect(self.export_working_proxy_csv)
-        controls.addWidget(self.proxy_working_export_button)
+        actions_layout.addWidget(self.proxy_working_export_button, 0, 1)
         self.proxy_quality_export_button = QPushButton("Export Good+ CSV")
         self.proxy_quality_export_button.setEnabled(False)
         self.proxy_quality_export_button.clicked.connect(self.export_quality_proxy_csv)
-        controls.addWidget(self.proxy_quality_export_button)
+        actions_layout.addWidget(self.proxy_quality_export_button, 0, 2)
         self.proxy_quality_pdf_button = QPushButton("Export Good+ PDF")
         self.proxy_quality_pdf_button.setEnabled(False)
         self.proxy_quality_pdf_button.clicked.connect(self.export_quality_proxy_pdf)
-        controls.addWidget(self.proxy_quality_pdf_button)
+        actions_layout.addWidget(self.proxy_quality_pdf_button, 1, 0)
         self.proxy_output_format = QComboBox()
         self.proxy_output_format.addItems(["Original format", "URI", "user:pass@host:port", "host:port:user:pass"])
         self.proxy_output_format.setToolTip("Choose the output format used when copying or exporting working proxies.")
-        controls.addWidget(self.proxy_output_format)
+        actions_layout.addWidget(self.proxy_output_format, 1, 1)
         self.proxy_copy_working_button = QPushButton("Copy Working Proxies")
         self.proxy_copy_working_button.setEnabled(False)
         self.proxy_copy_working_button.setToolTip("Copy only the currently filtered working proxies in the selected output format.")
         self.proxy_copy_working_button.clicked.connect(self.copy_working_proxies_to_clipboard)
-        controls.addWidget(self.proxy_copy_working_button)
+        actions_layout.addWidget(self.proxy_copy_working_button, 1, 2)
         self.proxy_adspower_export_button = QPushButton("Export Working TXT")
         self.proxy_adspower_export_button.setEnabled(False)
         self.proxy_adspower_export_button.setToolTip(
             "Export filtered working proxies in their original input format."
         )
         self.proxy_adspower_export_button.clicked.connect(self.export_working_proxies_adspower)
-        controls.addWidget(self.proxy_adspower_export_button)
+        actions_layout.addWidget(self.proxy_adspower_export_button, 2, 0)
         self.proxy_failed_export_button = QPushButton("Export Failed CSV")
         self.proxy_failed_export_button.setEnabled(False)
         self.proxy_failed_export_button.clicked.connect(self.export_failed_proxy_csv)
-        controls.addWidget(self.proxy_failed_export_button)
+        actions_layout.addWidget(self.proxy_failed_export_button, 2, 1)
         self.proxy_failure_summary_button = QPushButton("Export Failure Summary CSV")
         self.proxy_failure_summary_button.setEnabled(False)
         self.proxy_failure_summary_button.clicked.connect(self.export_proxy_failure_summary_csv)
-        controls.addWidget(self.proxy_failure_summary_button)
+        actions_layout.addWidget(self.proxy_failure_summary_button, 2, 2)
         self.proxy_failed_pdf_button = QPushButton("Export Failed PDF")
         self.proxy_failed_pdf_button.setEnabled(False)
         self.proxy_failed_pdf_button.clicked.connect(self.export_failed_proxy_pdf)
-        controls.addWidget(self.proxy_failed_pdf_button)
-        self.proxy_pdf_button = QPushButton("Export PDF")
-        self.proxy_pdf_button.setEnabled(False)
-        self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
-        controls.addWidget(self.proxy_pdf_button)
-
-        export_actions = (
-            self.proxy_export_button,
-            self.proxy_working_export_button,
-            self.proxy_quality_export_button,
-            self.proxy_quality_pdf_button,
-            self.proxy_output_format,
-            self.proxy_copy_working_button,
-            self.proxy_adspower_export_button,
-            self.proxy_failed_export_button,
-            self.proxy_failure_summary_button,
-            self.proxy_failed_pdf_button,
-            self.proxy_pdf_button,
-        )
+        actions_layout.addWidget(self.proxy_failed_pdf_button, 3, 0)
         actions_widget = QWidget()
         actions_layout = QGridLayout(actions_widget)
         actions_layout.setContentsMargins(4, 4, 4, 4)
         actions_layout.setHorizontalSpacing(8)
         actions_layout.setVerticalSpacing(8)
-        for index, action_widget in enumerate(export_actions):
-            controls.removeWidget(action_widget)
-            actions_layout.addWidget(action_widget, index // 3, index % 3)
+
+        self.proxy_pdf_button = QPushButton("Export PDF")
+        self.proxy_pdf_button.setEnabled(False)
+        self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
+        actions_layout.addWidget(self.proxy_pdf_button, 3, 1)
 
         actions_panel = QFrame()
         actions_panel.setObjectName("panel")
