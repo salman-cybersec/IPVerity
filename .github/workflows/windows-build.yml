@@ -3,12 +3,13 @@ name: Windows Installer Build
 on:
   push:
     branches: [main]
+    tags: ["ipverity-v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -205,3 +206,27 @@ jobs:
           path: dist/IPVerity-Setup-Windows-x64.exe
           if-no-files-found: error
           retention-days: 90
+
+      - name: Validate release tag matches application version
+        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        shell: powershell
+        run: |
+          $versionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
+          if (-not $versionLine) { throw "Could not read the application version." }
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $expectedTag = "ipverity-v$version"
+          if ("${{ github.ref_name }}" -ne $expectedTag) {
+            throw "Release tag must match pyproject.toml: expected $expectedTag."
+          }
+          Write-Host "Validated release tag $expectedTag."
+
+      - name: Publish installer and portable package to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: IPVerity ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/IPVerity-Setup-Windows-x64.exe
+            dist/IPVerity-Windows-Portable-x64.zip
