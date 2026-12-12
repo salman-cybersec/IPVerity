@@ -68,6 +68,23 @@ jobs:
           if ($process.HasExited) { throw "IPVerity exited during startup smoke test with code $($process.ExitCode)." }
           Stop-Process -Id $process.Id -Force
           Write-Host "IPVerity remained running during the startup smoke test."
+      - name: Capture native startup crash details
+        if: failure()
+        shell: powershell
+        run: |
+          $since = (Get-Date).AddMinutes(-15)
+          $events = Get-WinEvent -FilterHashtable @{ LogName = "Application"; Id = 1000, 1001; StartTime = $since } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match "IPVerity\\.exe" } |
+            Select-Object -First 10
+          if ($events) {
+            foreach ($event in $events) {
+              Write-Host "----- Application event $($event.Id) at $($event.TimeCreated) -----"
+              Write-Host $event.Message
+            }
+          } else {
+            Write-Host "No matching Windows Application Error/WER event was recorded in the last 15 minutes."
+          }
+
       - name: Install Inno Setup
         shell: powershell
         run: |
