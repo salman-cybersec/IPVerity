@@ -58,7 +58,10 @@ jobs:
           if (-not $exe.Exists) { throw "IPVerity.exe was not created." }
           if ($exe.VersionInfo.ProductName -ne "IPVerity") { throw "Unexpected ProductName: $($exe.VersionInfo.ProductName)" }
           if ($exe.VersionInfo.CompanyName -ne "CypherX Samii Company") { throw "Unexpected CompanyName: $($exe.VersionInfo.CompanyName)" }
-          if ($exe.VersionInfo.FileVersion -ne "0.1.3.0") { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion)" }
+          $projectVersionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
+          if (-not $projectVersionLine) { throw "Could not read the application version for executable verification." }
+          $expectedFileVersion = $projectVersionLine.Matches[0].Groups[1].Value + ".0"
+          if ($exe.VersionInfo.FileVersion -ne $expectedFileVersion) { throw "Unexpected FileVersion: $($exe.VersionInfo.FileVersion); expected $expectedFileVersion" }
           Write-Host "Verified $($exe.FullName)"
       - name: Smoke-test packaged application startup
         shell: powershell
