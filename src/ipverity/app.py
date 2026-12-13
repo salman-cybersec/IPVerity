@@ -9620,6 +9620,12 @@ class MainWindow(QMainWindow):
         # or Thorough when they prefer fewer false negatives over throughput.
         self.apply_proxy_speed_preset("Quick")
         controls.addStretch()
+        actions_widget = QWidget()
+        actions_layout = QGridLayout(actions_widget)
+        actions_layout.setContentsMargins(4, 4, 4, 4)
+        actions_layout.setHorizontalSpacing(8)
+        actions_layout.setVerticalSpacing(8)
+
         self.proxy_start_button = QPushButton("Start proxy check")
         self.proxy_start_button.clicked.connect(self.start_proxy_check)
         controls.addWidget(self.proxy_start_button)
@@ -9675,12 +9681,6 @@ class MainWindow(QMainWindow):
         self.proxy_failed_pdf_button.setEnabled(False)
         self.proxy_failed_pdf_button.clicked.connect(self.export_failed_proxy_pdf)
         actions_layout.addWidget(self.proxy_failed_pdf_button, 3, 0)
-        actions_widget = QWidget()
-        actions_layout = QGridLayout(actions_widget)
-        actions_layout.setContentsMargins(4, 4, 4, 4)
-        actions_layout.setHorizontalSpacing(8)
-        actions_layout.setVerticalSpacing(8)
-
         self.proxy_pdf_button = QPushButton("Export PDF")
         self.proxy_pdf_button.setEnabled(False)
         self.proxy_pdf_button.clicked.connect(self.export_proxy_pdf)
