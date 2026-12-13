@@ -24,11 +24,13 @@ def test_update_bootstrap_version_is_consistent_across_build_metadata():
     installer = Path("installer/IPVerity.iss").read_text(encoding="utf-8")
     version_info = Path("packaging/version_info.txt").read_text(encoding="utf-8")
     workflow = Path(".github/workflows/windows-build.yml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "0.1.3"' in config
-    assert 'version = "0.1.3"' in project
-    assert '#define MyAppVersion "0.1.3"' in installer
-    assert "FileVersion', '0.1.3.0'" in version_info
-    assert "ProductVersion', '0.1.3.0'" in version_info
+    import tomllib
+    version = tomllib.loads(project)["project"]["version"]
+    assert f'APP_VERSION = "{version}"' in config
+    assert f'version = "{version}"' in project
+    assert f'#define MyAppVersion "{version}"' in installer
+    assert f"FileVersion', '{version}.0'" in version_info
+    assert f"ProductVersion', '{version}.0'" in version_info
     assert "APP_VERSION" in workflow
     assert 'CompanyName -ne "CypherX Samii Company"' in workflow
 
