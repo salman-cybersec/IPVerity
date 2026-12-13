@@ -376,16 +376,20 @@ def deactivate_license(*, device_token: str) -> dict:
 
 
 
-def check_for_update(*, device_token: str, current_version: str) -> dict:
+def check_for_update(*, device_token: str, current_version: str, current_revision: int = 0) -> dict:
     """Check the private release channel for a newer signed-by-TLS update manifest."""
     if not device_token:
         raise PrivateServiceError("Activate IPVerity before checking for software updates.")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", str(current_version)):
         raise ValueError("The installed application version is invalid.")
-    result = _request(
-        "GET", "/v1/updates/latest?current_version=" + quote(current_version, safe=""),
-        token=device_token, timeout=15.0,
-    )
+    if isinstance(current_revision, bool) or not isinstance(current_revision, int) or current_revision < 0:
+        raise ValueError("The installed update revision is invalid.")
+    query = "/v1/updates/latest?current_version=" + quote(current_version, safe="")
+    # Keep legacy callers on the original request contract; revision-aware
+    # builds explicitly include their installed revision.
+    if current_revision > 0:
+        query += "&current_revision=" + str(current_revision)
+    result = _request("GET", query, token=device_token, timeout=15.0)
     release = result.get("release")
     if result.get("available") is True:
         if not isinstance(release, dict):
@@ -393,11 +397,12 @@ def check_for_update(*, device_token: str, current_version: str) -> dict:
         version = str(release.get("version") or "")
         digest = str(release.get("sha256") or "").lower()
         size = int(release.get("size_bytes") or 0)
-        if (not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version)
+        revision = int(release.get("revision") or 1)
+        if (revision < 1 or revision > 1000000 or not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version)
                 or not re.fullmatch(r"[a-f0-9]{64}", digest) or size < 1 or size > 90 * 1024 * 1024):
             raise PrivateServiceError("The update service returned invalid package metadata.")
         return {
-            "available": True, "version": version,
+            "available": True, "version": version, "revision": revision,
             "notes": str(release.get("notes") or "")[:4000],
             "sha256": digest, "size_bytes": size,
             "required": bool(result.get("required", False)),

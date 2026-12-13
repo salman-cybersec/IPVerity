@@ -129,3 +129,21 @@ def test_windows_update_waits_for_app_exit_and_verifies_installer_before_restart
     assert "update-install.log" in launcher
     assert "SUCCESS expected=" in launcher
     assert "FAILED expected=" in launcher
+
+
+
+def test_same_version_incremental_update_revision_contract():
+    worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    service = Path("src/ipverity/services/private_service.py").read_text(encoding="utf-8")
+    app = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    config = Path("src/ipverity/build_config.py").read_text(encoding="utf-8")
+    assert "ADD COLUMN revision INTEGER NOT NULL DEFAULT 1" in worker
+    assert "current_revision" in worker
+    assert "sameVersionRevisionIsNewer" in worker
+    assert "revision=excluded.revision" in worker
+    assert 'id="releaseRevision"' in worker
+    assert "&revision=" in worker
+    assert "APP_UPDATE_REVISION = 1" in config
+    assert "current_revision=APP_UPDATE_REVISION" in app
+    assert "update_identity = version + \":\" + str(revision)" in app
+    assert "current_revision: int = 0" in service
