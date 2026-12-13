@@ -264,7 +264,7 @@ tr:hover td{background:#f8fbff}
 <section class="panel" id="publisherPanel">
  <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer to the managed GitHub Releases channel. Activated IPVerity users are checked through the license-protected update service.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
  <div class="formgrid" style="margin-top:14px">
-  <div><label for="releaseVersion">Release version</label><input id="releaseVersion" placeholder="e.g. 0.1.4" maxlength="40"></div><div><label for="releaseRevision">Update build revision</label><input id="releaseRevision" type="number" min="1" max="1000000" step="1" value="2"></div>
+  <div><label for="releaseVersion">Release version</label><input id="releaseVersion" placeholder="e.g. 0.1.4" maxlength="40"></div><div><label for="releaseRevision">Update build revision</label><input id="releaseRevision" type="number" min="1" max="1000000" step="1" value="1"></div>
   <div><label for="releaseFile">Windows installer (.exe)</label><input id="releaseFile" type="file" accept=".exe,application/vnd.microsoft.portable-executable"></div>
   <div><label for="releaseNotes">Update notes</label><input id="releaseNotes" maxlength="2000" placeholder="Bug fixes and improvements"></div>
   <div><button id="publishUpdate" class="primary">Publish update</button></div>
