@@ -3926,6 +3926,7 @@ class MainWindow(QMainWindow):
         root = self.centralWidget()
         if button is None or root is None:
             return
+        button.setVisible(True)
         button.move(max(14, root.width() - button.width() - 22), max(14, root.height() - button.height() - 22))
         button.raise_()
         toast = getattr(self, "support_toast", None)
