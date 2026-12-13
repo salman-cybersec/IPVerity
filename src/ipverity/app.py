@@ -3637,7 +3637,7 @@ class MainWindow(QMainWindow):
             "border: 2px solid #3976c8; }"
             "QPushButton#supportQuickAccessButton:hover { background: #c7defb; }"
         )
-        support_quick_button.clicked.connect(self.open_support_dialog)
+        support_quick_button.clicked.connect(self.toggle_support_dialog)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
         self.main_tabs.currentChanged.connect(self._handle_main_tab_changed)
@@ -4054,6 +4054,17 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("The notified support ticket could not be reopened from local history.", 7000)
         finally:
             self.support_ticket_history.blockSignals(False)
+
+    def toggle_support_dialog(self) -> None:
+        """Use the persistent floating assistant control as an open/minimize toggle."""
+        dialog = getattr(self, "support_dialog", None)
+        if dialog is None:
+            return
+        if dialog.isVisible() and not dialog.isMinimized():
+            dialog.hide()
+        else:
+            self.open_support_dialog()
+        self._position_support_button()
 
     def open_support_dialog(self) -> None:
         if not self._policy_is_accepted():
@@ -4745,6 +4756,9 @@ class MainWindow(QMainWindow):
             f"<tr><td align='{align}' style='padding:0 13px 8px 13px;color:#77869a;font-size:8pt;'>{html.escape(stamp)}</td></tr>"
             "</table></td></tr></table>"
         )
+        # Keep the conversation timeline pinned to the newest chronological message.
+        scrollbar = self.support_chat_view.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
 
     def _load_support_history(self, ticket_id: str | None = None) -> None:
         """Render one ticket transcript from the persistent local history."""
@@ -5472,6 +5486,8 @@ class MainWindow(QMainWindow):
             self._show_support_toast(answer, ticket_id=ticket_id)
             self.support_idle_notice.hide()
             self.support_retry_button.hide()
+            self.support_input.setVisible(True)
+            self.support_send_button.setVisible(True)
             self.support_input.setEnabled(True)
             self.support_send_button.setEnabled(True)
             self.support_input.setFocus()
@@ -5507,6 +5523,8 @@ class MainWindow(QMainWindow):
     def _handle_online_support_error(self, message: str) -> None:
         """Show a clear online connection error; never answer from the local KB."""
         self._set_support_typing(False)
+        self.support_input.setVisible(True)
+        self.support_send_button.setVisible(True)
         self.support_input.setEnabled(True)
         self.support_send_button.setEnabled(True)
         self.support_retry_button.show()
@@ -5528,6 +5546,8 @@ class MainWindow(QMainWindow):
             self._append_support_message("assistant", answer)
             QApplication.beep()
             self.support_idle_notice.hide()
+            self.support_input.setVisible(True)
+            self.support_send_button.setVisible(True)
             self.support_input.setEnabled(True)
             self.support_send_button.setEnabled(True)
             self.support_input.setFocus()
