@@ -48,7 +48,7 @@ from ipverity.services.proxy_intelligence import enrich_proxy_results
 from ipverity.services.proxy_parser import filter_proxy_endpoints, parse_proxy, parse_proxy_batch_detailed, proxy_ip_version_from_display, proxy_ip_version_matches_filter
 from ipverity.services.risk_score import ABUSE_CATEGORIES, calculate_risk
 from ipverity.preferences import DEFAULT_PREFERENCES, load_preferences, save_preferences
-from ipverity.build_config import APP_VERSION, DEFAULT_PRIVATE_SERVICE_URL
+from ipverity.build_config import APP_VERSION, APP_UPDATE_REVISION, DEFAULT_PRIVATE_SERVICE_URL
 from ipverity.services.license_identity import device_fingerprint
 from ipverity.services.credentials import (
     CredentialStoreError, delete_abuseipdb_key, get_abuseipdb_key, save_abuseipdb_key,
@@ -821,7 +821,7 @@ class _UpdateCheckWorker(QThread):
 
     def run(self) -> None:
         try:
-            self.succeeded.emit(check_private_update(device_token=self.device_token, current_version=APP_VERSION))
+            self.succeeded.emit(check_private_update(device_token=self.device_token, current_version=APP_VERSION, current_revision=APP_UPDATE_REVISION))
         except Exception as exc:
             self.failed.emit(str(exc)[:240])
 
@@ -3318,9 +3318,11 @@ class MainWindow(QMainWindow):
         if manual:
             self.settings_status.setText("A new IPVerity release is available. Review the update prompt.")
         version = str(result.get("version") or "")
-        if not version or version == self._last_update_prompted_version:
+        revision = int(result.get("revision") or 1)
+        update_identity = version + ":" + str(revision)
+        if not version or update_identity == self._last_update_prompted_version:
             return
-        self._last_update_prompted_version = version
+        self._last_update_prompted_version = update_identity
         notes = str(result.get("notes") or "Performance, security and stability improvements.")
         if result.get("required"):
             QMessageBox.warning(
