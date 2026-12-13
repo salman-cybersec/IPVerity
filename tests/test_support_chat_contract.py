@@ -113,3 +113,25 @@ def test_support_reply_and_error_restore_send_controls_and_timeline_scrolls_to_l
     assert "self.support_send_button.setVisible(True)" in display
     assert "self.support_send_button.setVisible(True)" in error
     assert "scrollbar.setValue(scrollbar.maximum())" in append
+
+
+def test_assistance_page_uses_clean_black_and_white_styling():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    builder = source.split("def _build_support_tab", 1)[1].split(
+        "def _reset_support_idle_timers", 1
+    )[0]
+    assert 'page.setObjectName("ipverityAssistancePage")' in builder
+    assert "border:1px solid #000000" in builder
+    assert 'QLabel#supportTypingBubble' in builder
+    assert "setInterval(260)" in builder
+    assert 'heading = QLabel("IPVerity Assistance")' in builder
+
+
+def test_assistance_chat_messages_use_black_text_and_borders():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    append = source.split("def _append_support_message", 1)[1].split(
+        "def _load_support_history", 1
+    )[0]
+    assert 'accent = "#000000"' in append
+    assert 'border = "#000000"' in append
+    assert "color:#000000;font-size:10pt" in append
