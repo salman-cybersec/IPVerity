@@ -264,7 +264,7 @@ tr:hover td{background:#f8fbff}
 <section class="panel" id="publisherPanel">
  <div class="top"><div><h2 style="margin:0">Software Update Publisher</h2><div class="muted">Publish a tested Windows installer to the managed GitHub Releases channel. Activated IPVerity users are checked through the license-protected update service.</div></div><strong id="activeRelease" class="pill">No release published</strong></div>
  <div class="formgrid" style="margin-top:14px">
-  <div><label for="releaseVersion">Release version</label><input id="releaseVersion" placeholder="e.g. 0.1.1" maxlength="40"></div>
+  <div><label for="releaseVersion">Release version</label><input id="releaseVersion" placeholder="e.g. 0.1.4" maxlength="40"></div><div><label for="releaseRevision">Update build revision</label><input id="releaseRevision" type="number" min="1" max="1000000" step="1" value="2"></div>
   <div><label for="releaseFile">Windows installer (.exe)</label><input id="releaseFile" type="file" accept=".exe,application/vnd.microsoft.portable-executable"></div>
   <div><label for="releaseNotes">Update notes</label><input id="releaseNotes" maxlength="2000" placeholder="Bug fixes and improvements"></div>
   <div><button id="publishUpdate" class="primary">Publish update</button></div>
@@ -407,22 +407,23 @@ el('supportRows').addEventListener('click',async event=>{const button=event.targ
 el('activityExport').onclick=exportActivityCsv;
 async function loadReleases(){
  const data=await api('/v1/admin/updates'),rows=data.releases||[],active=rows.find(x=>x.is_active===1);
- el('activeRelease').textContent=active?'Live version '+active.version:'No release published';
+ el('activeRelease').textContent=active?'Live '+active.version+' · build '+(active.revision||1):'No release published';
  const policy=el('minimumVersion'),selected=data.minimum_version||'';policy.innerHTML='<option value="">No forced minimum</option>'+rows.map(x=>'<option value="'+escapeHtml(x.version)+'">'+escapeHtml(x.version)+'</option>').join('');policy.value=selected;
- el('releaseRows').innerHTML=rows.length?rows.map(x=>'<tr><td><strong>'+escapeHtml(x.version)+'</strong></td><td>'+date(x.published_at)+'</td><td>'+(Math.round((Number(x.size_bytes)||0)/1048576*10)/10)+' MB</td><td class="key">'+escapeHtml(String(x.sha256||'').slice(0,16))+'…</td><td><span class="pill '+(x.is_active===1?'active':'unused')+'">'+(x.is_active===1?'Live':'Archived')+'</span></td><td>'+(x.is_active===1?'—':'<button data-activate-release="'+escapeHtml(x.version)+'">Make live</button>')+'</td></tr>').join(''):'<tr><td colspan="6" class="muted">No updates have been published yet.</td></tr>';
+ el('releaseRows').innerHTML=rows.length?rows.map(x=>'<tr><td><strong>'+escapeHtml(x.version)+'</strong><div class="muted">Build '+escapeHtml(String(x.revision||1))+'</div></td><td>'+date(x.published_at)+'</td><td>'+(Math.round((Number(x.size_bytes)||0)/1048576*10)/10)+' MB</td><td class="key">'+escapeHtml(String(x.sha256||'').slice(0,16))+'…</td><td><span class="pill '+(x.is_active===1?'active':'unused')+'">'+(x.is_active===1?'Live':'Archived')+'</span></td><td>'+(x.is_active===1?'—':'<button data-activate-release="'+escapeHtml(x.version)+'">Make live</button>')+'</td></tr>').join(''):'<tr><td colspan="6" class="muted">No updates have been published yet.</td></tr>';
 }
 el('publishUpdate').onclick=async()=>{
- const version=el('releaseVersion').value.trim(),file=el('releaseFile').files[0],notes=el('releaseNotes').value.trim(),button=el('publishUpdate');
+ const version=el('releaseVersion').value.trim(),revision=Number(el('releaseRevision').value),file=el('releaseFile').files[0],notes=el('releaseNotes').value.trim(),button=el('publishUpdate');
  const versionParts=version.split('.');if(versionParts.length!==3||versionParts.some(part=>!part||[...part].some(ch=>ch<'0'||ch>'9'))){say('Version must contain three numeric parts, for example 0.1.2.',true);return}
+ if(!Number.isSafeInteger(revision)||revision<1||revision>1000000){say('Update build revision must be a positive whole number.',true);return}
  if(!file||!file.name.toLowerCase().endsWith('.exe')){say('Choose the final Windows installer EXE.',true);return}
  if(file.size<1024*1024||file.size>90*1024*1024){say('Installer must be between 1 MB and 90 MB.',true);return}
- if(!confirm('Publish IPVerity '+version+' as the live update for activated users?'))return;
+ if(!confirm('Publish IPVerity '+version+' build '+revision+' as the live update for activated users? The customer-facing version will remain unchanged.'))return;
  button.disabled=true;button.textContent='Uploading installer…';
  try{
-  const publishUrl='/v1/admin/updates/publish?version='+encodeURIComponent(version)+'&notes='+encodeURIComponent(notes);const response=await fetch(publishUrl,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/octet-stream'},body:file});
+  const publishUrl='/v1/admin/updates/publish?version='+encodeURIComponent(version)+'&revision='+encodeURIComponent(revision)+'&notes='+encodeURIComponent(notes);const response=await fetch(publishUrl,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/octet-stream'},body:file});
   let data={};try{data=await response.json()}catch{}
   if(!response.ok)throw new Error(data.detail||'Update publishing failed ('+response.status+').');
-  say('Version '+version+' is now published. Licensed users will be notified automatically.');
+  say('Version '+version+' build '+revision+' is now published. Licensed users will be notified automatically.');
   el('releaseFile').value='';el('releaseNotes').value='';await loadReleases();
  }catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Publish private update'}
 };
