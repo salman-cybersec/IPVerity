@@ -82,3 +82,56 @@ def test_inactivity_notifications_include_latest_assistant_text():
     assert "latest[:115]" in helper
     assert "_support_notification_text(\"Reply within 3 minutes" in prompt
     assert "_support_notification_text(\"Reply within 5 minutes" in prompt
+
+
+def test_floating_support_control_toggles_dialog_and_stays_visible():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    toggle = source.split("def toggle_support_dialog", 1)[1].split(
+        "def open_support_dialog", 1
+    )[0]
+    position = source.split("def _position_support_button", 1)[1].split(
+        "def _resize_support_dialog", 1
+    )[0]
+    assert "support_quick_button.clicked.connect(self.toggle_support_dialog)" in source
+    assert "dialog.hide()" in toggle
+    assert "self.open_support_dialog()" in toggle
+    assert "button.setVisible(True)" in position
+    assert "button.raise_()" in position
+
+
+def test_support_reply_and_error_restore_send_controls_and_timeline_scrolls_to_latest():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    display = source.split("def _display_online_support_reply", 1)[1].split(
+        "def _handle_online_support_error", 1
+    )[0]
+    error = source.split("def _handle_online_support_error", 1)[1].split(
+        "def _clear_support_email_worker", 1
+    )[0]
+    append = source.split("def _append_support_message", 1)[1].split(
+        "def _load_support_history", 1
+    )[0]
+    assert "self.support_send_button.setVisible(True)" in display
+    assert "self.support_send_button.setVisible(True)" in error
+    assert "scrollbar.setValue(scrollbar.maximum())" in append
+
+
+def test_assistance_page_uses_clean_black_and_white_styling():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    builder = source.split("def _build_support_tab", 1)[1].split(
+        "def _reset_support_idle_timers", 1
+    )[0]
+    assert 'page.setObjectName("ipverityAssistancePage")' in builder
+    assert "border:1px solid #000000" in builder
+    assert 'QLabel#supportTypingBubble' in builder
+    assert "setInterval(260)" in builder
+    assert 'heading = QLabel("IPVerity Assistance")' in builder
+
+
+def test_assistance_chat_messages_use_black_text_and_borders():
+    source = Path("src/ipverity/app.py").read_text(encoding="utf-8")
+    append = source.split("def _append_support_message", 1)[1].split(
+        "def _load_support_history", 1
+    )[0]
+    assert 'accent = "#000000"' in append
+    assert 'border = "#000000"' in append
+    assert "color:#000000;font-size:10pt" in append

@@ -15,3 +15,13 @@ def test_support_transcript_delivery_recovers_stale_worker_reservations():
     assert "if (!reclaimed.meta?.changes)" in delivery
     assert "if (!inserted.meta?.changes)" in delivery
     assert 'if (existing.status === "sent") return { status: "already_sent"' in delivery
+
+
+def test_smtp_envelope_recipient_matches_configured_support_recipient():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    smtp = source.split("async function sendSupportSmtp", 1)[1].split(
+        "function base64UrlUtf8", 1
+    )[0]
+    assert 'const recipient = String(env.IPVERITY_SUPPORT_RECIPIENT || "cypherxsamii@gmail.com").trim();' in smtp
+    assert 'await command("RCPT TO:<" + recipient + ">", [250, 251]);' in smtp
+    assert 'RCPT TO:<cypherxsamii@gmail.com>' not in smtp

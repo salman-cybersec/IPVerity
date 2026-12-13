@@ -3619,6 +3619,9 @@ class MainWindow(QMainWindow):
         self.support_dialog = QDialog(self)
         self.support_dialog.setWindowTitle("IPVerity Support")
         self.support_dialog.setWindowIcon(self.windowIcon())
+        self.support_dialog.setStyleSheet(
+            "QDialog { background:#ffffff; color:#000000; }"
+        )
         self.support_dialog.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint
         )
@@ -3633,11 +3636,11 @@ class MainWindow(QMainWindow):
         support_quick_button.setFixedSize(58, 58)
         support_quick_button.setCursor(Qt.CursorShape.OpenHandCursor)
         support_quick_button.setStyleSheet(
-            "QPushButton#supportQuickAccessButton { border-radius: 29px; background: #dceafe; "
-            "border: 2px solid #3976c8; }"
-            "QPushButton#supportQuickAccessButton:hover { background: #c7defb; }"
+            "QPushButton#supportQuickAccessButton { border-radius: 29px; background: #ffffff; "
+            "border: 2px solid #000000; }"
+            "QPushButton#supportQuickAccessButton:hover { background: #f2f2f2; }"
         )
-        support_quick_button.clicked.connect(self.open_support_dialog)
+        support_quick_button.clicked.connect(self.toggle_support_dialog)
         self.main_tabs = tabs
         self.main_tabs.setEnabled(True)
         self.main_tabs.currentChanged.connect(self._handle_main_tab_changed)
@@ -3926,6 +3929,7 @@ class MainWindow(QMainWindow):
         root = self.centralWidget()
         if button is None or root is None:
             return
+        button.setVisible(True)
         button.move(max(14, root.width() - button.width() - 22), max(14, root.height() - button.height() - 22))
         button.raise_()
         toast = getattr(self, "support_toast", None)
@@ -4054,6 +4058,17 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("The notified support ticket could not be reopened from local history.", 7000)
         finally:
             self.support_ticket_history.blockSignals(False)
+
+    def toggle_support_dialog(self) -> None:
+        """Use the persistent floating assistant control as an open/minimize toggle."""
+        dialog = getattr(self, "support_dialog", None)
+        if dialog is None:
+            return
+        if dialog.isVisible() and not dialog.isMinimized():
+            dialog.hide()
+        else:
+            self.open_support_dialog()
+        self._position_support_button()
 
     def open_support_dialog(self) -> None:
         if not self._policy_is_accepted():
@@ -4338,9 +4353,27 @@ class MainWindow(QMainWindow):
 
     def _build_support_tab(self) -> QWidget:
         page = QWidget()
+        page.setObjectName("ipverityAssistancePage")
+        page.setStyleSheet(
+            "QWidget#ipverityAssistancePage { background:#ffffff; color:#000000; }"
+            "QWidget#ipverityAssistancePage QLabel { color:#000000; }"
+            "QWidget#ipverityAssistancePage QGroupBox { color:#000000; border:1px solid #000000; "
+            "border-radius:7px; margin-top:8px; padding:8px; }"
+            "QWidget#ipverityAssistancePage QGroupBox::title { color:#000000; }"
+            "QWidget#ipverityAssistancePage QLineEdit, "
+            "QWidget#ipverityAssistancePage QTextEdit, "
+            "QWidget#ipverityAssistancePage QComboBox { color:#000000; background:#ffffff; "
+            "border:1px solid #000000; border-radius:5px; padding:6px; selection-background-color:#dddddd; "
+            "selection-color:#000000; }"
+            "QWidget#ipverityAssistancePage QPushButton { color:#000000; background:#ffffff; "
+            "border:1px solid #000000; border-radius:5px; padding:7px 12px; }"
+            "QWidget#ipverityAssistancePage QPushButton:hover { background:#f2f2f2; }"
+            "QWidget#ipverityAssistancePage QPushButton:disabled { color:#777777; border-color:#777777; }"
+        )
         layout = QVBoxLayout(page)
-        heading = QLabel("IPVerity Support")
+        heading = QLabel("IPVerity Assistance")
         heading.setObjectName("sectionTitle")
+        heading.setStyleSheet("color:#000000;")
         layout.addWidget(heading)
         self.support_ticket_label = QLabel("Ticket: will be created after support setup")
         self.support_ticket_label.setObjectName("muted")
@@ -4394,11 +4427,16 @@ class MainWindow(QMainWindow):
         self.support_chat_view.setMinimumHeight(360)
         layout.addWidget(self.support_chat_view, 1)
         self.support_typing_indicator = QLabel("")
-        self.support_typing_indicator.setObjectName("muted")
+        self.support_typing_indicator.setObjectName("supportTypingBubble")
+        self.support_typing_indicator.setStyleSheet(
+            "QLabel#supportTypingBubble { color:#000000; background:#ffffff; "
+            "border:1px solid #000000; border-radius:9px; padding:7px 11px; }"
+        )
+        self.support_typing_indicator.setMinimumHeight(30)
         self.support_typing_indicator.hide()
-        layout.addWidget(self.support_typing_indicator)
+        layout.addWidget(self.support_typing_indicator, 0, Qt.AlignmentFlag.AlignLeft)
         self.support_typing_timer = QTimer(self)
-        self.support_typing_timer.setInterval(420)
+        self.support_typing_timer.setInterval(260)
         self.support_typing_timer.timeout.connect(self._animate_support_typing)
         self._support_typing_frame = 0
         composer = QHBoxLayout()
@@ -4728,10 +4766,10 @@ class MainWindow(QMainWindow):
                 pass
         safe_content = html.escape(str(content)).replace("\n", "<br>")
         is_user = role == "user"
-        accent = "#2563eb" if is_user else "#0f766e"
-        bubble_bg = "#e8f1ff" if is_user else "#ffffff"
+        accent = "#000000"
+        bubble_bg = "#ffffff"
         align = "right" if is_user else "left"
-        border = "#c8dcfb" if is_user else "#dce5ee"
+        border = "#000000"
         self.support_chat_view.append(
             "<table width='100%' cellspacing='0' cellpadding='0' "
             "style='border-collapse:collapse;margin:7px 0 11px 0;'>"
@@ -4741,10 +4779,13 @@ class MainWindow(QMainWindow):
             "<tr><td style='padding:9px 13px 3px 13px;'>"
             f"<span style='color:{accent};font-size:10pt;font-weight:700;'>{html.escape(label)}</span>"
             "</td></tr>"
-            f"<tr><td style='padding:4px 13px 8px 13px;color:#243449;font-size:10pt;line-height:1.45;'>{safe_content}</td></tr>"
-            f"<tr><td align='{align}' style='padding:0 13px 8px 13px;color:#77869a;font-size:8pt;'>{html.escape(stamp)}</td></tr>"
+            f"<tr><td style='padding:4px 13px 8px 13px;color:#000000;font-size:10pt;line-height:1.45;'>{safe_content}</td></tr>"
+            f"<tr><td align='{align}' style='padding:0 13px 8px 13px;color:#000000;font-size:8pt;'>{html.escape(stamp)}</td></tr>"
             "</table></td></tr></table>"
         )
+        # Keep the conversation timeline pinned to the newest chronological message.
+        scrollbar = self.support_chat_view.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
 
     def _load_support_history(self, ticket_id: str | None = None) -> None:
         """Render one ticket transcript from the persistent local history."""
@@ -5472,6 +5513,8 @@ class MainWindow(QMainWindow):
             self._show_support_toast(answer, ticket_id=ticket_id)
             self.support_idle_notice.hide()
             self.support_retry_button.hide()
+            self.support_input.setVisible(True)
+            self.support_send_button.setVisible(True)
             self.support_input.setEnabled(True)
             self.support_send_button.setEnabled(True)
             self.support_input.setFocus()
@@ -5507,6 +5550,8 @@ class MainWindow(QMainWindow):
     def _handle_online_support_error(self, message: str) -> None:
         """Show a clear online connection error; never answer from the local KB."""
         self._set_support_typing(False)
+        self.support_input.setVisible(True)
+        self.support_send_button.setVisible(True)
         self.support_input.setEnabled(True)
         self.support_send_button.setEnabled(True)
         self.support_retry_button.show()
@@ -5528,6 +5573,8 @@ class MainWindow(QMainWindow):
             self._append_support_message("assistant", answer)
             QApplication.beep()
             self.support_idle_notice.hide()
+            self.support_input.setVisible(True)
+            self.support_send_button.setVisible(True)
             self.support_input.setEnabled(True)
             self.support_send_button.setEnabled(True)
             self.support_input.setFocus()
