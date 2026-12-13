@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing GitHub release tag to rebuild and replace (for example ipverity-v0.1.4)
+        required: true
+        type: string
+        default: ipverity-v0.1.4
 
 permissions:
   contents: write
@@ -211,38 +217,40 @@ jobs:
           retention-days: 90
 
       - name: Validate release tag matches application version
-        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        if: startsWith(github.ref, 'refs/tags/ipverity-v') || github.event_name == 'workflow_dispatch'
         shell: powershell
         run: |
           $versionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
           if (-not $versionLine) { throw "Could not read the application version." }
           $version = $versionLine.Matches[0].Groups[1].Value
           $expectedTag = "ipverity-v$version"
-          if ("${{ github.ref_name }}" -ne $expectedTag) {
-            throw "Release tag must match pyproject.toml: expected $expectedTag."
+          $releaseTag = "${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}"
+          if ($releaseTag -ne $expectedTag) {
+            throw "Selected release tag must match pyproject.toml: expected $expectedTag; received $releaseTag."
           }
-          Write-Host "Validated release tag $expectedTag."
+          Write-Host "Validated release tag $releaseTag."
 
       - name: Publish installer and portable package to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        if: startsWith(github.ref, 'refs/tags/ipverity-v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: IPVerity ${{ github.ref_name }}
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}
+          name: IPVerity ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}
           generate_release_notes: true
+          overwrite_files: true
           files: |
             dist/IPVerity-Setup-Windows-x64.exe
             dist/IPVerity-Windows-Portable-x64.zip
 
       - name: Verify published installer matches this exact build
-        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        if: startsWith(github.ref, 'refs/tags/ipverity-v') || github.event_name == 'workflow_dispatch'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $localInstaller = Get-Item "dist/IPVerity-Setup-Windows-x64.exe"
           $localHash = (Get-FileHash -Path $localInstaller.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $tag = [Uri]::EscapeDataString("${{ github.ref_name }}")
+          $tag = [Uri]::EscapeDataString("${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}")
           $headers = @{
             Authorization = "Bearer $env:GH_TOKEN"
             Accept = "application/vnd.github+json"
