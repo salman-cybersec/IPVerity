@@ -49,7 +49,10 @@ jobs:
           $versionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
           if (-not $versionLine) { throw "Could not read the IPVerity version from pyproject.toml." }
           $appVersion = $versionLine.Matches[0].Groups[1].Value
-          Set-Content -Path "src/ipverity/build_config.py" -Value ('DEFAULT_PRIVATE_SERVICE_URL = "' + $url + '"' + "`nAPP_VERSION = `"" + $appVersion + "`"") -Encoding UTF8
+          $revisionLine = Select-String -Path "src/ipverity/build_config.py" -Pattern '^APP_UPDATE_REVISION = (\d+)' | Select-Object -First 1
+          if (-not $revisionLine) { throw "Could not read APP_UPDATE_REVISION from build_config.py." }
+          $appRevision = $revisionLine.Matches[0].Groups[1].Value
+          Set-Content -Path "src/ipverity/build_config.py" -Value ('DEFAULT_PRIVATE_SERVICE_URL = "' + $url + '"' + "`nAPP_VERSION = `"" + $appVersion + "`"" + "`nAPP_UPDATE_REVISION = " + $appRevision) -Encoding UTF8
           Write-Host "Configured the public service endpoint in the packaged app: $([bool]$url)"
       - name: Run test suite on Windows
         run: python -m pytest -q
