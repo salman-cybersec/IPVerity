@@ -3619,6 +3619,9 @@ class MainWindow(QMainWindow):
         self.support_dialog = QDialog(self)
         self.support_dialog.setWindowTitle("IPVerity Support")
         self.support_dialog.setWindowIcon(self.windowIcon())
+        self.support_dialog.setStyleSheet(
+            "QDialog { background:#ffffff; color:#000000; }"
+        )
         self.support_dialog.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint
         )
