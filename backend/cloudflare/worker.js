@@ -1485,7 +1485,7 @@ export default {
         return fail(403, "Administrator authorization failed.");
       }
       if (request.method === "GET" && path === "/v1/admin/updates") {
-        const rows = await env.DB.prepare("SELECT version,sha256,size_bytes,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 50").all();
+        const rows = await env.DB.prepare("SELECT version,revision,sha256,size_bytes,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 50").all();
         const policy = await env.DB.prepare("SELECT minimum_version FROM app_update_policy WHERE id=1").first();
         return reply({ releases: rows.results || [], minimum_version: policy?.minimum_version || "" });
       }
