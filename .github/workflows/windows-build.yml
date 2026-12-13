@@ -233,3 +233,38 @@ jobs:
           files: |
             dist/IPVerity-Setup-Windows-x64.exe
             dist/IPVerity-Windows-Portable-x64.zip
+
+      - name: Verify published installer matches this exact build
+        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $localInstaller = Get-Item "dist/IPVerity-Setup-Windows-x64.exe"
+          $localHash = (Get-FileHash -Path $localInstaller.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tag = [Uri]::EscapeDataString("${{ github.ref_name }}")
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "X-GitHub-Api-Version" = "2022-11-28"
+          }
+          $releaseUrl = "https://api.github.com/repos/${{ github.repository }}/releases/tags/$tag"
+          $verified = $false
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            $release = Invoke-RestMethod -Uri $releaseUrl -Headers $headers -Method Get
+            $assets = @($release.assets | Where-Object { $_.name -eq "IPVerity-Setup-Windows-x64.exe" })
+            if ($assets.Count -eq 1) {
+              $asset = $assets[0]
+              $expectedDigest = "sha256:$localHash"
+              if ($asset.size -eq $localInstaller.Length -and $asset.digest -eq $expectedDigest) {
+                $verified = $true
+                break
+              }
+            }
+            Start-Sleep -Seconds 3
+          }
+          if (-not $verified) {
+            $actual = if ($assets.Count -eq 1) { "size=$($asset.size), digest=$($asset.digest)" } else { "installer asset count=$($assets.Count)" }
+            throw "Published GitHub Release installer does not match this workflow build. Expected size=$($localInstaller.Length), digest=sha256:$localHash; actual $actual."
+          }
+          Write-Host "Verified release installer SHA-256 $localHash and size $($localInstaller.Length) bytes."
