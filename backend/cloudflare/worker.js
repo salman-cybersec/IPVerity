@@ -685,6 +685,10 @@ async function ensureSchema(db) {
     published_at TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1))
   )`).run();
+  const releaseColumns = await db.prepare("PRAGMA table_info(app_releases)").all();
+  if (!(releaseColumns.results || []).some((column) => column.name === "revision")) {
+    await db.prepare("ALTER TABLE app_releases ADD COLUMN revision INTEGER NOT NULL DEFAULT 1").run();
+  }
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active,published_at DESC)").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS app_update_policy (id INTEGER PRIMARY KEY CHECK (id=1), minimum_version TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '')`).run();
   await db.prepare("INSERT OR IGNORE INTO app_update_policy (id,minimum_version,updated_at) VALUES (1,'','')").run();
@@ -1500,9 +1504,11 @@ export default {
       if (request.method === "POST" && path === "/v1/admin/updates/publish") {
         if (!env.GITHUB_RELEASE_TOKEN) return fail(503, "GitHub release publishing is not configured. Add GITHUB_RELEASE_TOKEN to Worker secrets.");
         const version = safeText(url.searchParams.get("version"), 40);
+        const revision = Number(url.searchParams.get("revision") || 1);
         const notes = safeText(url.searchParams.get("notes"), 2000);
         const declaredSize = Number(request.headers.get("content-length") || 0);
         if (!validReleaseVersion(version)) return fail(400, "Enter a valid semantic version such as 0.1.1.");
+        if (!Number.isSafeInteger(revision) || revision < 1 || revision > 1000000) return fail(400, "Update revision must be a positive integer.");
         if (declaredSize < 1024 * 1024 || declaredSize > 90 * 1024 * 1024) return fail(413, "The installer must be between 1 MB and 90 MB.");
         if (request.headers.get("content-type") !== "application/octet-stream") return fail(415, "Upload the Windows installer as a binary EXE package.");
         const bytes = await request.arrayBuffer();
@@ -1550,9 +1556,9 @@ export default {
         }
         const publishedAt = new Date().toISOString();
         await env.DB.prepare("UPDATE app_releases SET is_active=0").run();
-        await env.DB.prepare("INSERT INTO app_releases (version,object_key,sha256,size_bytes,notes,published_at,is_active) VALUES (?,?,?,?,?,?,1) ON CONFLICT(version) DO UPDATE SET object_key=excluded.object_key,sha256=excluded.sha256,size_bytes=excluded.size_bytes,notes=excluded.notes,published_at=excluded.published_at,is_active=1")
-          .bind(version, asset.browser_download_url, digest, bytes.byteLength, notes, publishedAt).run();
-        return reply({ status: "published", version, sha256: digest, size_bytes: bytes.byteLength, published_at: publishedAt, storage: "github_releases" }, 201);
+        await env.DB.prepare("INSERT INTO app_releases (version,object_key,sha256,size_bytes,notes,published_at,is_active,revision) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(version) DO UPDATE SET object_key=excluded.object_key,sha256=excluded.sha256,size_bytes=excluded.size_bytes,notes=excluded.notes,published_at=excluded.published_at,is_active=1,revision=excluded.revision")
+          .bind(version, asset.browser_download_url, digest, bytes.byteLength, notes, publishedAt, revision).run();
+        return reply({ status: "published", version, revision, sha256: digest, size_bytes: bytes.byteLength, published_at: publishedAt, storage: "github_releases" }, 201);
       }
       if (request.method === "POST" && path === "/v1/admin/updates/activate") {
         const payload = await bodyJson(request), version = safeText(payload.version, 40);
@@ -1745,10 +1751,11 @@ export default {
         const deviceHash = await authenticate(request, env);
         if (!deviceHash) return fail(401, "An active IPVerity license is required to view release history.");
         const rows = await env.DB.prepare(
-          "SELECT version,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 20"
+          "SELECT version,revision,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 20"
         ).all();
         return reply({ releases: (rows.results || []).map((row) => ({
           version: safeText(row.version, 40),
+          revision: Number(row.revision || 1),
           notes: safeText(row.notes || "", 2000),
           published_at: safeText(row.published_at || "", 40),
           current: Number(row.is_active) === 1,
@@ -1757,21 +1764,25 @@ export default {
       if (request.method === "GET" && path === "/v1/updates/latest") {
         const deviceHash = await authenticate(request, env);
         if (!deviceHash) return fail(401, "An active IPVerity license is required to check for updates.");
-        const release = await env.DB.prepare("SELECT version,sha256,size_bytes,notes,published_at FROM app_releases WHERE is_active=1 ORDER BY published_at DESC LIMIT 1").first();
+        const release = await env.DB.prepare("SELECT version,revision,sha256,size_bytes,notes,published_at FROM app_releases WHERE is_active=1 ORDER BY published_at DESC LIMIT 1").first();
         const policy = await env.DB.prepare("SELECT minimum_version FROM app_update_policy WHERE id=1").first();
         const minimumVersion = policy?.minimum_version || "";
         const currentVersion = safeText(url.searchParams.get("current_version"), 40);
+        const currentRevisionRaw = url.searchParams.get("current_revision");
+        const currentRevision = currentRevisionRaw === null ? 0 : Number(currentRevisionRaw);
+        if (!Number.isSafeInteger(currentRevision) || currentRevision < 0) return fail(400, "The installed update revision is invalid.");
         if (!release) return reply({ available: false, required: false, minimum_version: minimumVersion, current_version: currentVersion });
         const belowMinimum = Boolean(minimumVersion && validReleaseVersion(currentVersion) && compareReleaseVersions(currentVersion, minimumVersion) < 0);
-        const newerRelease = validReleaseVersion(currentVersion) && compareReleaseVersions(release.version, currentVersion) > 0;
-        const available = newerRelease || belowMinimum;
+        const versionIsNewer = validReleaseVersion(currentVersion) && compareReleaseVersions(release.version, currentVersion) > 0;
+        const sameVersionRevisionIsNewer = validReleaseVersion(currentVersion) && compareReleaseVersions(release.version, currentVersion) === 0 && Number(release.revision || 1) > currentRevision;
+        const available = versionIsNewer || sameVersionRevisionIsNewer || belowMinimum;
         return reply({
           available,
           required: belowMinimum,
           minimum_version: minimumVersion,
           current_version: currentVersion,
           release: available ? {
-            version: release.version, sha256: release.sha256, size_bytes: release.size_bytes,
+            version: release.version, revision: Number(release.revision || 1), sha256: release.sha256, size_bytes: release.size_bytes,
             notes: release.notes || "", published_at: release.published_at,
           } : null,
         });
