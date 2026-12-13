@@ -384,11 +384,12 @@ def check_for_update(*, device_token: str, current_version: str, current_revisio
         raise ValueError("The installed application version is invalid.")
     if isinstance(current_revision, bool) or not isinstance(current_revision, int) or current_revision < 0:
         raise ValueError("The installed update revision is invalid.")
-    result = _request(
-        "GET", "/v1/updates/latest?current_version=" + quote(current_version, safe="")
-        + "&current_revision=" + str(current_revision),
-        token=device_token, timeout=15.0,
-    )
+    query = "/v1/updates/latest?current_version=" + quote(current_version, safe="")
+    # Keep legacy callers on the original request contract; revision-aware
+    # builds explicitly include their installed revision.
+    if current_revision > 0:
+        query += "&current_revision=" + str(current_revision)
+    result = _request("GET", query, token=device_token, timeout=15.0)
     release = result.get("release")
     if result.get("available") is True:
         if not isinstance(release, dict):
