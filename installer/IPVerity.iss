@@ -1,5 +1,5 @@
 #define MyAppName "IPVerity"
-#define MyAppVersion "0.1.3"
+#define MyAppVersion "0.1.4"
 #define MyAppPublisher "CypherX Samii Company"
 #define MyAppExeName "IPVerity.exe"
 
