@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing GitHub release tag to rebuild and replace (for example ipverity-v0.1.4)
+        required: true
+        type: string
+        default: ipverity-v0.1.4
 
 permissions:
   contents: write
@@ -211,7 +217,7 @@ jobs:
           retention-days: 90
 
       - name: Validate release tag matches application version
-        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        if: startsWith(github.ref, 'refs/tags/ipverity-v') || github.event_name == 'workflow_dispatch'
         shell: powershell
         run: |
           $versionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
@@ -224,18 +230,19 @@ jobs:
           Write-Host "Validated release tag $expectedTag."
 
       - name: Publish installer and portable package to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        if: startsWith(github.ref, 'refs/tags/ipverity-v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}
           name: IPVerity ${{ github.ref_name }}
           generate_release_notes: true
+          overwrite_files: true
           files: |
             dist/IPVerity-Setup-Windows-x64.exe
             dist/IPVerity-Windows-Portable-x64.zip
 
       - name: Verify published installer matches this exact build
-        if: startsWith(github.ref, 'refs/tags/ipverity-v')
+        if: startsWith(github.ref, 'refs/tags/ipverity-v') || github.event_name == 'workflow_dispatch'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
