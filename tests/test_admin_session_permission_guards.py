@@ -16,18 +16,19 @@ def test_admin_login_uses_individual_password_hash_and_revocable_account_session
     assert 'ipverity_owner_session' not in login
 
 
-def test_admin_sessions_use_only_individual_owner_provisioned_accounts():
+def test_management_actor_accepts_only_owner_or_individual_admin_accounts():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     actor = source.split("async function managementActor", 1)[1].split(
         "async function managementPermissionAuthorized", 1
     )[0]
+    assert "ownerSessionAuthorized(request,env)" in actor
     assert "adminAccountSessionAuthorized(request,env)" in actor
     assert "adminSessionAuthorized" not in actor
     assert "async function adminSessionAuthorized" not in source
     assert 'ipverity_admin_session=([^;]+)' not in source
     assert "/v1/owner/admin-keys" not in source
     verifier = source.split("async function adminAccountSessionAuthorized", 1)[1].split(
-        "function createOwnerSession", 1
+        "async function managementActor", 1
     )[0]
     assert "admin_account_sessions" in verifier
     assert "admin_accounts" in verifier
@@ -59,17 +60,19 @@ def test_admin_api_guards_enforce_read_and_manage_permissions_separately():
     assert "Owner approval is required for production release changes." in updates
 
 
-def test_owner_session_remains_owner_only_and_admin_keys_are_not_shared_header_auth():
+def test_owner_session_remains_owner_only_and_shared_admin_header_is_not_accepted():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     helper = source.split("async function adminAuthorized", 1)[1].split(
         "async function ownerSessionAuthorized", 1
     )[0]
     assert "return ownerSessionAuthorized(request, env)" in helper
     assert "x-ipverity-admin-key" not in helper
-    owner_route = source.split('path.startsWith("/v1/owner/admin-keys")', 1)[1].split(
-        'path === "/v1/contact"', 1
+    owner = source.split("async function ownerSessionAuthorized", 1)[1].split(
+        "function managementCookie", 1
     )[0]
-    assert "ownerSessionAuthorized(request, env)" in owner_route
+    assert "ipverity_owner_session" in owner
+    assert 'request.headers.get("origin")' in owner
+    assert "/v1/owner/admin-keys" not in source
 
 
 def test_admin_logout_clears_each_admin_cookie_with_a_separate_set_cookie_header():
@@ -85,7 +88,7 @@ def test_admin_logout_clears_each_admin_cookie_with_a_separate_set_cookie_header
 def test_owner_admin_account_mutations_are_audited_without_password_material():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     routes = source.split('path.startsWith("/v1/owner/admin-accounts")', 1)[1].split(
-        'path.startsWith("/v1/owner/admin-keys")', 1
+        'if (request.method === "POST" && path === "/v1/contact")', 1
     )[0]
     assert "admin.account_permissions_updated" in routes
     assert "admin.password_reset" in routes
