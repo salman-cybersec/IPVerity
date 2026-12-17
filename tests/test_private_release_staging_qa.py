@@ -26,18 +26,20 @@ def test_release_candidate_requires_two_qa_gates_and_owner_approval_before_publi
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     approve = source.split('path==="/v1/admin/release-candidates/approve"', 1)[1].split('path==="/v1/admin/release-candidates/publish"', 1)[0]
     publish = source.split('path==="/v1/admin/release-candidates/publish"', 1)[1].split('return fail(405,"Method not allowed.")', 1)[0]
-    assert 'row.automated_status!=="passed"||row.manual_status!=="passed"' in approve
-    assert 'actor.role!=="owner"' in approve
+    assert 'row.status!=="testing"||row.automated_status!=="passed"||row.manual_status!=="passed"' in approve
+    assert 'actor.role!=="owner"' in publish
     assert 'row.status!=="approved"' in publish
     assert 'row.approved_by!=="owner"' in publish
-    assert 'draft:false' in publish
-    assert 'UPDATE app_releases SET is_active=0' in publish
-    assert 'release_candidate.published' in publish
+    assert "draft:false" in publish
+    assert "UPDATE app_releases SET is_active=0" in publish
+    assert "release_candidate.published" in publish
 
 
 def test_admin_release_permissions_and_audit_are_server_enforced():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
-    block = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split('path.startsWith("/v1/admin/updates")', 1)[0]
+    block = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split(
+        'path.startsWith("/v1/admin/updates")', 1
+    )[0]
     assert 'const isRead=request.method==="GET" && path==="/v1/admin/release-candidates"' in block
     assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in block
     assert '(isRead||isDownload)?"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage"' in block
@@ -58,8 +60,12 @@ def test_release_qa_browser_upload_uses_allowed_file_size_header_and_exposes_bot
 
 def test_private_candidate_download_is_proxied_through_authenticated_worker():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
-    page = source.split("function releaseCandidatePage()", 1)[1].split("const ADMIN_PERMISSION_ALLOWLIST", 1)[0]
-    routes = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split('path.startsWith("/v1/admin/updates")', 1)[0]
+    page = source.split("function releaseCandidatePage()", 1)[1].split(
+        "const ADMIN_PERMISSION_ALLOWLIST", 1
+    )[0]
+    routes = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split(
+        'path.startsWith("/v1/admin/updates")', 1
+    )[0]
     assert '/v1/admin/release-candidates/download?candidate_id=' in page
     assert "candidate_id='+encodeURIComponent(c.candidate_id)+'" + chr(34) + ">Download staged EXE</a>" in page
     assert "candidate_id=" + chr(34) + "+encodeURIComponent(c.candidate_id)" not in page
@@ -68,7 +74,7 @@ def test_private_candidate_download_is_proxied_through_authenticated_worker():
     assert 'asset.digest||""' in routes
     assert 'assetDigest.slice(7).toLowerCase()!==String(row.sha256||"").toLowerCase()' in routes
     assert '(isRead||isDownload)?"updates.read"' in routes
-    assert 'draft.draft' in routes
+    assert "draft.draft" in routes
     assert 'releases/assets/"+asset.id' in routes
     assert '"cache-control":"private, no-store"' in routes
     assert 'esc(c.asset_url)' not in page
