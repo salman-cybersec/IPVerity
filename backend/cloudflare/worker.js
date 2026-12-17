@@ -494,7 +494,9 @@ async function adminAccountSessionAuthorized(request,env){
  let token;try{token=decodeURIComponent(m[1])}catch{return null}if(token.length<40||token.length>160)return null;
  if(!["GET","HEAD"].includes(request.method)&&request.headers.get("origin")!==new URL(request.url).origin)return null;
  const r=await env.DB.prepare("SELECT a.account_id,a.username,a.display_name,a.permissions_json,a.status,a.expires_at,s.expires_at AS session_expires FROM admin_account_sessions s JOIN admin_accounts a ON a.account_id=s.account_id WHERE s.token_hash=?").bind(await sha256(token)).first();
- if(!r||r.status!=="active"||Date.parse(r.session_expires)<=Date.now()||(r.expires_at&&Date.parse(r.expires_at)<=Date.now()))return null;
+ const sessionExpiry=Date.parse(r?.session_expires||"");
+ const accountExpiry=r?.expires_at?Date.parse(r.expires_at):null;
+ if(!r||r.status!=="active"||!Number.isFinite(sessionExpiry)||sessionExpiry<=Date.now()||(accountExpiry!==null&&(!Number.isFinite(accountExpiry)||accountExpiry<=Date.now())))return null;
  let permissions;try{permissions=JSON.parse(r.permissions_json||"[]")}catch{return null}
  if(!Array.isArray(permissions)||!permissions.length||permissions.some(p=>!ADMIN_PERMISSION_ALLOWLIST.has(p)))return null;
  return {role:"admin",key_id:r.account_id,label:r.display_name||r.username,username:r.username,permissions};
@@ -1588,7 +1590,8 @@ export default {
         const p=await bodyJson(request),username=safeText(p.username,40).toLowerCase(),password=String(p.password||"");
         if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)||password.length<14||password.length>128)return fail(401,"Username or password was not accepted.");
         const row=await env.DB.prepare("SELECT * FROM admin_accounts WHERE username=? COLLATE NOCASE").bind(username).first();
-        if(!row||row.status!=="active"||(row.expires_at&&Date.parse(row.expires_at)<=Date.now())||!(await verifyAdminPassword(password,row.password_salt,row.password_hash)))return fail(401,"Username or password was not accepted.");
+        const accountExpiry=row?.expires_at?Date.parse(row.expires_at):null;
+        if(!row||row.status!=="active"||(accountExpiry!==null&&(!Number.isFinite(accountExpiry)||accountExpiry<=Date.now()))||!(await verifyAdminPassword(password,row.password_salt,row.password_hash)))return fail(401,"Username or password was not accepted.");
         let permissions;try{permissions=JSON.parse(row.permissions_json||"[]")}catch{return fail(403,"Admin permissions are invalid. Contact the Owner.")}
         if(!Array.isArray(permissions)||!permissions.length||permissions.some(x=>!ADMIN_PERMISSION_ALLOWLIST.has(x)))return fail(403,"Admin permissions are invalid. Contact the Owner.");
         const token=randomToken(),now=new Date().toISOString(),expires=new Date(Date.now()+4*60*60*1000).toISOString();
