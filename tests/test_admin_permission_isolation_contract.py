@@ -21,7 +21,7 @@ def test_owner_admin_account_crud_is_protected_by_owner_session_before_data_acce
 def test_admin_sessions_are_individual_active_and_permission_allowlisted():
     session = _section("async function adminAccountSessionAuthorized", "async function managementActor")
     assert "ipverity_admin_account_session" in session
-    assert "s.account_id=a.account_id" in session
+    assert "JOIN admin_accounts a ON a.account_id=s.account_id" in session
     assert 'r.status!=="active"' in session
     assert "r.session_expires" in session
     assert "r.expires_at" in session
