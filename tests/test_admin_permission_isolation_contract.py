@@ -77,3 +77,15 @@ def test_admin_permission_allowlist_excludes_owner_management_capabilities():
     assert '"support.read"' in allowlist
     assert '"support.manage"' in allowlist
     assert '"owner.manage"' not in allowlist
+
+
+def test_admin_permission_allowlist_contains_only_implemented_admin_capabilities():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    allowlist = _section("const ADMIN_PERMISSION_ALLOWLIST", "async function hashAdminPassword")
+    for permission in ("licenses.read", "licenses.manage", "support.read", "support.manage",
+                       "updates.read", "updates.stage", "updates.test"):
+        assert f'"{permission}"' in allowlist
+    for permission in ("storage.read", "storage.manage", "diagnostics.read",
+                       "diagnostics.repair", "plans.review"):
+        assert f'"{permission}"' not in allowlist
+        assert f'value="{permission}"' not in source
