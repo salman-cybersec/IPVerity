@@ -1589,11 +1589,13 @@ export default {
         return new Response(JSON.stringify({status:"ok",role:"admin",label:row.label,permissions}),{status:200,headers:{...JSON_HEADERS,"set-cookie":managementCookie("ipverity_admin_session",token,14400)}});
       }
       if (request.method === "POST" && path === "/admin/logout") {
+        await ensureSchema(env.DB);
         const actor=await adminSessionAuthorized(request,env);
         if(actor) await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('admin',?,'admin.session.ended','management_key',?,'{}',?)").bind(actor.key_id,actor.key_id,new Date().toISOString()).run();
         return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":clearManagementCookie("ipverity_admin_session")}});
       }
       if (request.method === "GET" && path === "/v1/admin/session") {
+        await ensureSchema(env.DB);
         const actor=await managementActor(request,env);
         if(!actor) return fail(401,"An active Owner or Admin session is required.");
         return reply({status:"ok",role:actor.role,label:actor.label||"Owner",permissions:actor.permissions});
