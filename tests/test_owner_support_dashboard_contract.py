@@ -3,7 +3,8 @@ from pathlib import Path
 
 def test_owner_support_ticket_dashboard_is_session_protected_and_bounded():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
-    assert 'path.startsWith("/v1/admin/support") && !(await adminAuthorized(request, env))' in source
+    assert 'path.startsWith("/v1/admin/support")' in source
+    assert 'request.method==="GET"?"support.read":"support.manage"' in source
     route = source.split('path === "/v1/admin/support/tickets"', 1)[1].split(
         'path.startsWith("/v1/admin/licenses")', 1
     )[0]
