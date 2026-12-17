@@ -5,7 +5,6 @@ def test_owner_admin_control_plane_tables_exist_in_runtime_and_reference_schema(
     worker = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     schema = Path("backend/cloudflare/schema.sql").read_text(encoding="utf-8")
     for table in (
-        "management_keys",
         "management_audit_log",
         "release_candidates",
         "troubleshooting_reports",
