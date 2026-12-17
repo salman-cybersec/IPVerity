@@ -781,21 +781,8 @@ async function ensureSchema(db) {
     await db.prepare("ALTER TABLE app_releases ADD COLUMN revision INTEGER NOT NULL DEFAULT 1").run();
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active,published_at DESC)").run();
-  // Owner/Admin control-plane foundations. Secrets are stored only as hashes;
-  // role permissions and audit records are kept separately from customer licenses.
-  await db.prepare(`CREATE TABLE IF NOT EXISTS management_keys (
-    key_id TEXT PRIMARY KEY,
-    key_hash TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin')),
-    permissions_json TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
-    created_at TEXT NOT NULL,
-    expires_at TEXT,
-    revoked_at TEXT,
-    last_used_at TEXT
-  )`).run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS idx_management_keys_status ON management_keys(status,created_at DESC)").run();
+  // Owner/Admin control-plane foundations. Individual Admin accounts use
+  // salted password hashes and separately revocable sessions.
   await db.prepare(`CREATE TABLE IF NOT EXISTS admin_accounts (
     account_id TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
     display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
