@@ -89,3 +89,85 @@ def test_admin_permission_allowlist_contains_only_implemented_admin_capabilities
                        "diagnostics.repair", "plans.review"):
         assert f'"{permission}"' not in allowlist
         assert f'value="{permission}"' not in source
+
+
+
+def test_owner_admin_account_management_routes_all_require_owner_before_database_access():
+    routes = _section('if(path.startsWith("/v1/owner/admin-accounts"))', 'if (request.method === "POST" && path === "/v1/contact")')
+    guard = 'if(!(await ownerSessionAuthorized(request,env)))return fail(403'
+    assert routes.count(guard) == 1
+    assert routes.index(guard) < routes.index('if(request.method==="GET"')
+    for route in (
+        'path==="/v1/owner/admin-accounts"',
+        'path==="/v1/owner/admin-accounts/update"',
+        'path==="/v1/owner/admin-accounts/password"',
+        'path==="/v1/owner/admin-accounts/status"',
+    ):
+        assert route in routes
+    assert 'return fail(405,"Method not allowed.")' in routes
+
+
+def test_admin_route_permission_matrix_covers_each_supported_capability():
+    candidates = _section('if (path.startsWith("/v1/admin/release-candidates"))', 'if (path.startsWith("/v1/admin/updates"))')
+    updates = _section('if (path.startsWith("/v1/admin/updates"))', 'if (path.startsWith("/v1/admin/support"))')
+    support = _section('if (path.startsWith("/v1/admin/support"))', 'if (path.startsWith("/v1/admin/licenses"))')
+    licenses = _section('if (path.startsWith("/v1/admin/licenses"))', 'if (request.method === "GET" && path === "/v1/updates/releases")')
+
+    # Read-only endpoints require their read permission; mutations require manage/stage.
+    assert 'const isRead=request.method==="GET" && path==="/v1/admin/release-candidates"' in candidates
+    assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in candidates
+    assert '"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage"' in candidates
+    assert 'request.method==="GET"?"updates.read":"updates.stage"' in updates
+    assert 'request.method==="GET"?"support.read":"support.manage"' in support
+    assert 'request.method==="GET"?"licenses.read":"licenses.manage"' in licenses
+
+    # Each prefix guard must run before any endpoint can read or mutate protected data.
+    for section, guard in (
+        (candidates, 'managementPermissionAuthorized(request,env,permission)'),
+        (updates, 'managementPermissionAuthorized(request,env,permission)'),
+        (support, 'managementPermissionAuthorized(request,env,permission)'),
+        (licenses, 'managementPermissionAuthorized(request,env,permission)'),
+    ):
+        assert section.index(guard) < section.find('env.DB.prepare')
+
+
+def test_owner_only_release_and_license_actions_cannot_be_granted_to_admin_accounts():
+    candidates = _section('if (path.startsWith("/v1/admin/release-candidates"))', 'if (path.startsWith("/v1/admin/updates"))')
+    licenses = _section('if (path.startsWith("/v1/admin/licenses"))', 'if (request.method === "GET" && path === "/v1/updates/releases")')
+    assert 'path==="/v1/admin/release-candidates/approve"' in candidates
+    assert 'path==="/v1/admin/release-candidates/publish"' in candidates
+    assert candidates.count('actor.role!=="owner"||!(await ownerSessionAuthorized(request,env))') == 2
+    assert 'path === "/v1/admin/licenses/reveal"' in licenses
+    assert 'if (!(await ownerSessionAuthorized(request, env))) return fail(403' in licenses
+
+
+def test_owner_infrastructure_and_owner_dashboard_pages_reject_admin_account_sessions():
+    usage = _section('if (path === "/v1/usage/cloudflare")', 'if (path.startsWith("/v1/admin/release-candidates"))')
+    assert 'adminAuthorized(request, env)' in usage
+    assert 'Owner authorization is required' in usage
+    source = WORKER
+    owner_page = _section('if (request.method === "GET" && path === "/owner/licenses")', 'await ensureSchema(env.DB);')
+    assert 'adminAuthorized(request,env)' in owner_page
+    assert 'managementActor' not in owner_page
+
+
+def test_admin_permission_authorization_is_account_scoped_and_owner_bypass_is_explicit():
+    helper = _section('async function managementPermissionAuthorized', 'function adminLoginPage')
+    assert 'const actor = await managementActor(request,env)' in helper
+    assert 'actor.role === "owner" || actor.permissions.includes(permission)' in helper
+    session = _section('async function adminAccountSessionAuthorized', 'async function managementActor')
+    assert 'WHERE s.token_hash=?' in session
+    assert 'JOIN admin_accounts a ON a.account_id=s.account_id' in session
+    assert 'r.status!=="active"' in session
+    assert 'DELETE FROM admin_account_sessions' not in session
+    assert 'permissions.some(p=>!ADMIN_PERMISSION_ALLOWLIST.has(p))' in session
+
+
+def test_owner_and_admin_sessions_have_distinct_cookie_names_and_logout_paths():
+    source = WORKER
+    assert 'ipverity_owner_session' in source
+    assert 'ipverity_admin_account_session' in source
+    logout = _section('if (request.method === "POST" && path === "/admin/logout")', 'if (request.method === "GET" && path === "/v1/admin/session")')
+    assert 'DELETE FROM admin_account_sessions WHERE token_hash=?' in logout
+    assert 'clearManagementCookie("ipverity_admin_account_session")' in logout
+    assert 'ownerSessionCookie("",0)' not in logout
