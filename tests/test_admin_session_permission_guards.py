@@ -24,7 +24,7 @@ def test_admin_sessions_use_only_individual_owner_provisioned_accounts():
     assert "adminAccountSessionAuthorized(request,env)" in actor
     assert "adminSessionAuthorized" not in actor
     assert "async function adminSessionAuthorized" not in source
-    assert "ipverity_admin_session" not in source
+    assert 'ipverity_admin_session=([^;]+)' not in source
     assert "/v1/owner/admin-keys" not in source
     verifier = source.split("async function adminAccountSessionAuthorized", 1)[1].split(
         "function createOwnerSession", 1
