@@ -171,3 +171,17 @@ def test_owner_and_admin_sessions_have_distinct_cookie_names_and_logout_paths():
     assert 'DELETE FROM admin_account_sessions WHERE token_hash=?' in logout
     assert 'clearManagementCookie("ipverity_admin_account_session")' in logout
     assert 'ownerSessionCookie("",0)' not in logout
+
+
+def test_admin_session_and_account_expiry_fail_closed_for_invalid_timestamps():
+    session = _section("async function adminAccountSessionAuthorized", "async function managementActor")
+    assert 'const sessionExpiry=Date.parse(r?.session_expires||"")' in session
+    assert 'const accountExpiry=r?.expires_at?Date.parse(r.expires_at):null' in session
+    assert "!Number.isFinite(sessionExpiry)||sessionExpiry<=Date.now()" in session
+    assert "!Number.isFinite(accountExpiry)||accountExpiry<=Date.now()" in session
+
+
+def test_admin_login_rejects_invalid_account_expiry_timestamp():
+    login = _section('if (request.method === "POST" && path === "/admin/session")', 'if (request.method === "GET" && path === "/admin/releases")')
+    assert 'const accountExpiry=row?.expires_at?Date.parse(row.expires_at):null' in login
+    assert 'accountExpiry!==null&&(!Number.isFinite(accountExpiry)||accountExpiry<=Date.now())' in login
