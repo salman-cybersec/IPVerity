@@ -2001,6 +2001,7 @@ export default {
         return reply({ licenses, total: licenses.length });
       }
       if (request.method === "POST" && path === "/v1/admin/licenses/reveal") {
+        if (!(await ownerSessionAuthorized(request, env))) return fail(403, "Only the Owner can reveal activation keys.");
         const payload = await bodyJson(request);
         const keyHash = String(payload.key_hash || "");
         if (!/^[a-f0-9]{64}$/.test(keyHash)) return fail(400, "A valid license record is required.");
