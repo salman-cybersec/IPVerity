@@ -6,6 +6,8 @@ def test_private_release_qa_page_and_admin_login_redirect_to_workspace():
     assert 'path === "/admin/releases"' in source
     assert 'location.href="/admin/releases"' in source
     assert "IPVerity Release QA" in source
+    assert "asset_url" in source
+    assert "Download staged EXE" in source
     assert 'path==="/v1/admin/release-candidates"' in source
 
 
