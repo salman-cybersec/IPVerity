@@ -1,15 +1,18 @@
 from pathlib import Path
 
 
-def test_admin_login_uses_hashed_owner_issued_key_and_sets_separate_session_cookie():
+def test_admin_login_uses_individual_password_hash_and_revocable_account_session():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     assert 'path === "/admin/login"' in source
     login = source.split('path === "/admin/session"', 1)[1].split('path === "/admin/logout"', 1)[0]
-    assert 'await sha256(supplied)' in login
-    assert 'status!=="active"' in login
+    assert 'verifyAdminPassword(password,row.password_salt,row.password_hash)' in login
+    assert 'SELECT * FROM admin_accounts WHERE username=? COLLATE NOCASE' in login
+    assert 'row.status!=="active"' in login
     assert 'row.expires_at' in login
-    assert 'rateLimit(env.DB,"admin-login:"+ip,8,300)' in login
-    assert 'managementCookie("ipverity_admin_session",token,14400)' in login
+    assert 'rateLimit(env.DB,"admin-account-login:"+ip,8,300)' in login
+    assert 'managementCookie("ipverity_admin_account_session",token,14400)' in login
+    assert 'INSERT INTO admin_account_sessions' in login
+    assert 'await sha256(token)' in login
     assert 'ipverity_owner_session' not in login
 
 
