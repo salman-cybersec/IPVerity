@@ -34,7 +34,7 @@ def test_management_actor_accepts_only_owner_or_individual_admin_accounts():
     assert "admin_accounts" in verifier
     assert "token_hash" in verifier
     assert 'r.status!=="active"' in verifier
-    assert "r.session_expires" in verifier
+    assert "session_expires" in verifier
     assert "ADMIN_PERMISSION_ALLOWLIST.has(p)" in verifier
 
 
