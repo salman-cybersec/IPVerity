@@ -1650,7 +1650,10 @@ export default {
         await ensureSchema(env.DB);
         const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);
         if(m){try{await env.DB.prepare("DELETE FROM admin_account_sessions WHERE token_hash=?").bind(await sha256(decodeURIComponent(m[1]))).run()}catch{}}
-        return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":clearManagementCookie("ipverity_admin_account_session")+"; "+clearManagementCookie("ipverity_admin_session")}});
+        const headers=new Headers(JSON_HEADERS);
+        headers.append("set-cookie",clearManagementCookie("ipverity_admin_account_session"));
+        headers.append("set-cookie",clearManagementCookie("ipverity_admin_session"));
+        return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers});
       }
       if (request.method === "GET" && path === "/v1/admin/session") {
         await ensureSchema(env.DB);
@@ -1699,6 +1702,7 @@ export default {
           const now=new Date().toISOString(),r=await env.DB.prepare("UPDATE admin_accounts SET display_name=?,permissions_json=?,updated_at=? WHERE account_id=?").bind(display,JSON.stringify(permissions),now,id).run();
           if(!r.meta?.changes)return fail(404,"Admin account not found.");
           await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();
+          await env.DB.prepare("INSERT INTO management_audit_log(actor_role,action,target_type,target_id,details_json,created_at) VALUES('owner','admin.account_permissions_updated','admin_account',?,?,?)").bind(id,JSON.stringify({display_name:display,permissions}),now).run();
           return reply({status:"updated",sessions_revoked:true});
         }
         if(request.method==="POST"&&path==="/v1/owner/admin-accounts/password"){
@@ -1706,14 +1710,18 @@ export default {
           if(!/^[0-9a-f-]{36}$/i.test(id)||password.length<14||password.length>128)return fail(400,"Valid account and 14–128 character password required.");
           const h=await hashAdminPassword(password),now=new Date().toISOString(),r=await env.DB.prepare("UPDATE admin_accounts SET password_salt=?,password_hash=?,updated_at=? WHERE account_id=?").bind(h.salt,h.hash,now,id).run();
           if(!r.meta?.changes)return fail(404,"Admin account not found.");
-          await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();return reply({status:"password_reset",sessions_revoked:true});
+          await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();
+          await env.DB.prepare("INSERT INTO management_audit_log(actor_role,action,target_type,target_id,details_json,created_at) VALUES('owner','admin.password_reset','admin_account',?,?,?)").bind(id,JSON.stringify({sessions_revoked:true}),now).run();
+          return reply({status:"password_reset",sessions_revoked:true});
         }
         if(request.method==="POST"&&path==="/v1/owner/admin-accounts/status"){
           const p=await bodyJson(request),id=safeText(p.account_id,64),status=safeText(p.status,16);
           if(!/^[0-9a-f-]{36}$/i.test(id)||!["active","disabled","revoked"].includes(status))return fail(400,"Valid account and status required.");
           const now=new Date().toISOString(),r=await env.DB.prepare("UPDATE admin_accounts SET status=?,updated_at=? WHERE account_id=?").bind(status,now,id).run();
           if(!r.meta?.changes)return fail(404,"Admin account not found.");
-          if(status!=="active")await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();return reply({status,session_revoked:status!=="active"});
+          if(status!=="active")await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();
+          await env.DB.prepare("INSERT INTO management_audit_log(actor_role,action,target_type,target_id,details_json,created_at) VALUES('owner','admin.account_status_changed','admin_account',?,?,?)").bind(id,JSON.stringify({status,session_revoked:status!=="active"}),now).run();
+          return reply({status,session_revoked:status!=="active"});
         }
         return fail(405,"Method not allowed.");
       }
