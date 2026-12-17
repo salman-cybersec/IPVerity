@@ -490,7 +490,7 @@ function bytesFromHex(value) {
   return Uint8Array.from(String(value).match(/.{2}/g), part => parseInt(part,16));
 }
 async function adminAccountSessionAuthorized(request,env){
- const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);if(!m)return null;
+ const m=(request.headers.get("cookie")||"").match(/(?:^|;\s*)ipverity_admin_account_session=([^;]+)/);if(!m)return null;
  let token;try{token=decodeURIComponent(m[1])}catch{return null}if(token.length<40||token.length>160)return null;
  if(!["GET","HEAD"].includes(request.method)&&request.headers.get("origin")!==new URL(request.url).origin)return null;
  const r=await env.DB.prepare("SELECT a.account_id,a.username,a.display_name,a.permissions_json,a.status,a.expires_at,s.expires_at AS session_expires FROM admin_account_sessions s JOIN admin_accounts a ON a.account_id=s.account_id WHERE s.token_hash=?").bind(await sha256(token)).first();
@@ -1600,7 +1600,7 @@ export default {
       }
       if (request.method === "POST" && path === "/admin/logout") {
         await ensureSchema(env.DB);
-        const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);
+        const m=(request.headers.get("cookie")||"").match(/(?:^|;\s*)ipverity_admin_account_session=([^;]+)/);
         if(m){try{await env.DB.prepare("DELETE FROM admin_account_sessions WHERE token_hash=?").bind(await sha256(decodeURIComponent(m[1]))).run()}catch{}}
         const headers=new Headers(JSON_HEADERS);
         headers.append("set-cookie",clearManagementCookie("ipverity_admin_account_session"));
