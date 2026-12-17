@@ -311,7 +311,13 @@ tr:hover td{background:#f8fbff}
  <div class="top" style="margin-top:12px"><span id="activityPageLabel" class="muted">Page 1 of 1</span><div class="actions"><button id="activityPrev" disabled>Previous</button><button id="activityNext" disabled>Next</button></div></div>
 </section>
 
-</div></div></div></main>
+</div></div>
+<section class="panel" id="adminAccountsPanel"><h2>Admin Accounts & Permissions</h2><p class="muted">Create individual accounts. Passwords use salted PBKDF2 hashes and cannot be viewed after creation.</p>
+<div class="formgrid"><div><label>Username</label><input id="adminUsername" maxlength="40" placeholder="admin1"></div><div><label>Display name</label><input id="adminDisplay" maxlength="80" placeholder="Admin 1"></div><div><label>Initial password (14+ characters)</label><input id="adminPassword" type="password" minlength="14" maxlength="128"></div></div>
+<p class="muted">Permissions</p><div id="adminPermissionChoices" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px">
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="licenses.read" style="width:auto;min-height:0">licenses.read</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="licenses.manage" style="width:auto;min-height:0">licenses.manage</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="support.read" style="width:auto;min-height:0">support.read</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="support.manage" style="width:auto;min-height:0">support.manage</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="updates.read" style="width:auto;min-height:0">updates.read</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="updates.stage" style="width:auto;min-height:0">updates.stage</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="updates.test" style="width:auto;min-height:0">updates.test</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="storage.read" style="width:auto;min-height:0">storage.read</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="storage.manage" style="width:auto;min-height:0">storage.manage</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="diagnostics.read" style="width:auto;min-height:0">diagnostics.read</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="diagnostics.repair" style="width:auto;min-height:0">diagnostics.repair</label><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="plans.review" style="width:auto;min-height:0">plans.review</label>
+</div><p><button class="primary" id="createAdminAccount" type="button">Create Admin account</button> <button id="refreshAdminAccounts" type="button">Refresh</button></p><div id="adminAccountStatus" class="muted" role="status"></div>
+<div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Username</th><th>Name</th><th>Permissions</th><th>Status</th><th>Last login</th><th>Controls</th></tr></thead><tbody id="adminAccountRows"><tr><td colspan="6">Loading…</td></tr></tbody></table></div></section></div></main>
 <script>
 let licenses=[];
 let activityCache=[];
@@ -445,6 +451,13 @@ el('search').oninput=render;el('statusFilter').onchange=render;el('planFilter').
 el('rows').onclick=async event=>{const reveal=event.target.closest('[data-reveal]'),disable=event.target.closest('[data-disable]'),rename=event.target.closest('[data-rename]'),upgrade=event.target.closest('[data-upgrade]');if(rename){const name=prompt('Customer or company name:',rename.dataset.currentName||'');if(name===null)return;try{await api('/v1/admin/licenses/rename',{key_hash:rename.dataset.rename,customer_name:name},'POST');say('Customer name updated.');await loadList()}catch(e){say(e.message,true)}}if(reveal){try{const data=await api('/v1/admin/licenses/reveal',{key_hash:reveal.dataset.reveal},'POST');const value=prompt('Activation key for '+(data.customer_name||'customer')+'. Copy it securely:',data.license_key);if(value!==null)say('Key revealed. Keep it private.')}catch(e){say(e.message,true)}}if(upgrade){const plan=prompt('Enter new plan: 1_month, 6_months, 1_year, lifetime, or trial');if(plan===null)return;const allowed=['1_month','6_months','1_year','lifetime','trial'];if(!allowed.includes(plan)){say('Invalid plan. Use one of: '+allowed.join(', '),true);return}let trial_days=null;if(plan==='trial'){const value=prompt('Enter trial duration in days (1–3650):','3');if(value===null)return;trial_days=Number(value);if(!Number.isInteger(trial_days)||trial_days<1||trial_days>3650){say('Trial days must be between 1 and 3650.',true);return}}if(!confirm('Update this same activation key to '+plan+'? Existing PC binding will remain.'))return;try{await api('/v1/admin/licenses/upgrade',{key_hash:upgrade.dataset.upgrade,plan,trial_days},'POST');say('Plan upgraded on the existing activation key.');await loadList()}catch(e){say(e.message,true)}}if(disable){if(!confirm('Disable this activation key? It will no longer activate or use protected services.'))return;try{await api('/v1/admin/licenses/disable',{key_hash:disable.dataset.disable},'POST');say('License disabled.');await loadList()}catch(e){say(e.message,true)}}};
 // Load the authenticated workspace as soon as the dashboard opens.
 loadList().catch(error=>{el('workspace').hidden=false;say('Unable to load licenses: '+error.message,true);});
+async function adminAccountApi(path,body,method="GET"){const r=await fetch(path,{method,credentials:"same-origin",cache:"no-store",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||"Request failed");return d}
+function adminAccountMsg(t,bad=false){const n=el("adminAccountStatus");n.textContent=t;n.style.color=bad?"#b42318":"#536176"}
+async function loadAdminAccounts(){try{const d=await adminAccountApi("/v1/owner/admin-accounts");el("adminAccountRows").innerHTML=(d.accounts||[]).map(a=>'<tr><td>'+escapeHtml(a.username)+'</td><td>'+escapeHtml(a.display_name)+'</td><td>'+escapeHtml((a.permissions||[]).join(", "))+'</td><td>'+escapeHtml(a.status)+'</td><td>'+escapeHtml(a.last_login_at||"Never")+'</td><td><div class="actions"><button data-edit="'+a.account_id+'">Permissions</button><button data-pw="'+a.account_id+'">Reset password</button><button data-state="'+a.account_id+'" data-next="'+(a.status==="active"?"disabled":"active")+'">'+(a.status==="active"?"Disable":"Enable")+'</button><button data-revoke="'+a.account_id+'" class="danger">Revoke</button></div></td></tr>').join("")||'<tr><td colspan="6">No Admin accounts yet.</td></tr>'}catch(e){adminAccountMsg(e.message,true)}}
+el("createAdminAccount").addEventListener("click",async()=>{const permissions=[...document.querySelectorAll("#adminPermissionChoices input:checked")].map(x=>x.value);try{await adminAccountApi("/v1/owner/admin-accounts",{username:el("adminUsername").value,display_name:el("adminDisplay").value,password:el("adminPassword").value,permissions},"POST");el("adminPassword").value="";adminAccountMsg("Created. Give the initial password to the Admin securely; it cannot be viewed again.");await loadAdminAccounts()}catch(e){adminAccountMsg(e.message,true)}});
+el("refreshAdminAccounts").addEventListener("click",loadAdminAccounts);
+el("adminAccountRows").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const id=b.dataset.edit||b.dataset.pw||b.dataset.state||b.dataset.revoke;if(!id)return;try{if(b.dataset.edit){const d=await adminAccountApi("/v1/owner/admin-accounts"),a=d.accounts.find(x=>x.account_id===id);const name=prompt("Display name:",a.display_name);if(name===null)return;const raw=prompt("Comma-separated permissions:",a.permissions.join(", "));if(raw===null)return;await adminAccountApi("/v1/owner/admin-accounts/update",{account_id:id,display_name:name,permissions:[...new Set(raw.split(",").map(x=>x.trim()).filter(Boolean))]},"POST");adminAccountMsg("Permissions updated; previous sessions signed out.")}else if(b.dataset.pw){const password=prompt("New password (14+ characters):");if(password===null)return;await adminAccountApi("/v1/owner/admin-accounts/password",{account_id:id,password},"POST");adminAccountMsg("Password reset; existing sessions signed out.")}else if(b.dataset.state){await adminAccountApi("/v1/owner/admin-accounts/status",{account_id:id,status:b.dataset.next},"POST");adminAccountMsg("Account status updated.")}else if(b.dataset.revoke){if(!confirm("Permanently revoke this Admin account?"))return;await adminAccountApi("/v1/owner/admin-accounts/status",{account_id:id,status:"revoked"},"POST");adminAccountMsg("Account revoked.")}await loadAdminAccounts()}catch(x){adminAccountMsg(x.message,true)}});
+loadAdminAccounts();
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
 }
 async function adminAuthorized(request, env) {
@@ -511,7 +524,7 @@ async function adminSessionAuthorized(request, env) {
 }
 async function managementActor(request, env) {
   if (await ownerSessionAuthorized(request,env)) return { role:"owner", key_id:null, permissions:["*"] };
-  return adminSessionAuthorized(request,env);
+  return (await adminAccountSessionAuthorized(request,env)) || adminSessionAuthorized(request,env);
 }
 async function managementPermissionAuthorized(request, env, permission) {
   const actor = await managementActor(request,env);
@@ -520,14 +533,9 @@ async function managementPermissionAuthorized(request, env, permission) {
   return null;
 }
 function adminLoginPage() {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity · Admin Login</title>
-  <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;font:15px Segoe UI,Arial;color:#26364b}.card{width:min(420px,calc(100% - 32px));padding:30px;background:#fff;border:1px solid #e3eaf2;border-radius:18px;box-shadow:0 12px 36px #243b530d}h1{margin:0 0 8px;font-size:25px}p{color:#718096;line-height:1.5}input,button{width:100%;height:48px;border-radius:9px;font:inherit}input{padding:0 13px;border:1px solid #dce5ef;margin:12px 0}button{border:0;background:#1878d0;color:#fff;font-weight:700;cursor:pointer}#msg{min-height:24px;color:#b42318;font-size:13px}</style></head><body><main class="card"><h1>Admin Login</h1><p>Sign in using the Admin access key assigned by the IPVerity Owner.</p><form id="login"><input id="key" type="password" autocomplete="current-password" placeholder="Admin access key" required><button id="submit">Sign in</button></form><div id="msg" role="status" aria-live="polite"></div></main><script>
-  const f=document.getElementById("login"),k=document.getElementById("key"),b=document.getElementById("submit"),m=document.getElementById("msg");
-  f.addEventListener("submit",async e=>{e.preventDefault();b.disabled=true;m.textContent="";try{const r=await fetch("/admin/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:k.value})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Sign-in failed.");m.style.color="#137547";m.textContent="Sign-in successful. Opening Release QA Center…";k.value="";location.href="/admin/releases";}catch(x){m.style.color="#b42318";m.textContent=x.message;}finally{b.disabled=false;}});
-  </script></body></html>`;
-  return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+ const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity · Admin Login</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;font:15px Segoe UI,Arial;color:#26364b}.card{width:min(420px,calc(100% - 32px));padding:30px;background:#fff;border:1px solid #e3eaf2;border-radius:18px;box-shadow:0 12px 36px #243b530d}h1{margin:0 0 8px;font-size:25px}p{color:#718096;line-height:1.5}input,button{width:100%;height:48px;border-radius:9px;font:inherit;margin:9px 0}input{padding:0 13px;border:1px solid #dce5ef}button{border:0;background:#1878d0;color:#fff;font-weight:700;cursor:pointer}button:disabled{opacity:.6}#msg{min-height:24px;color:#b42318;font-size:13px}</style></head><body><main class="card"><h1>Admin Login</h1><p>Sign in with the personal username and password assigned by the Owner.</p><form id="login"><input id="username" autocomplete="username" placeholder="Username" maxlength="40" required><input id="password" type="password" autocomplete="current-password" placeholder="Password" required><button id="submit" type="submit">Sign in</button></form><div id="msg" role="status" aria-live="polite"></div></main><script>const f=document.getElementById("login"),u=document.getElementById("username"),p=document.getElementById("password"),b=document.getElementById("submit"),m=document.getElementById("msg");f.addEventListener("submit",async e=>{e.preventDefault();b.disabled=true;m.textContent="Signing in…";try{const r=await fetch("/admin/session",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:u.value,password:p.value})});const d=await r.json();if(!r.ok)throw Error(d.detail||"Sign-in failed.");p.value="";location.href="/admin/releases"}catch(x){m.textContent=x.message}finally{b.disabled=false}});</script></body></html>`;
+ return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
-
 function releaseCandidatePage() {
   const html = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity Release QA</title>
   <style>*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#26364b;font:14px Segoe UI,Arial}main{max-width:1180px;margin:28px auto;padding:0 16px}.panel,.head{background:#fff;border:1px solid #e2e9f1;border-radius:15px;padding:19px;margin-bottom:15px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:24px;margin:0 0 5px}.muted{color:#718096;line-height:1.5}.grid{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:12px}label{display:block;font-weight:700;margin:10px 0 6px}input,button{font:inherit;border:1px solid #d5dfeb;border-radius:9px;padding:11px;background:#fff;color:#26364b}input{width:100%}button{cursor:pointer;font-weight:700}button.primary{background:#1878d0;color:#fff;border-color:#1878d0}button:disabled{opacity:.5}table{width:100%;border-collapse:collapse;min-width:850px}th,td{text-align:left;padding:10px;border-bottom:1px solid #e8edf3;vertical-align:top}th{background:#f6f9fc;color:#64748b;font-size:11px;text-transform:uppercase}.scroll{overflow:auto}.pill{display:inline-block;padding:4px 8px;border-radius:18px;background:#edf2f8;font-size:12px;font-weight:700}.pass{background:#e5f7ec;color:#17643b}.fail{background:#fff0ef;color:#a22b2b}.actions{display:flex;gap:5px;flex-wrap:wrap}.actions button{font-size:11px;padding:7px}.hash{font:11px Consolas,monospace;overflow-wrap:anywhere}.status{min-height:22px;margin:10px 0}.error{color:#b42318}@media(max-width:700px){main{margin:12px auto;padding:0 10px}.panel,.head{padding:13px}.grid{grid-template-columns:1fr}}</style></head><body><main>
@@ -554,7 +562,25 @@ const ADMIN_PERMISSION_ALLOWLIST = new Set([
   "licenses.read", "licenses.manage", "support.read", "support.manage",
   "updates.read", "updates.stage", "updates.test", "storage.read",
   "storage.manage", "diagnostics.read", "diagnostics.repair", "plans.review"
-]);
+]); 
+async function hashAdminPassword(password,saltHex){
+ const salt=saltHex?Uint8Array.from(String(saltHex).match(/.{2}/g),x=>parseInt(x,16)):crypto.getRandomValues(new Uint8Array(16));
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:210000,hash:"SHA-256"},key,256);
+ return {salt:saltHex||[...salt].map(x=>x.toString(16).padStart(2,"0")).join(""),hash:[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,"0")).join("")};
+}
+async function verifyAdminPassword(password,salt,expected){const got=await hashAdminPassword(password,salt);let diff=0;for(let i=0;i<64;i++)diff|=got.hash.charCodeAt(i)^(expected||"").toLowerCase().charCodeAt(i);return diff===0&&/^[a-f0-9]{64}$/i.test(expected||"")}
+async function adminAccountSessionAuthorized(request,env){
+ const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);if(!m)return null;
+ let token;try{token=decodeURIComponent(m[1])}catch{return null}if(token.length<40||token.length>160)return null;
+ if(!["GET","HEAD"].includes(request.method)&&request.headers.get("origin")!==new URL(request.url).origin)return null;
+ const r=await env.DB.prepare("SELECT a.account_id,a.username,a.display_name,a.permissions_json,a.status,a.expires_at,s.expires_at AS session_expires FROM admin_account_sessions s JOIN admin_accounts a ON a.account_id=s.account_id WHERE s.token_hash=?").bind(await sha256(token)).first();
+ if(!r||r.status!=="active"||Date.parse(r.session_expires)<=Date.now()||(r.expires_at&&Date.parse(r.expires_at)<=Date.now()))return null;
+ let permissions;try{permissions=JSON.parse(r.permissions_json||"[]")}catch{return null}
+ if(!Array.isArray(permissions)||!permissions.length||permissions.some(p=>!ADMIN_PERMISSION_ALLOWLIST.has(p)))return null;
+ return {role:"admin",key_id:r.account_id,label:r.display_name||r.username,username:r.username,permissions};
+}
+
 function randomManagementKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return "IPVA-" + [...bytes].map(value => value.toString(16).padStart(2,"0")).join("").toUpperCase();
@@ -805,6 +831,17 @@ async function ensureSchema(db) {
     last_used_at TEXT
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_management_keys_status ON management_keys(status,created_at DESC)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS admin_accounts (
+    account_id TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+    permissions_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled','revoked')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT, last_login_at TEXT
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS admin_account_sessions (
+    token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_admin_account_sessions_account ON admin_account_sessions(account_id,expires_at)").run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS management_audit_log (
     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
     actor_role TEXT NOT NULL CHECK (actor_role IN ('owner','admin','system')),
@@ -1595,27 +1632,25 @@ export default {
       if (request.method === "POST" && path === "/admin/session") {
         await ensureSchema(env.DB);
         const ip=request.headers.get("cf-connecting-ip")||"unknown";
-        try { await rateLimit(env.DB,"admin-login:"+ip,8,300); } catch(error) { if(error?.message==="RATE_LIMIT") return fail(429,"Too many sign-in attempts. Wait a few minutes and retry."); throw error; }
-        if (request.headers.get("origin") && request.headers.get("origin") !== url.origin) return fail(403,"Sign-in origin was not accepted.");
-        const payload=await bodyJson(request), supplied=String(payload.key||"").trim();
-        if (supplied.length < 32 || supplied.length > 200) return fail(401,"Admin access key was not accepted.");
-        const keyHash=await sha256(supplied);
-        const row=await env.DB.prepare("SELECT key_id,key_hash,label,permissions_json,status,expires_at FROM management_keys WHERE key_hash=? AND role='admin'").bind(keyHash).first();
-        if (!row || row.status!=="active" || (row.expires_at && Date.parse(row.expires_at)<=Date.now())) return fail(401,"Admin access key was not accepted.");
-        let permissions;
-        try { permissions=JSON.parse(row.permissions_json||"[]"); } catch { return fail(403,"Admin permissions are invalid. Contact the Owner."); }
-        if (!Array.isArray(permissions) || !permissions.length || permissions.some(value=>!ADMIN_PERMISSION_ALLOWLIST.has(value))) return fail(403,"Admin permissions are invalid. Contact the Owner.");
-        const now=new Date().toISOString();
-        await env.DB.prepare("UPDATE management_keys SET last_used_at=? WHERE key_id=? AND status='active'").bind(now,row.key_id).run();
-        await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('admin',?,'admin.session.created','management_key',?,?,?)").bind(row.key_id,row.key_id,JSON.stringify({label:row.label}),now).run();
-        const token=await createAdminSession(row.key_id,row.key_hash);
-        return new Response(JSON.stringify({status:"ok",role:"admin",label:row.label,permissions}),{status:200,headers:{...JSON_HEADERS,"set-cookie":managementCookie("ipverity_admin_session",token,14400)}});
+        try{await rateLimit(env.DB,"admin-account-login:"+ip,8,300)}catch(e){if(e?.message==="RATE_LIMIT")return fail(429,"Too many sign-in attempts. Wait a few minutes and retry.");throw e}
+        if(request.headers.get("origin")&&request.headers.get("origin")!==url.origin)return fail(403,"Sign-in origin was not accepted.");
+        const p=await bodyJson(request),username=safeText(p.username,40).toLowerCase(),password=String(p.password||"");
+        if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)||password.length<14||password.length>128)return fail(401,"Username or password was not accepted.");
+        const row=await env.DB.prepare("SELECT * FROM admin_accounts WHERE username=? COLLATE NOCASE").bind(username).first();
+        if(!row||row.status!=="active"||(row.expires_at&&Date.parse(row.expires_at)<=Date.now())||!(await verifyAdminPassword(password,row.password_salt,row.password_hash)))return fail(401,"Username or password was not accepted.");
+        let permissions;try{permissions=JSON.parse(row.permissions_json||"[]")}catch{return fail(403,"Admin permissions are invalid. Contact the Owner.")}
+        if(!Array.isArray(permissions)||!permissions.length||permissions.some(x=>!ADMIN_PERMISSION_ALLOWLIST.has(x)))return fail(403,"Admin permissions are invalid. Contact the Owner.");
+        const token=randomToken(),now=new Date().toISOString(),expires=new Date(Date.now()+4*60*60*1000).toISOString();
+        await env.DB.prepare("INSERT INTO admin_account_sessions(token_hash,account_id,created_at,expires_at) VALUES(?,?,?,?)").bind(await sha256(token),row.account_id,now,expires).run();
+        await env.DB.prepare("UPDATE admin_accounts SET last_login_at=?,updated_at=? WHERE account_id=?").bind(now,now,row.account_id).run();
+        await env.DB.prepare("INSERT INTO management_audit_log(actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES('admin',?,'admin.account_session.created','admin_account',?,?,?)").bind(row.account_id,row.account_id,JSON.stringify({username}),now).run();
+        return new Response(JSON.stringify({status:"ok",role:"admin",label:row.display_name,permissions}),{status:200,headers:{...JSON_HEADERS,"set-cookie":managementCookie("ipverity_admin_account_session",token,14400)}});
       }
       if (request.method === "POST" && path === "/admin/logout") {
         await ensureSchema(env.DB);
-        const actor=await adminSessionAuthorized(request,env);
-        if(actor) await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('admin',?,'admin.session.ended','management_key',?,'{}',?)").bind(actor.key_id,actor.key_id,new Date().toISOString()).run();
-        return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":clearManagementCookie("ipverity_admin_session")}});
+        const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);
+        if(m){try{await env.DB.prepare("DELETE FROM admin_account_sessions WHERE token_hash=?").bind(await sha256(decodeURIComponent(m[1]))).run()}catch{}}
+        return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":clearManagementCookie("ipverity_admin_account_session")+"; "+clearManagementCookie("ipverity_admin_session")}});
       }
       if (request.method === "GET" && path === "/v1/admin/session") {
         await ensureSchema(env.DB);
@@ -1641,6 +1676,47 @@ export default {
       await cleanupExpiredOperationalData(env.DB);
       // Owner-only Admin key management. The bootstrap Owner session is required;
       // legacy shared-key headers and Admin credentials cannot create/revoke Admin keys.
+      if(path.startsWith("/v1/owner/admin-accounts")){
+        if(!(await ownerSessionAuthorized(request,env)))return fail(403,"Owner session authorization is required.");
+        if(request.method==="GET"&&path==="/v1/owner/admin-accounts"){
+          const q=await env.DB.prepare("SELECT account_id,username,display_name,permissions_json,status,created_at,expires_at,last_login_at FROM admin_accounts ORDER BY created_at DESC LIMIT 200").all();
+          return reply({accounts:(q.results||[]).map(x=>({...x,permissions:JSON.parse(x.permissions_json||"[]"),permissions_json:undefined}))});
+        }
+        if(request.method==="POST"&&path==="/v1/owner/admin-accounts"){
+          const p=await bodyJson(request),username=safeText(p.username,40).toLowerCase(),display=safeText(p.display_name||p.username,80),password=String(p.password||""),permissions=Array.isArray(p.permissions)?[...new Set(p.permissions.map(x=>safeText(x,40)))]:[];
+          if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username))return fail(400,"Username must be 3–40 lowercase letters, numbers, dots, underscores or hyphens.");
+          if(password.length<14||password.length>128)return fail(400,"Password must contain 14–128 characters.");
+          if(!display||!permissions.length||permissions.some(x=>!ADMIN_PERMISSION_ALLOWLIST.has(x)))return fail(400,"Display name and valid permissions are required.");
+          const id=crypto.randomUUID(),now=new Date().toISOString(),h=await hashAdminPassword(password),expires=p.expires_at?safeText(p.expires_at,40):null;
+          if(expires&&(!Number.isFinite(Date.parse(expires))||Date.parse(expires)<=Date.now()))return fail(400,"Expiry must be a future date.");
+          try{await env.DB.prepare("INSERT INTO admin_accounts(account_id,username,display_name,password_salt,password_hash,permissions_json,status,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,'active',?,?,?)").bind(id,username,display,h.salt,h.hash,JSON.stringify(permissions),now,now,expires).run()}catch(e){if(String(e?.message||"").toLowerCase().includes("unique"))return fail(409,"Username already exists.");throw e}
+          await env.DB.prepare("INSERT INTO management_audit_log(actor_role,action,target_type,target_id,details_json,created_at) VALUES('owner','admin.account_created','admin_account',?,?,?)").bind(id,JSON.stringify({username,permissions}),now).run();
+          return reply({status:"created",account:{account_id:id,username,display_name:display,permissions,status:"active"},message:"Share the initial password securely; it cannot be viewed again."},201);
+        }
+        if(request.method==="POST"&&path==="/v1/owner/admin-accounts/update"){
+          const p=await bodyJson(request),id=safeText(p.account_id,64),display=safeText(p.display_name,80),permissions=Array.isArray(p.permissions)?[...new Set(p.permissions.map(x=>safeText(x,40)))]:[];
+          if(!/^[0-9a-f-]{36}$/i.test(id)||!display||!permissions.length||permissions.some(x=>!ADMIN_PERMISSION_ALLOWLIST.has(x)))return fail(400,"Valid account, display name and permissions required.");
+          const now=new Date().toISOString(),r=await env.DB.prepare("UPDATE admin_accounts SET display_name=?,permissions_json=?,updated_at=? WHERE account_id=?").bind(display,JSON.stringify(permissions),now,id).run();
+          if(!r.meta?.changes)return fail(404,"Admin account not found.");
+          await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();
+          return reply({status:"updated",sessions_revoked:true});
+        }
+        if(request.method==="POST"&&path==="/v1/owner/admin-accounts/password"){
+          const p=await bodyJson(request),id=safeText(p.account_id,64),password=String(p.password||"");
+          if(!/^[0-9a-f-]{36}$/i.test(id)||password.length<14||password.length>128)return fail(400,"Valid account and 14–128 character password required.");
+          const h=await hashAdminPassword(password),now=new Date().toISOString(),r=await env.DB.prepare("UPDATE admin_accounts SET password_salt=?,password_hash=?,updated_at=? WHERE account_id=?").bind(h.salt,h.hash,now,id).run();
+          if(!r.meta?.changes)return fail(404,"Admin account not found.");
+          await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();return reply({status:"password_reset",sessions_revoked:true});
+        }
+        if(request.method==="POST"&&path==="/v1/owner/admin-accounts/status"){
+          const p=await bodyJson(request),id=safeText(p.account_id,64),status=safeText(p.status,16);
+          if(!/^[0-9a-f-]{36}$/i.test(id)||!["active","disabled","revoked"].includes(status))return fail(400,"Valid account and status required.");
+          const now=new Date().toISOString(),r=await env.DB.prepare("UPDATE admin_accounts SET status=?,updated_at=? WHERE account_id=?").bind(status,now,id).run();
+          if(!r.meta?.changes)return fail(404,"Admin account not found.");
+          if(status!=="active")await env.DB.prepare("DELETE FROM admin_account_sessions WHERE account_id=?").bind(id).run();return reply({status,session_revoked:status!=="active"});
+        }
+        return fail(405,"Method not allowed.");
+      }
       if (path.startsWith("/v1/owner/admin-keys")) {
         if (!(await ownerSessionAuthorized(request, env))) return fail(403, "Owner session authorization is required.");
         if (request.method === "GET" && path === "/v1/owner/admin-keys") {
