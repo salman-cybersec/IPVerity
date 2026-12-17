@@ -100,3 +100,81 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at DESC);
+
+
+-- Owner/Admin control-plane foundations. Management secrets are stored only as hashes.
+CREATE TABLE IF NOT EXISTS management_keys (
+  key_id TEXT PRIMARY KEY,
+  key_hash TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin')),
+  permissions_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  revoked_at TEXT,
+  last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_management_keys_status ON management_keys(status,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS management_audit_log (
+  event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_role TEXT NOT NULL CHECK (actor_role IN ('owner','admin','system')),
+  actor_key_id TEXT,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id TEXT NOT NULL DEFAULT '',
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_management_audit_created ON management_audit_log(created_at DESC,event_id DESC);
+
+CREATE TABLE IF NOT EXISTS release_candidates (
+  candidate_id TEXT PRIMARY KEY,
+  version TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  notes TEXT NOT NULL DEFAULT '',
+  asset_url TEXT NOT NULL DEFAULT '',
+  sha256 TEXT NOT NULL DEFAULT '',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  automated_status TEXT NOT NULL DEFAULT 'pending' CHECK (automated_status IN ('pending','passed','failed')),
+  manual_status TEXT NOT NULL DEFAULT 'pending' CHECK (manual_status IN ('pending','passed','failed')),
+  status TEXT NOT NULL DEFAULT 'staged' CHECK (status IN ('staged','testing','approved','published','rejected')),
+  created_by TEXT NOT NULL DEFAULT 'owner',
+  approved_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  published_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_release_candidates_status ON release_candidates(status,updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS troubleshooting_reports (
+  report_id TEXT PRIMARY KEY,
+  device_hash TEXT NOT NULL DEFAULT '',
+  app_version TEXT NOT NULL DEFAULT '',
+  app_revision INTEGER NOT NULL DEFAULT 0,
+  category TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info' CHECK (severity IN ('info','warning','error','critical')),
+  title TEXT NOT NULL,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','investigating','resolved','closed')),
+  resolution TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_troubleshooting_reports_status ON troubleshooting_reports(status,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS plan_change_requests (
+  request_id TEXT PRIMARY KEY,
+  license_hash TEXT NOT NULL,
+  device_hash TEXT NOT NULL DEFAULT '',
+  current_plan TEXT NOT NULL,
+  requested_plan TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+  reviewed_by TEXT NOT NULL DEFAULT '',
+  review_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_change_requests_status ON plan_change_requests(status,created_at DESC);
