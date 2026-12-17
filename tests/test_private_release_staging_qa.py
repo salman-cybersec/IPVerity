@@ -38,7 +38,9 @@ def test_release_candidate_requires_two_qa_gates_and_owner_approval_before_publi
 def test_admin_release_permissions_and_audit_are_server_enforced():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     block = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split('path.startsWith("/v1/admin/updates")', 1)[0]
-    assert 'isRead?"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage"' in block
+    assert 'const isRead=request.method==="GET" && path==="/v1/admin/release-candidates"' in block
+    assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in block
+    assert '(isRead||isDownload)?"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage"' in block
     assert "managementPermissionAuthorized" in block
     assert "management_audit_log" in block
     assert "Only the authenticated Owner can publish" in block
@@ -52,3 +54,16 @@ def test_release_qa_browser_upload_uses_allowed_file_size_header_and_exposes_bot
     assert 'data-test="manual_status:failed"' in source
     assert 'data-test="manual_status:pending"' in source
     assert 'data-test="automated_status:pending"' in source
+
+
+def test_private_candidate_download_is_proxied_through_authenticated_worker():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    page = source.split("function releaseCandidatePage()", 1)[1].split("const ADMIN_PERMISSION_ALLOWLIST", 1)[0]
+    routes = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split('path.startsWith("/v1/admin/updates")', 1)[0]
+    assert '/v1/admin/release-candidates/download?candidate_id=' in page
+    assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in routes
+    assert '(isRead||isDownload)?"updates.read"' in routes
+    assert 'draft.draft' in routes
+    assert 'releases/assets/"+asset.id' in routes
+    assert '"cache-control":"private, no-store"' in routes
+    assert 'esc(c.asset_url)' not in page
