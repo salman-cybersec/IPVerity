@@ -489,42 +489,20 @@ function bytesFromHex(value) {
   if (!/^[a-f0-9]{64}$/.test(String(value || ""))) return null;
   return Uint8Array.from(String(value).match(/.{2}/g), part => parseInt(part,16));
 }
-async function createAdminSession(keyId, keyHash) {
-  const expiry = String(Math.floor(Date.now()/1000)+4*60*60);
-  const keyBytes = bytesFromHex(keyHash);
-  if (!keyBytes) throw new Error("Invalid Admin credential record.");
-  const key = await crypto.subtle.importKey("raw", keyBytes, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
-  const message = "IPVerity admin session v1:"+keyId+":"+expiry;
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(message)));
-  return keyId+"."+expiry+"."+[...signature].map(b=>b.toString(16).padStart(2,"0")).join("");
+async function adminAccountSessionAuthorized(request,env){
+ const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);if(!m)return null;
+ let token;try{token=decodeURIComponent(m[1])}catch{return null}if(token.length<40||token.length>160)return null;
+ if(!["GET","HEAD"].includes(request.method)&&request.headers.get("origin")!==new URL(request.url).origin)return null;
+ const r=await env.DB.prepare("SELECT a.account_id,a.username,a.display_name,a.permissions_json,a.status,a.expires_at,s.expires_at AS session_expires FROM admin_account_sessions s JOIN admin_accounts a ON a.account_id=s.account_id WHERE s.token_hash=?").bind(await sha256(token)).first();
+ if(!r||r.status!=="active"||Date.parse(r.session_expires)<=Date.now()||(r.expires_at&&Date.parse(r.expires_at)<=Date.now()))return null;
+ let permissions;try{permissions=JSON.parse(r.permissions_json||"[]")}catch{return null}
+ if(!Array.isArray(permissions)||!permissions.length||permissions.some(p=>!ADMIN_PERMISSION_ALLOWLIST.has(p)))return null;
+ return {role:"admin",key_id:r.account_id,label:r.display_name||r.username,username:r.username,permissions};
 }
-async function adminSessionAuthorized(request, env) {
-  const match = (request.headers.get("cookie") || "").match(/(?:^|;\\s*)ipverity_admin_session=([^;]+)/);
-  if (!match) return null;
-  let token;
-  try { token = decodeURIComponent(match[1]); } catch { return null; }
-  const [keyId, expiryText, signature, ...extra] = token.split(".");
-  const expiry = Number(expiryText);
-  if (extra.length || !/^[0-9a-f-]{36}$/i.test(keyId || "") ||
-      !Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now()/1000) ||
-      !/^[a-f0-9]{64}$/.test(signature || "")) return null;
-  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== new URL(request.url).origin) return null;
-  const row = await env.DB.prepare("SELECT key_id,key_hash,label,permissions_json,status,expires_at FROM management_keys WHERE key_id=? AND role='admin'").bind(keyId).first();
-  if (!row || row.status !== "active" || (row.expires_at && Date.parse(row.expires_at) <= Date.now())) return null;
-  const keyBytes = bytesFromHex(row.key_hash);
-  if (!keyBytes) return null;
-  const key = await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["verify"]);
-  const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
-  const valid = await crypto.subtle.verify("HMAC",key,bytes,new TextEncoder().encode("IPVerity admin session v1:"+keyId+":"+expiryText));
-  if (!valid) return null;
-  let permissions;
-  try { permissions = JSON.parse(row.permissions_json || "[]"); } catch { return null; }
-  if (!Array.isArray(permissions) || permissions.some(value => !ADMIN_PERMISSION_ALLOWLIST.has(value))) return null;
-  return { role:"admin", key_id:row.key_id, label:row.label, permissions };
-}
+
 async function managementActor(request, env) {
   if (await ownerSessionAuthorized(request,env)) return { role:"owner", key_id:null, permissions:["*"] };
-  return (await adminAccountSessionAuthorized(request,env)) || adminSessionAuthorized(request,env);
+  return await adminAccountSessionAuthorized(request,env);
 }
 async function managementPermissionAuthorized(request, env, permission) {
   const actor = await managementActor(request,env);
@@ -532,6 +510,7 @@ async function managementPermissionAuthorized(request, env, permission) {
   if (actor.role === "owner" || actor.permissions.includes(permission)) return actor;
   return null;
 }
+
 function adminLoginPage() {
  const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity · Admin Login</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;font:15px Segoe UI,Arial;color:#26364b}.card{width:min(420px,calc(100% - 32px));padding:30px;background:#fff;border:1px solid #e3eaf2;border-radius:18px;box-shadow:0 12px 36px #243b530d}h1{margin:0 0 8px;font-size:25px}p{color:#718096;line-height:1.5}input,button{width:100%;height:48px;border-radius:9px;font:inherit;margin:9px 0}input{padding:0 13px;border:1px solid #dce5ef}button{border:0;background:#1878d0;color:#fff;font-weight:700;cursor:pointer}button:disabled{opacity:.6}#msg{min-height:24px;color:#b42318;font-size:13px}</style></head><body><main class="card"><h1>Admin Login</h1><p>Sign in with the personal username and password assigned by the Owner.</p><form id="login"><input id="username" autocomplete="username" placeholder="Username" maxlength="40" required><input id="password" type="password" autocomplete="current-password" placeholder="Password" required><button id="submit" type="submit">Sign in</button></form><div id="msg" role="status" aria-live="polite"></div></main><script>const f=document.getElementById("login"),u=document.getElementById("username"),p=document.getElementById("password"),b=document.getElementById("submit"),m=document.getElementById("msg");f.addEventListener("submit",async e=>{e.preventDefault();b.disabled=true;m.textContent="Signing in…";try{const r=await fetch("/admin/session",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:u.value,password:p.value})});const d=await r.json();if(!r.ok)throw Error(d.detail||"Sign-in failed.");p.value="";location.href="/admin/releases"}catch(x){m.textContent=x.message}finally{b.disabled=false}});</script></body></html>`;
  return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
@@ -558,6 +537,7 @@ function releaseCandidatePage() {
   return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
 
+
 const ADMIN_PERMISSION_ALLOWLIST = new Set([
   "licenses.read", "licenses.manage", "support.read", "support.manage",
   "updates.read", "updates.stage", "updates.test", "storage.read",
@@ -570,21 +550,6 @@ async function hashAdminPassword(password,saltHex){
  return {salt:saltHex||[...salt].map(x=>x.toString(16).padStart(2,"0")).join(""),hash:[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,"0")).join("")};
 }
 async function verifyAdminPassword(password,salt,expected){const got=await hashAdminPassword(password,salt);let diff=0;for(let i=0;i<64;i++)diff|=got.hash.charCodeAt(i)^(expected||"").toLowerCase().charCodeAt(i);return diff===0&&/^[a-f0-9]{64}$/i.test(expected||"")}
-async function adminAccountSessionAuthorized(request,env){
- const m=(request.headers.get("cookie")||"").match(/(?:^|;\\s*)ipverity_admin_account_session=([^;]+)/);if(!m)return null;
- let token;try{token=decodeURIComponent(m[1])}catch{return null}if(token.length<40||token.length>160)return null;
- if(!["GET","HEAD"].includes(request.method)&&request.headers.get("origin")!==new URL(request.url).origin)return null;
- const r=await env.DB.prepare("SELECT a.account_id,a.username,a.display_name,a.permissions_json,a.status,a.expires_at,s.expires_at AS session_expires FROM admin_account_sessions s JOIN admin_accounts a ON a.account_id=s.account_id WHERE s.token_hash=?").bind(await sha256(token)).first();
- if(!r||r.status!=="active"||Date.parse(r.session_expires)<=Date.now()||(r.expires_at&&Date.parse(r.expires_at)<=Date.now()))return null;
- let permissions;try{permissions=JSON.parse(r.permissions_json||"[]")}catch{return null}
- if(!Array.isArray(permissions)||!permissions.length||permissions.some(p=>!ADMIN_PERMISSION_ALLOWLIST.has(p)))return null;
- return {role:"admin",key_id:r.account_id,label:r.display_name||r.username,username:r.username,permissions};
-}
-
-function randomManagementKey() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return "IPVA-" + [...bytes].map(value => value.toString(16).padStart(2,"0")).join("").toUpperCase();
-}
 
 async function createOwnerSession(secret) {
   const expiry = String(Math.floor(Date.now()/1000)+8*60*60);
@@ -816,21 +781,8 @@ async function ensureSchema(db) {
     await db.prepare("ALTER TABLE app_releases ADD COLUMN revision INTEGER NOT NULL DEFAULT 1").run();
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_app_releases_active ON app_releases(is_active,published_at DESC)").run();
-  // Owner/Admin control-plane foundations. Secrets are stored only as hashes;
-  // role permissions and audit records are kept separately from customer licenses.
-  await db.prepare(`CREATE TABLE IF NOT EXISTS management_keys (
-    key_id TEXT PRIMARY KEY,
-    key_hash TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin')),
-    permissions_json TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
-    created_at TEXT NOT NULL,
-    expires_at TEXT,
-    revoked_at TEXT,
-    last_used_at TEXT
-  )`).run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS idx_management_keys_status ON management_keys(status,created_at DESC)").run();
+  // Owner/Admin control-plane foundations. Individual Admin accounts use
+  // salted password hashes and separately revocable sessions.
   await db.prepare(`CREATE TABLE IF NOT EXISTS admin_accounts (
     account_id TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
     display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
@@ -1724,37 +1676,6 @@ export default {
           return reply({status,session_revoked:status!=="active"});
         }
         return fail(405,"Method not allowed.");
-      }
-      if (path.startsWith("/v1/owner/admin-keys")) {
-        if (!(await ownerSessionAuthorized(request, env))) return fail(403, "Owner session authorization is required.");
-        if (request.method === "GET" && path === "/v1/owner/admin-keys") {
-          const rows = await env.DB.prepare("SELECT key_id,label,permissions_json,status,created_at,expires_at,revoked_at,last_used_at FROM management_keys ORDER BY created_at DESC LIMIT 200").all();
-          return reply({ keys: (rows.results || []).map(row => ({ key_id:row.key_id,label:row.label,permissions:JSON.parse(row.permissions_json || "[]"),status:row.status,created_at:row.created_at,expires_at:row.expires_at,revoked_at:row.revoked_at,last_used_at:row.last_used_at })) });
-        }
-        if (request.method === "POST" && path === "/v1/owner/admin-keys") {
-          const payload = await bodyJson(request);
-          const label = safeText(payload.label, 80);
-          const requested = Array.isArray(payload.permissions) ? [...new Set(payload.permissions.map(value => safeText(value, 40)))] : [];
-          if (!label) return fail(400, "Enter an Admin key label.");
-          if (!requested.length || requested.length > 12 || requested.some(value => !ADMIN_PERMISSION_ALLOWLIST.has(value))) return fail(400, "Choose one or more supported Admin permissions.");
-          const key = randomManagementKey(), keyId = crypto.randomUUID(), now = new Date().toISOString();
-          const expiresAt = payload.expires_at ? safeText(payload.expires_at, 40) : null;
-          if (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now())) return fail(400, "Admin key expiry must be a future date.");
-          await env.DB.prepare("INSERT INTO management_keys (key_id,key_hash,label,role,permissions_json,status,created_at,expires_at) VALUES (?,?,?,'admin',?,'active',?,?)").bind(keyId,await sha256(key),label,JSON.stringify(requested),now,expiresAt).run();
-          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('owner',NULL,'admin_key.created','management_key',?,?,?)").bind(keyId,JSON.stringify({label,permissions:requested,expires_at:expiresAt}),now).run();
-          return reply({ status:"created", key_id:keyId, label, role:"admin", permissions:requested, key, warning:"This key is shown once. Copy it now and store it securely." },201);
-        }
-        if (request.method === "POST" && path === "/v1/owner/admin-keys/revoke") {
-          const payload = await bodyJson(request), keyId = safeText(payload.key_id, 64);
-          if (!/^[0-9a-f-]{36}$/i.test(keyId)) return fail(400, "A valid Admin key ID is required.");
-          const existing = await env.DB.prepare("SELECT key_id,label,status FROM management_keys WHERE key_id=? AND role='admin'").bind(keyId).first();
-          if (!existing) return fail(404, "Admin key not found.");
-          const now = new Date().toISOString();
-          await env.DB.prepare("UPDATE management_keys SET status='revoked',revoked_at=? WHERE key_id=? AND status='active'").bind(now,keyId).run();
-          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('owner',NULL,'admin_key.revoked','management_key',?,?,?)").bind(keyId,JSON.stringify({label:existing.label}),now).run();
-          return reply({status:"revoked",key_id:keyId});
-        }
-        return fail(405, "Method not allowed.");
       }
       if (request.method === "POST" && path === "/v1/contact") {
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
