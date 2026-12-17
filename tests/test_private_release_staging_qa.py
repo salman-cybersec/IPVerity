@@ -38,7 +38,9 @@ def test_release_candidate_requires_two_qa_gates_and_owner_approval_before_publi
 def test_admin_release_permissions_and_audit_are_server_enforced():
     source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
     block = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split('path.startsWith("/v1/admin/updates")', 1)[0]
-    assert 'isRead?"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage"' in block
+    assert 'const isRead=request.method==="GET" && path==="/v1/admin/release-candidates"' in block
+    assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in block
+    assert '(isRead||isDownload)?"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage"' in block
     assert "managementPermissionAuthorized" in block
     assert "management_audit_log" in block
     assert "Only the authenticated Owner can publish" in block
