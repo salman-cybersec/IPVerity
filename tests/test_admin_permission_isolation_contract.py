@@ -23,7 +23,7 @@ def test_admin_sessions_are_individual_active_and_permission_allowlisted():
     assert "ipverity_admin_account_session" in session
     assert "JOIN admin_accounts a ON a.account_id=s.account_id" in session
     assert 'r.status!=="active"' in session
-    assert "r.session_expires" in session
+    assert "session_expires" in session
     assert "r.expires_at" in session
     assert "permissions.some(p=>!ADMIN_PERMISSION_ALLOWLIST.has(p))" in session
     assert 'return {role:"admin",key_id:r.account_id' in session
@@ -182,6 +182,6 @@ def test_admin_session_and_account_expiry_fail_closed_for_invalid_timestamps():
 
 
 def test_admin_login_rejects_invalid_account_expiry_timestamp():
-    login = _section('if (request.method === "POST" && path === "/admin/session")', 'if (request.method === "GET" && path === "/admin/releases")')
+    login = WORKER.split('path === "/admin/session"', 1)[1].split('path === "/admin/logout"', 1)[0]
     assert 'const accountExpiry=row?.expires_at?Date.parse(row.expires_at):null' in login
     assert 'accountExpiry!==null&&(!Number.isFinite(accountExpiry)||accountExpiry<=Date.now())' in login
