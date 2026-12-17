@@ -22,8 +22,8 @@ def test_individual_admin_permissions_are_allowlisted_and_not_owner_capabilities
     )[0]
     assert '"licenses.read"' in allowlist
     assert '"updates.stage"' in allowlist
-    assert '"storage.manage"' in allowlist
-    assert '"diagnostics.repair"' in allowlist
+    assert '"storage.manage"' not in allowlist
+    assert '"diagnostics.repair"' not in allowlist
     assert '"owner.manage"' not in allowlist
     assert "requested.some(value => !ADMIN_PERMISSION_ALLOWLIST.has(value))" not in source
     assert "permissions.some(x=>!ADMIN_PERMISSION_ALLOWLIST.has(x))" in source
