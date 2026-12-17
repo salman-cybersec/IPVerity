@@ -500,6 +500,30 @@ async function adminAccountSessionAuthorized(request,env){
  return {role:"admin",key_id:r.account_id,label:r.display_name||r.username,username:r.username,permissions};
 }
 
+async function managementActor(request, env) {
+  if (await ownerSessionAuthorized(request,env)) return { role:"owner", key_id:null, permissions:["*"] };
+  return await adminAccountSessionAuthorized(request,env);
+}
+async function managementPermissionAuthorized(request, env, permission) {
+  const actor = await managementActor(request,env);
+  if (!actor) return null;
+  if (actor.role === "owner" || actor.permissions.includes(permission)) return actor;
+  return null;
+}
+
+const ADMIN_PERMISSION_ALLOWLIST = new Set([
+  "licenses.read", "licenses.manage", "support.read", "support.manage",
+  "updates.read", "updates.stage", "updates.test", "storage.read",
+  "storage.manage", "diagnostics.read", "diagnostics.repair", "plans.review"
+]); 
+async function hashAdminPassword(password,saltHex){
+ const salt=saltHex?Uint8Array.from(String(saltHex).match(/.{2}/g),x=>parseInt(x,16)):crypto.getRandomValues(new Uint8Array(16));
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:210000,hash:"SHA-256"},key,256);
+ return {salt:saltHex||[...salt].map(x=>x.toString(16).padStart(2,"0")).join(""),hash:[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,"0")).join("")};
+}
+async function verifyAdminPassword(password,salt,expected){const got=await hashAdminPassword(password,salt);let diff=0;for(let i=0;i<64;i++)diff|=got.hash.charCodeAt(i)^(expected||"").toLowerCase().charCodeAt(i);return diff===0&&/^[a-f0-9]{64}$/i.test(expected||"")}
+
 async function createOwnerSession(secret) {
   const expiry = String(Math.floor(Date.now()/1000)+8*60*60);
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
