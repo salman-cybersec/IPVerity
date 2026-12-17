@@ -42,3 +42,13 @@ def test_admin_release_permissions_and_audit_are_server_enforced():
     assert "managementPermissionAuthorized" in block
     assert "management_audit_log" in block
     assert "Only the authenticated Owner can publish" in block
+
+
+def test_release_qa_browser_upload_uses_allowed_file_size_header_and_exposes_both_gate_results():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    assert "'X-File-Size':String(f.size)" in source
+    assert 'request.headers.get("x-file-size")' in source
+    assert 'headers:{\'Content-Type\':\'application/octet-stream\',\'Content-Length\':String(f.size)}' not in source
+    assert 'data-test="manual_status:failed"' in source
+    assert 'data-test="manual_status:pending"' in source
+    assert 'data-test="automated_status:pending"' in source
