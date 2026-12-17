@@ -1696,6 +1696,93 @@ export default {
           return fail(503, detail);
         }
       }
+      if (path.startsWith("/v1/admin/release-candidates")) {
+        const isRead=request.method==="GET" && path==="/v1/admin/release-candidates";
+        const permission=isRead?"updates.read":path.endsWith("/test-result")?"updates.test":"updates.stage";
+        const actor=await managementPermissionAuthorized(request,env,permission);
+        if(!actor) return fail(403,"An active session with the required release-candidate permission is required.");
+        if(isRead){
+          const rows=await env.DB.prepare("SELECT candidate_id,version,revision,notes,sha256,size_bytes,automated_status,manual_status,status,created_by,approved_by,created_at,updated_at,published_at FROM release_candidates ORDER BY created_at DESC LIMIT 100").all();
+          return reply({candidates:rows.results||[]});
+        }
+        if(request.method==="POST" && path==="/v1/admin/release-candidates/stage"){
+          const version=safeText(url.searchParams.get("version"),40),notes=safeText(url.searchParams.get("notes"),2000);
+          const declaredSize=Number(request.headers.get("content-length")||0);
+          if(!validReleaseVersion(version)) return fail(400,"Enter a valid semantic app version.");
+          if(declaredSize<1048576||declaredSize>90*1048576) return fail(413,"The installer must be between 1 MB and 90 MB.");
+          if(request.headers.get("content-type")!=="application/octet-stream") return fail(415,"Upload the Windows installer as a binary EXE package.");
+          if(!env.GITHUB_RELEASE_TOKEN) return fail(503,"Private staging is not configured: GITHUB_RELEASE_TOKEN is missing.");
+          const bytes=await request.arrayBuffer();
+          if(bytes.byteLength!==declaredSize||bytes.byteLength>90*1048576) return fail(400,"Uploaded installer size did not match the request.");
+          if(new Uint8Array(bytes.slice(0,2))[0]!==0x4d||new Uint8Array(bytes.slice(0,2))[1]!==0x5a) return fail(415,"The uploaded file is not a valid Windows executable.");
+          const digest=await sha256(bytes),candidateId=crypto.randomUUID(),now=new Date().toISOString();
+          const existing=await env.DB.prepare("SELECT MAX(revision) AS revision FROM release_candidates WHERE version=?").bind(version).first();
+          const live=await env.DB.prepare("SELECT MAX(revision) AS revision FROM app_releases WHERE version=?").bind(version).first();
+          const revision=Math.max(Number(existing?.revision)||0,Number(live?.revision)||0)+1;
+          const tag="ipverity-candidate-"+candidateId;
+          const gh={Authorization:"Bearer "+env.GITHUB_RELEASE_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"IPVerity-ReleaseQA/1.0"};
+          const base="https://api.github.com/repos/salman-cybersec/IPVerity/releases";
+          const created=await fetch(base,{method:"POST",headers:{...gh,"Content-Type":"application/json"},body:JSON.stringify({tag_name:tag,name:"IPVerity "+version+" candidate r"+revision,body:"PRIVATE QA CANDIDATE - not approved for public distribution.\n\n"+notes,draft:true,prerelease:true,target_commitish:"main"})});
+          const release=await created.json().catch(()=>({}));
+          if(!created.ok||!release.upload_url||!release.id) return fail(502,"GitHub could not create a private draft release. "+safeText(release.message||created.status,180));
+          const upload=String(release.upload_url).replace(/\{.*$/,"")+"?name="+encodeURIComponent("IPVerity-Setup-Windows-x64.exe");
+          const uploaded=await fetch(upload,{method:"POST",headers:{...gh,"Content-Type":"application/vnd.microsoft.portable-executable"},body:bytes});
+          const asset=await uploaded.json().catch(()=>({}));
+          if(!uploaded.ok||!asset.browser_download_url){await fetch(base+"/"+release.id,{method:"DELETE",headers:gh}).catch(()=>{});return fail(502,"The private draft exists but its installer upload failed. No candidate was registered.");}
+          await env.DB.prepare("INSERT INTO release_candidates (candidate_id,version,revision,notes,asset_url,sha256,size_bytes,automated_status,manual_status,status,created_by,approved_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending','pending','testing',?,'',?,?)").bind(candidateId,version,revision,notes,asset.browser_download_url,digest,bytes.byteLength,actor.role,now,now).run();
+          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES (?,?, 'release_candidate.staged','release_candidate',?,?,?)").bind(actor.role,actor.key_id||null,candidateId,JSON.stringify({version,revision,sha256:digest,size_bytes:bytes.byteLength,github_release_id:release.id,tag}),now).run();
+          return reply({status:"staged",candidate_id:candidateId,version,revision,sha256:digest,size_bytes:bytes.byteLength},201);
+        }
+        if(request.method==="POST" && path==="/v1/admin/release-candidates/test-result"){
+          if(!actor.permissions?.includes("updates.test") && actor.role!=="owner") return fail(403,"The updates.test permission is required.");
+          const payload=await bodyJson(request),candidateId=safeText(payload.candidate_id,64),evidence=safeMultiline(payload.evidence,1200);
+          if(!/^[0-9a-f-]{36}$/i.test(candidateId)||!evidence) return fail(400,"A valid candidate ID and QA evidence are required.");
+          const field=payload.automated_status!==undefined?"automated_status":payload.manual_status!==undefined?"manual_status":"";
+          const value=field?payload[field]:"";
+          if(!field||!["passed","failed","pending"].includes(value)) return fail(400,"Set one QA result to passed, failed or pending.");
+          const row=await env.DB.prepare("SELECT candidate_id,status FROM release_candidates WHERE candidate_id=?").bind(candidateId).first();
+          if(!row) return fail(404,"Release candidate not found.");
+          if(["approved","published","rejected"].includes(row.status)) return fail(409,"This candidate is locked and cannot receive more test results.");
+          const now=new Date().toISOString();
+          await env.DB.prepare("UPDATE release_candidates SET "+field+"=?,status='testing',updated_at=? WHERE candidate_id=?").bind(value,now,candidateId).run();
+          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES (?,?, 'release_candidate.test_result','release_candidate',?,?,?)").bind(actor.role,actor.key_id||null,candidateId,JSON.stringify({field,result:value,evidence}),now).run();
+          return reply({status:"recorded",candidate_id:candidateId,[field]:value});
+        }
+        if(request.method==="POST" && path==="/v1/admin/release-candidates/approve"){
+          if(actor.role!=="owner"||!(await ownerSessionAuthorized(request,env))) return fail(403,"Only the authenticated Owner can approve a production release.");
+          const payload=await bodyJson(request),candidateId=safeText(payload.candidate_id,64);
+          const row=await env.DB.prepare("SELECT * FROM release_candidates WHERE candidate_id=?").bind(candidateId).first();
+          if(!row) return fail(404,"Release candidate not found.");
+          if(row.status!=="testing"||row.automated_status!=="passed"||row.manual_status!=="passed") return fail(409,"Both automated QA and Windows manual QA must pass before Owner approval.");
+          const now=new Date().toISOString();
+          await env.DB.prepare("UPDATE release_candidates SET status='approved',approved_by='owner',updated_at=? WHERE candidate_id=? AND status='testing' AND automated_status='passed' AND manual_status='passed'").bind(now,candidateId).run();
+          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('owner',NULL,'release_candidate.approved','release_candidate',?,?,?)").bind(candidateId,JSON.stringify({version:row.version,revision:row.revision,sha256:row.sha256,size_bytes:row.size_bytes}),now).run();
+          return reply({status:"approved",candidate_id:candidateId,sha256:row.sha256});
+        }
+        if(request.method==="POST" && path==="/v1/admin/release-candidates/publish"){
+          if(actor.role!=="owner"||!(await ownerSessionAuthorized(request,env))) return fail(403,"Only the authenticated Owner can publish a production release.");
+          const payload=await bodyJson(request),candidateId=safeText(payload.candidate_id,64);
+          const row=await env.DB.prepare("SELECT * FROM release_candidates WHERE candidate_id=?").bind(candidateId).first();
+          if(!row) return fail(404,"Release candidate not found.");
+          if(row.status!=="approved"||row.automated_status!=="passed"||row.manual_status!=="passed"||row.approved_by!=="owner") return fail(409,"This exact candidate has not passed both QA gates and received Owner approval.");
+          if(!env.GITHUB_RELEASE_TOKEN) return fail(503,"GitHub release publishing is not configured.");
+          const gh={Authorization:"Bearer "+env.GITHUB_RELEASE_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"IPVerity-ReleaseQA/1.0"};
+          const base="https://api.github.com/repos/salman-cybersec/IPVerity/releases";
+          const lookup=await fetch(base+"/tags/"+encodeURIComponent("ipverity-candidate-"+candidateId),{headers:gh});
+          const draft=await lookup.json().catch(()=>({}));
+          if(!lookup.ok||!draft.id||!draft.draft) return fail(409,"The private draft artifact is missing or is no longer a draft; no public release was changed.");
+          const published=await fetch(base+"/"+draft.id,{method:"PATCH",headers:{...gh,"Content-Type":"application/json"},body:JSON.stringify({draft:false,prerelease:false,name:"IPVerity "+row.version+" (revision "+row.revision+")",body:row.notes||"IPVerity update"})});
+          const publicRelease=await published.json().catch(()=>({}));
+          if(!published.ok) return fail(502,"GitHub could not publish the approved draft. The active customer release remains unchanged.");
+          const now=new Date().toISOString();
+          await env.DB.prepare("UPDATE app_releases SET is_active=0").run();
+          await env.DB.prepare("INSERT INTO app_releases (version,object_key,sha256,size_bytes,notes,published_at,is_active,revision) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(version) DO UPDATE SET object_key=excluded.object_key,sha256=excluded.sha256,size_bytes=excluded.size_bytes,notes=excluded.notes,published_at=excluded.published_at,is_active=1,revision=excluded.revision").bind(row.version,row.asset_url,row.sha256,row.size_bytes,row.notes,now,row.revision).run();
+          await env.DB.prepare("UPDATE release_candidates SET status='published',published_at=?,updated_at=? WHERE candidate_id=? AND status='approved'").bind(now,now,candidateId).run();
+          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('owner',NULL,'release_candidate.published','release_candidate',?,?,?)").bind(candidateId,JSON.stringify({version:row.version,revision:row.revision,sha256:row.sha256,size_bytes:row.size_bytes,public_release_url:publicRelease.html_url}),now).run();
+          return reply({status:"published",candidate_id:candidateId,version:row.version,revision:row.revision,sha256:row.sha256,size_bytes:row.size_bytes,published_at:now},201);
+        }
+        return fail(405,"Method not allowed.");
+      }
       if (path.startsWith("/v1/admin/updates")) {
         const permission=request.method==="GET"?"updates.read":"updates.stage";
         const actor=await managementPermissionAuthorized(request,env,permission);
