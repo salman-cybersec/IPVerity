@@ -64,6 +64,9 @@ def test_private_candidate_download_is_proxied_through_authenticated_worker():
     assert "candidate_id='+encodeURIComponent(c.candidate_id)+'" + chr(34) + ">Download staged EXE</a>" in page
     assert "candidate_id=" + chr(34) + "+encodeURIComponent(c.candidate_id)" not in page
     assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in routes
+    assert "asset.size!==Number(row.size_bytes)" in routes
+    assert 'asset.digest||""' in routes
+    assert 'assetDigest.slice(7).toLowerCase()!==String(row.sha256||"").toLowerCase()' in routes
     assert '(isRead||isDownload)?"updates.read"' in routes
     assert 'draft.draft' in routes
     assert 'releases/assets/"+asset.id' in routes

@@ -1738,6 +1738,9 @@ export default {
           if(!draftResponse.ok||!draft.id||!draft.draft) return fail(404,"The private draft candidate is unavailable.");
           const asset=(draft.assets||[]).find(item=>item.name==="IPVerity-Setup-Windows-x64.exe");
           if(!asset?.id) return fail(404,"The staged installer asset is missing.");
+          if(!Number.isSafeInteger(asset.size)||asset.size!==Number(row.size_bytes)) return fail(502,"The staged installer size does not match the recorded candidate.");
+          const assetDigest=String(asset.digest||"");
+          if(!/^sha256:[a-f0-9]{64}$/i.test(assetDigest)||assetDigest.slice(7).toLowerCase()!==String(row.sha256||"").toLowerCase()) return fail(502,"The staged installer SHA-256 does not match the recorded candidate.");
           const download=await fetch("https://api.github.com/repos/salman-cybersec/IPVerity/releases/assets/"+asset.id,{headers:{...gh,Accept:"application/octet-stream"},redirect:"follow"});
           if(!download.ok||!download.body) return fail(502,"GitHub could not provide the staged installer.");
           return new Response(download.body,{status:200,headers:{
