@@ -511,19 +511,6 @@ async function managementPermissionAuthorized(request, env, permission) {
   return null;
 }
 
-const ADMIN_PERMISSION_ALLOWLIST = new Set([
-  "licenses.read", "licenses.manage", "support.read", "support.manage",
-  "updates.read", "updates.stage", "updates.test", "storage.read",
-  "storage.manage", "diagnostics.read", "diagnostics.repair", "plans.review"
-]); 
-async function hashAdminPassword(password,saltHex){
- const salt=saltHex?Uint8Array.from(String(saltHex).match(/.{2}/g),x=>parseInt(x,16)):crypto.getRandomValues(new Uint8Array(16));
- const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
- const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:210000,hash:"SHA-256"},key,256);
- return {salt:saltHex||[...salt].map(x=>x.toString(16).padStart(2,"0")).join(""),hash:[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,"0")).join("")};
-}
-async function verifyAdminPassword(password,salt,expected){const got=await hashAdminPassword(password,salt);let diff=0;for(let i=0;i<64;i++)diff|=got.hash.charCodeAt(i)^(expected||"").toLowerCase().charCodeAt(i);return diff===0&&/^[a-f0-9]{64}$/i.test(expected||"")}
-
 function adminLoginPage() {
  const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity · Admin Login</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;font:15px Segoe UI,Arial;color:#26364b}.card{width:min(420px,calc(100% - 32px));padding:30px;background:#fff;border:1px solid #e3eaf2;border-radius:18px;box-shadow:0 12px 36px #243b530d}h1{margin:0 0 8px;font-size:25px}p{color:#718096;line-height:1.5}input,button{width:100%;height:48px;border-radius:9px;font:inherit;margin:9px 0}input{padding:0 13px;border:1px solid #dce5ef}button{border:0;background:#1878d0;color:#fff;font-weight:700;cursor:pointer}button:disabled{opacity:.6}#msg{min-height:24px;color:#b42318;font-size:13px}</style></head><body><main class="card"><h1>Admin Login</h1><p>Sign in with the personal username and password assigned by the Owner.</p><form id="login"><input id="username" autocomplete="username" placeholder="Username" maxlength="40" required><input id="password" type="password" autocomplete="current-password" placeholder="Password" required><button id="submit" type="submit">Sign in</button></form><div id="msg" role="status" aria-live="polite"></div></main><script>const f=document.getElementById("login"),u=document.getElementById("username"),p=document.getElementById("password"),b=document.getElementById("submit"),m=document.getElementById("msg");f.addEventListener("submit",async e=>{e.preventDefault();b.disabled=true;m.textContent="Signing in…";try{const r=await fetch("/admin/session",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:u.value,password:p.value})});const d=await r.json();if(!r.ok)throw Error(d.detail||"Sign-in failed.");p.value="";location.href="/admin/releases"}catch(x){m.textContent=x.message}finally{b.disabled=false}});</script></body></html>`;
  return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
