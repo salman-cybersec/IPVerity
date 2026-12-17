@@ -48,3 +48,19 @@ This change adds additive D1 tables for management keys, management audit events
 ## Admin key API slice
 
 The Owner-only endpoints `/v1/owner/admin-keys` (GET/POST) and `/v1/owner/admin-keys/revoke` (POST) are gated by the existing HttpOnly Owner session cookie, same-origin write validation, and the Owner bootstrap secret used only to verify that session. Legacy `x-ipverity-admin-key` headers are deliberately not accepted by these endpoints. Generated Admin credentials use 256 bits of random material, are returned only at creation time, and are persisted as SHA-256 hashes. Permission grants are validated against a fixed allowlist; key creation and revocation append audit events. This slice does not yet enable Admin login or authorize Admin API access; that is a separate follow-up so the key cannot accidentally inherit the existing broad Owner authorization path.
+
+
+## Admin login and permission-enforcement slice
+
+Admin sign-in is available at `/admin/login`. The browser submits the Owner-issued one-time Admin key to `POST /admin/session`; the Worker hashes the supplied key, checks that its D1 record is active and unexpired, validates the stored permission allowlist, and issues a separate four-hour HttpOnly, Secure, SameSite=Strict `ipverity_admin_session` cookie. The raw key is never returned or stored during login. Login attempts are rate-limited. `POST /admin/logout` clears the Admin cookie, and `GET /v1/admin/session` reports the authenticated role and permission set.
+
+Every Admin session validation reloads the key record from D1. Therefore key expiry or Owner revocation invalidates subsequent requests without waiting for the cookie to expire. Admin session signatures are distinct from Owner session signatures. The legacy shared `x-ipverity-admin-key` header is not accepted as a management session.
+
+Existing management API permissions are enforced server-side:
+- `GET /v1/admin/licenses*`: `licenses.read`; license mutations and key reveal: `licenses.manage`.
+- `GET /v1/admin/support*`: `support.read`; support ticket status changes: `support.manage`.
+- `GET /v1/admin/updates*`: `updates.read`.
+- Production release mutations and global update-policy changes remain Owner-only, even when an Admin has `updates.stage` or `updates.test`. Those grants are reserved for the separate release-candidate workflow.
+- Cloudflare account-level usage and Owner key management remain Owner-only.
+
+Owner sessions retain full management access. Admins cannot use Owner-only endpoints or inherit Owner credentials. The Admin login page currently confirms authentication; the permission-aware Admin dashboard UI is a subsequent slice.

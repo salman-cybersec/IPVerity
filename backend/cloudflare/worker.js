@@ -448,18 +448,9 @@ loadList().catch(error=>{el('workspace').hidden=false;say('Unable to load licens
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
 }
 async function adminAuthorized(request, env) {
-  const expected = String(env.IPVERITY_LICENSE_ADMIN_KEY || "");
-  const supplied = String(request.headers.get("x-ipverity-admin-key") || "");
-  if (expected.length >= 32 && supplied.length >= 32 && (await sha256(supplied)) === (await sha256(expected))) return true;
-  const match = (request.headers.get("cookie") || "").match(/(?:^|;\s*)ipverity_owner_session=([^;]+)/);
-  if (!match || expected.length < 32) return false;
-  const [expiryText, signature] = decodeURIComponent(match[1]).split(".");
-  const expiry = Number(expiryText);
-  if (!Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now()/1000) || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
-  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== new URL(request.url).origin) return false;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(expected), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
-  const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
-  return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode("IPVerity owner session v1:"+expiryText));
+  // Legacy dashboard helper is deliberately Owner-only. Shared bootstrap
+  // secrets in request headers are no longer accepted as Admin credentials.
+  return ownerSessionAuthorized(request, env);
 }
 async function ownerSessionAuthorized(request, env) {
   const expected = String(env.IPVERITY_LICENSE_ADMIN_KEY || "");
@@ -475,6 +466,66 @@ async function ownerSessionAuthorized(request, env) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(expected), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
   const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
   return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode("IPVerity owner session v1:"+expiryText));
+}
+
+function managementCookie(name, value, age) {
+  return name+"="+value+"; Max-Age="+age+"; Path=/; HttpOnly; Secure; SameSite=Strict";
+}
+function clearManagementCookie(name) { return managementCookie(name, "", 0); }
+function bytesFromHex(value) {
+  if (!/^[a-f0-9]{64}$/.test(String(value || ""))) return null;
+  return Uint8Array.from(String(value).match(/.{2}/g), part => parseInt(part,16));
+}
+async function createAdminSession(keyId, keyHash) {
+  const expiry = String(Math.floor(Date.now()/1000)+4*60*60);
+  const keyBytes = bytesFromHex(keyHash);
+  if (!keyBytes) throw new Error("Invalid Admin credential record.");
+  const key = await crypto.subtle.importKey("raw", keyBytes, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+  const message = "IPVerity admin session v1:"+keyId+":"+expiry;
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(message)));
+  return keyId+"."+expiry+"."+[...signature].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function adminSessionAuthorized(request, env) {
+  const match = (request.headers.get("cookie") || "").match(/(?:^|;\\s*)ipverity_admin_session=([^;]+)/);
+  if (!match) return null;
+  let token;
+  try { token = decodeURIComponent(match[1]); } catch { return null; }
+  const [keyId, expiryText, signature, ...extra] = token.split(".");
+  const expiry = Number(expiryText);
+  if (extra.length || !/^[0-9a-f-]{36}$/i.test(keyId || "") ||
+      !Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now()/1000) ||
+      !/^[a-f0-9]{64}$/.test(signature || "")) return null;
+  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== new URL(request.url).origin) return null;
+  const row = await env.DB.prepare("SELECT key_id,key_hash,label,permissions_json,status,expires_at FROM management_keys WHERE key_id=? AND role='admin'").bind(keyId).first();
+  if (!row || row.status !== "active" || (row.expires_at && Date.parse(row.expires_at) <= Date.now())) return null;
+  const keyBytes = bytesFromHex(row.key_hash);
+  if (!keyBytes) return null;
+  const key = await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
+  const valid = await crypto.subtle.verify("HMAC",key,bytes,new TextEncoder().encode("IPVerity admin session v1:"+keyId+":"+expiryText));
+  if (!valid) return null;
+  let permissions;
+  try { permissions = JSON.parse(row.permissions_json || "[]"); } catch { return null; }
+  if (!Array.isArray(permissions) || permissions.some(value => !ADMIN_PERMISSION_ALLOWLIST.has(value))) return null;
+  return { role:"admin", key_id:row.key_id, label:row.label, permissions };
+}
+async function managementActor(request, env) {
+  if (await ownerSessionAuthorized(request,env)) return { role:"owner", key_id:null, permissions:["*"] };
+  return adminSessionAuthorized(request,env);
+}
+async function managementPermissionAuthorized(request, env, permission) {
+  const actor = await managementActor(request,env);
+  if (!actor) return null;
+  if (actor.role === "owner" || actor.permissions.includes(permission)) return actor;
+  return null;
+}
+function adminLoginPage() {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPVerity · Admin Login</title>
+  <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;font:15px Segoe UI,Arial;color:#26364b}.card{width:min(420px,calc(100% - 32px));padding:30px;background:#fff;border:1px solid #e3eaf2;border-radius:18px;box-shadow:0 12px 36px #243b530d}h1{margin:0 0 8px;font-size:25px}p{color:#718096;line-height:1.5}input,button{width:100%;height:48px;border-radius:9px;font:inherit}input{padding:0 13px;border:1px solid #dce5ef;margin:12px 0}button{border:0;background:#1878d0;color:#fff;font-weight:700;cursor:pointer}#msg{min-height:24px;color:#b42318;font-size:13px}</style></head><body><main class="card"><h1>Admin Login</h1><p>Sign in using the Admin access key assigned by the IPVerity Owner.</p><form id="login"><input id="key" type="password" autocomplete="current-password" placeholder="Admin access key" required><button id="submit">Sign in</button></form><div id="msg" role="status" aria-live="polite"></div></main><script>
+  const f=document.getElementById("login"),k=document.getElementById("key"),b=document.getElementById("submit"),m=document.getElementById("msg");
+  f.addEventListener("submit",async e=>{e.preventDefault();b.disabled=true;m.textContent="";try{const r=await fetch("/admin/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:k.value})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Sign-in failed.");m.style.color="#137547";m.textContent="Admin authentication successful. Your session is active; the Admin workspace will be available in the next dashboard update.";k.value="";}catch(x){m.style.color="#b42318";m.textContent=x.message;}finally{b.disabled=false;}});
+  </script></body></html>`;
+  return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
 
 const ADMIN_PERMISSION_ALLOWLIST = new Set([
@@ -1517,6 +1568,38 @@ export default {
       if (request.method === "GET" && path === "/health") {
         return reply({ status: "ok", service: "ipverity-private-service", version: "0.2.0" });
       }
+      if (request.method === "GET" && path === "/admin/login") return adminLoginPage();
+      if (request.method === "POST" && path === "/admin/session") {
+        await ensureSchema(env.DB);
+        const ip=request.headers.get("cf-connecting-ip")||"unknown";
+        try { await rateLimit(env.DB,"admin-login:"+ip,8,300); } catch(error) { if(error?.message==="RATE_LIMIT") return fail(429,"Too many sign-in attempts. Wait a few minutes and retry."); throw error; }
+        if (request.headers.get("origin") && request.headers.get("origin") !== url.origin) return fail(403,"Sign-in origin was not accepted.");
+        const payload=await bodyJson(request), supplied=String(payload.key||"").trim();
+        if (supplied.length < 32 || supplied.length > 200) return fail(401,"Admin access key was not accepted.");
+        const keyHash=await sha256(supplied);
+        const row=await env.DB.prepare("SELECT key_id,key_hash,label,permissions_json,status,expires_at FROM management_keys WHERE key_hash=? AND role='admin'").bind(keyHash).first();
+        if (!row || row.status!=="active" || (row.expires_at && Date.parse(row.expires_at)<=Date.now())) return fail(401,"Admin access key was not accepted.");
+        let permissions;
+        try { permissions=JSON.parse(row.permissions_json||"[]"); } catch { return fail(403,"Admin permissions are invalid. Contact the Owner."); }
+        if (!Array.isArray(permissions) || !permissions.length || permissions.some(value=>!ADMIN_PERMISSION_ALLOWLIST.has(value))) return fail(403,"Admin permissions are invalid. Contact the Owner.");
+        const now=new Date().toISOString();
+        await env.DB.prepare("UPDATE management_keys SET last_used_at=? WHERE key_id=? AND status='active'").bind(now,row.key_id).run();
+        await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('admin',?,'admin.session.created','management_key',?,?,?)").bind(row.key_id,row.key_id,JSON.stringify({label:row.label}),now).run();
+        const token=await createAdminSession(row.key_id,row.key_hash);
+        return new Response(JSON.stringify({status:"ok",role:"admin",label:row.label,permissions}),{status:200,headers:{...JSON_HEADERS,"set-cookie":managementCookie("ipverity_admin_session",token,14400)}});
+      }
+      if (request.method === "POST" && path === "/admin/logout") {
+        await ensureSchema(env.DB);
+        const actor=await adminSessionAuthorized(request,env);
+        if(actor) await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('admin',?,'admin.session.ended','management_key',?,'{}',?)").bind(actor.key_id,actor.key_id,new Date().toISOString()).run();
+        return new Response(JSON.stringify({status:"signed_out"}),{status:200,headers:{...JSON_HEADERS,"set-cookie":clearManagementCookie("ipverity_admin_session")}});
+      }
+      if (request.method === "GET" && path === "/v1/admin/session") {
+        await ensureSchema(env.DB);
+        const actor=await managementActor(request,env);
+        if(!actor) return fail(401,"An active Owner or Admin session is required.");
+        return reply({status:"ok",role:actor.role,label:actor.label||"Owner",permissions:actor.permissions});
+      }
       if (request.method === "GET" && path === "/owner/login") return ownerLoginPage();
       if (request.method === "POST" && path === "/owner/session") {
         await ensureSchema(env.DB);
@@ -1613,8 +1696,11 @@ export default {
           return fail(503, detail);
         }
       }
-      if (path.startsWith("/v1/admin/updates") && !(await adminAuthorized(request, env))) {
-        return fail(403, "Administrator authorization failed.");
+      if (path.startsWith("/v1/admin/updates")) {
+        const permission=request.method==="GET"?"updates.read":"updates.stage";
+        const actor=await managementPermissionAuthorized(request,env,permission);
+        if(!actor) return fail(403,"An active session with the required update permission is required.");
+        if(actor.role==="admin" && request.method!=="GET") return fail(403,"Owner approval is required for production release changes.");
       }
       if (request.method === "GET" && path === "/v1/admin/updates") {
         const rows = await env.DB.prepare("SELECT version,revision,sha256,size_bytes,notes,published_at,is_active FROM app_releases ORDER BY published_at DESC LIMIT 50").all();
@@ -1701,8 +1787,9 @@ export default {
         await env.DB.prepare("UPDATE app_releases SET is_active=CASE WHEN version=? THEN 1 ELSE 0 END").bind(version).run();
         return reply({ status: "active", version });
       }
-      if (path.startsWith("/v1/admin/support") && !(await adminAuthorized(request, env))) {
-        return fail(403, "Owner authorization is required to view support tickets.");
+      if (path.startsWith("/v1/admin/support")) {
+        const permission=request.method==="GET"?"support.read":"support.manage";
+        if(!(await managementPermissionAuthorized(request,env,permission))) return fail(403,"An active session with the required support permission is required.");
       }
       if (request.method === "POST" && path === "/v1/admin/support/tickets/status") {
         const payload = await bodyJson(request);
@@ -1730,8 +1817,9 @@ export default {
           ticket_status:safeText(row.ticket_status,20),delivery_status:safeText(row.delivery_status,20),created_at:row.created_at,updated_at:row.updated_at
         })) });
       }
-      if (path.startsWith("/v1/admin/licenses") && !(await adminAuthorized(request, env))) {
-        return fail(403, "Administrator authorization failed.");
+      if (path.startsWith("/v1/admin/licenses")) {
+        const permission=request.method==="GET"?"licenses.read":"licenses.manage";
+        if(!(await managementPermissionAuthorized(request,env,permission))) return fail(403,"An active session with the required license permission is required.");
       }
       if (request.method === "GET" && path === "/v1/admin/licenses/activity") {
         const page=Math.max(1,Number.parseInt(url.searchParams.get("page")||"1",10)||1), limit=50, offset=(page-1)*limit;
@@ -1857,7 +1945,6 @@ export default {
         return reply({status:"disabled"});
       }
       if (request.method === "POST" && path === "/v1/admin/licenses") {
-        if (!(await adminAuthorized(request, env))) return fail(403, "Administrator authorization failed.");
         const payload = await bodyJson(request);
         const customerName = safeText(payload.customer_name, 120);
         if (!customerName) return fail(400, "Enter a customer or company name.");
