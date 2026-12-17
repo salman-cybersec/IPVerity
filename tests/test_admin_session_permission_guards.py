@@ -100,3 +100,11 @@ def test_owner_admin_account_mutations_are_audited_without_password_material():
     ]
     assert len(audit_writes) >= 4
     assert all("password_hash" not in line and "password_salt" not in line for line in audit_writes)
+
+
+def test_activation_key_reveal_is_owner_only_even_for_license_manage_admins():
+    source = Path("backend/cloudflare/worker.js").read_text(encoding="utf-8")
+    reveal = source.split('if (request.method === "POST" && path === "/v1/admin/licenses/reveal")', 1)[1].split('if (request.method === "POST" && path === "/v1/admin/licenses/rename")', 1)[0]
+    assert "ownerSessionAuthorized(request, env)" in reveal
+    assert "Only the Owner can reveal activation keys." in reveal
+    assert reveal.index("ownerSessionAuthorized") < reveal.index("bodyJson(request)")
