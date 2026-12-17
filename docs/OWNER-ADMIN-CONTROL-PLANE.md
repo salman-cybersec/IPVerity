@@ -64,3 +64,16 @@ Existing management API permissions are enforced server-side:
 - Cloudflare account-level usage and Owner key management remain Owner-only.
 
 Owner sessions retain full management access. Admins cannot use Owner-only endpoints or inherit Owner credentials. The Admin login page currently confirms authentication; the permission-aware Admin dashboard UI is a subsequent slice.
+
+
+## Private release staging and QA workflow
+
+The Release QA Center is available at `/admin/releases` after Owner or Admin sign-in. Admin login redirects there automatically. Admins require `updates.stage` to upload candidates and `updates.test` to record QA evidence; Owners retain full access.
+
+Staging uploads the EXE as an unpublished GitHub draft/prerelease asset with a unique candidate tag. The candidate row pins the exact version, monotonically increasing per-version revision, SHA-256, byte size, release notes, and draft asset URL. Staged assets are not inserted into `app_releases`, so the licensed desktop update endpoint cannot discover or download them.
+
+Automated QA and manual Windows QA are separate states. Each result requires evidence and creates an append-only management audit event. A failed result cannot be approved. The Owner approval endpoint checks both statuses server-side. Only the Owner session can approve and publish.
+
+Publishing converts the exact candidate draft release to a public GitHub release, then activates the same SHA-256/size/version/revision tuple in `app_releases`. The existing customer updater continues to read only the active `app_releases` row. A candidate is never public merely because it was uploaded or tested. If draft lookup or GitHub publication fails, the active customer release remains unchanged.
+
+QA results in this slice are operator-recorded evidence; they do not claim that Cloudflare itself executed Windows tests. GitHub CI and hands-on Windows installation, startup, and in-app update checks must be completed by the team before marking the respective gates passed.
