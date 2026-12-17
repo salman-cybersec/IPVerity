@@ -61,8 +61,8 @@ def test_private_candidate_download_is_proxied_through_authenticated_worker():
     page = source.split("function releaseCandidatePage()", 1)[1].split("const ADMIN_PERMISSION_ALLOWLIST", 1)[0]
     routes = source.split('path.startsWith("/v1/admin/release-candidates")', 1)[1].split('path.startsWith("/v1/admin/updates")', 1)[0]
     assert '/v1/admin/release-candidates/download?candidate_id=' in page
-    assert "candidate_id='+encodeURIComponent(c.candidate_id)+'\">Download staged EXE</a>" in page
-    assert 'candidate_id="'+encodeURIComponent(c.candidate_id) not in page
+    assert "candidate_id='+encodeURIComponent(c.candidate_id)+'\\">Download staged EXE</a>" in page
+    assert "candidate_id=" + '"' + "+encodeURIComponent(c.candidate_id)" not in page
     assert 'const isDownload=request.method==="GET" && path==="/v1/admin/release-candidates/download"' in routes
     assert '(isRead||isDownload)?"updates.read"' in routes
     assert 'draft.draft' in routes
