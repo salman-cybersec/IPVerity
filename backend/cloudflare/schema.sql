@@ -102,20 +102,7 @@ CREATE TABLE IF NOT EXISTS contact_messages (
 CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at DESC);
 
 
--- Owner/Admin control-plane foundations. Management secrets are stored only as hashes.
-CREATE TABLE IF NOT EXISTS management_keys (
-  key_id TEXT PRIMARY KEY,
-  key_hash TEXT NOT NULL UNIQUE,
-  label TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin')),
-  permissions_json TEXT NOT NULL DEFAULT '[]',
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
-  created_at TEXT NOT NULL,
-  expires_at TEXT,
-  revoked_at TEXT,
-  last_used_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_management_keys_status ON management_keys(status,created_at DESC);
+-- Owner/Admin control-plane foundations. Admin access is provisioned per account.
 
 CREATE TABLE IF NOT EXISTS management_audit_log (
   event_id INTEGER PRIMARY KEY AUTOINCREMENT,
