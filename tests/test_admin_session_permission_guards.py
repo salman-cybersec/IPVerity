@@ -73,5 +73,9 @@ def test_owner_admin_account_mutations_are_audited_without_password_material():
     assert "admin.password_reset" in routes
     assert "admin.account_status_changed" in routes
     assert "management_audit_log" in routes
-    assert "password_hash" not in routes
-    assert "password_salt" not in routes
+    audit_writes = [
+        line for line in routes.splitlines()
+        if "INSERT INTO management_audit_log" in line
+    ]
+    assert len(audit_writes) >= 4
+    assert all("password_hash" not in line and "password_salt" not in line for line in audit_writes)
