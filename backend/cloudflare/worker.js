@@ -461,6 +461,32 @@ async function adminAuthorized(request, env) {
   const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
   return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode("IPVerity owner session v1:"+expiryText));
 }
+async function ownerSessionAuthorized(request, env) {
+  const expected = String(env.IPVERITY_LICENSE_ADMIN_KEY || "");
+  if (expected.length < 32) return false;
+  const match = (request.headers.get("cookie") || "").match(/(?:^|;\s*)ipverity_owner_session=([^;]+)/);
+  if (!match) return false;
+  let token;
+  try { token = decodeURIComponent(match[1]); } catch { return false; }
+  const [expiryText, signature, ...extra] = token.split(".");
+  const expiry = Number(expiryText);
+  if (extra.length || !Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now()/1000) || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
+  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== new URL(request.url).origin) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(expected), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
+  const bytes = Uint8Array.from(signature.match(/.{2}/g), h=>parseInt(h,16));
+  return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode("IPVerity owner session v1:"+expiryText));
+}
+
+const ADMIN_PERMISSION_ALLOWLIST = new Set([
+  "licenses.read", "licenses.manage", "support.read", "support.manage",
+  "updates.read", "updates.stage", "updates.test", "storage.read",
+  "storage.manage", "diagnostics.read", "diagnostics.repair", "plans.review"
+]);
+function randomManagementKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return "IPVA-" + [...bytes].map(value => value.toString(16).padStart(2,"0")).join("").toUpperCase();
+}
+
 async function createOwnerSession(secret) {
   const expiry = String(Math.floor(Date.now()/1000)+8*60*60);
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
@@ -1507,6 +1533,39 @@ export default {
       }
       await ensureSchema(env.DB);
       await cleanupExpiredOperationalData(env.DB);
+      // Owner-only Admin key management. The bootstrap Owner session is required;
+      // legacy shared-key headers and Admin credentials cannot create/revoke Admin keys.
+      if (path.startsWith("/v1/owner/admin-keys")) {
+        if (!(await ownerSessionAuthorized(request, env))) return fail(403, "Owner session authorization is required.");
+        if (request.method === "GET" && path === "/v1/owner/admin-keys") {
+          const rows = await env.DB.prepare("SELECT key_id,label,permissions_json,status,created_at,expires_at,revoked_at,last_used_at FROM management_keys ORDER BY created_at DESC LIMIT 200").all();
+          return reply({ keys: (rows.results || []).map(row => ({ key_id:row.key_id,label:row.label,permissions:JSON.parse(row.permissions_json || "[]"),status:row.status,created_at:row.created_at,expires_at:row.expires_at,revoked_at:row.revoked_at,last_used_at:row.last_used_at })) });
+        }
+        if (request.method === "POST" && path === "/v1/owner/admin-keys") {
+          const payload = await bodyJson(request);
+          const label = safeText(payload.label, 80);
+          const requested = Array.isArray(payload.permissions) ? [...new Set(payload.permissions.map(value => safeText(value, 40)))] : [];
+          if (!label) return fail(400, "Enter an Admin key label.");
+          if (!requested.length || requested.length > 12 || requested.some(value => !ADMIN_PERMISSION_ALLOWLIST.has(value))) return fail(400, "Choose one or more supported Admin permissions.");
+          const key = randomManagementKey(), keyId = crypto.randomUUID(), now = new Date().toISOString();
+          const expiresAt = payload.expires_at ? safeText(payload.expires_at, 40) : null;
+          if (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now())) return fail(400, "Admin key expiry must be a future date.");
+          await env.DB.prepare("INSERT INTO management_keys (key_id,key_hash,label,role,permissions_json,status,created_at,expires_at) VALUES (?,?,?,'admin',?,'active',?,?)").bind(keyId,await sha256(key),label,JSON.stringify(requested),now,expiresAt).run();
+          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('owner',NULL,'admin_key.created','management_key',?,?,?)").bind(keyId,JSON.stringify({label,permissions:requested,expires_at:expiresAt}),now).run();
+          return reply({ status:"created", key_id:keyId, label, role:"admin", permissions:requested, key, warning:"This key is shown once. Copy it now and store it securely." },201);
+        }
+        if (request.method === "POST" && path === "/v1/owner/admin-keys/revoke") {
+          const payload = await bodyJson(request), keyId = safeText(payload.key_id, 64);
+          if (!/^[0-9a-f-]{36}$/i.test(keyId)) return fail(400, "A valid Admin key ID is required.");
+          const existing = await env.DB.prepare("SELECT key_id,label,status FROM management_keys WHERE key_id=? AND role='admin'").bind(keyId).first();
+          if (!existing) return fail(404, "Admin key not found.");
+          const now = new Date().toISOString();
+          await env.DB.prepare("UPDATE management_keys SET status='revoked',revoked_at=? WHERE key_id=? AND status='active'").bind(now,keyId).run();
+          await env.DB.prepare("INSERT INTO management_audit_log (actor_role,actor_key_id,action,target_type,target_id,details_json,created_at) VALUES ('owner',NULL,'admin_key.revoked','management_key',?,?,?)").bind(keyId,JSON.stringify({label:existing.label}),now).run();
+          return reply({status:"revoked",key_id:keyId});
+        }
+        return fail(405, "Method not allowed.");
+      }
       if (request.method === "POST" && path === "/v1/contact") {
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
         await rateLimit(env.DB, "contact-form:" + ip, 5, 3600);

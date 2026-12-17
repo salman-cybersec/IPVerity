@@ -44,3 +44,7 @@ This change adds additive D1 tables for management keys, management audit events
 - Do not reset licenses, devices, license bindings, update history, or existing release records.
 - Do not change the public update endpoint or force an update as part of the control-plane rollout.
 - Do not store plaintext management keys, Worker secrets, or storage credentials in D1 or desktop builds.
+
+## Admin key API slice
+
+The Owner-only endpoints `/v1/owner/admin-keys` (GET/POST) and `/v1/owner/admin-keys/revoke` (POST) are gated by the existing HttpOnly Owner session cookie, same-origin write validation, and the Owner bootstrap secret used only to verify that session. Legacy `x-ipverity-admin-key` headers are deliberately not accepted by these endpoints. Generated Admin credentials use 256 bits of random material, are returned only at creation time, and are persisted as SHA-256 hashes. Permission grants are validated against a fixed allowlist; key creation and revocation append audit events. This slice does not yet enable Admin login or authorize Admin API access; that is a separate follow-up so the key cannot accidentally inherit the existing broad Owner authorization path.
